@@ -214,6 +214,7 @@ const CancelamentoTransacao = lazy(() => import('./pages/CancelamentoTransacao')
 const LiberacaoDesconto = lazy(() => import('./pages/LiberacaoDesconto'));
 const HcApiDocs = lazy(() => import('./pages/HcApiDocs'));
 const HcEstoque = lazy(() => import('./pages/HcEstoque'));
+const HcMapaRfid = lazy(() => import('./pages/HcMapaRfid'));
 const EstoqueDryland = lazy(() => import('./pages/EstoqueDryland'));
 const HcCaixaAbertura = (props) => <HcCaixa {...props} etapa="abertura" />;
 const HcCaixaContagem = (props) => <HcCaixa {...props} etapa="contagem" />;
@@ -421,6 +422,7 @@ const protectedRoutes = [
   { path: '/headcoach/inutilizacao', component: HcInutilizacao },
   { path: '/headcoach/limite-clientes', component: HcLimiteClientes },
   { path: '/headcoach/estoque', component: HcEstoque },
+  { path: '/headcoach/mapa-rfid', component: HcMapaRfid },
   { path: '/headcoach/estoque-dryland', component: EstoqueDryland },
   { path: '/headcoach/api', component: HcApiDocs },
   { path: '/expedicao/pedidos-venda', component: PedidosVenda },

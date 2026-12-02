@@ -74,6 +74,7 @@ import {
   Gear,
   Scales,
   Stethoscope,
+  MapTrifold,
 } from '@phosphor-icons/react';
 
 // Componentes de ícones modernos
@@ -1285,6 +1286,8 @@ const headcoach = [
       { name: 'Recebimento de Transferência', href: '/varejo/recebimento-mercadoria', icon: Truck, color: 'text-emerald-600' },
       { name: 'Balanço RFID', href: '/balanco-rfid/arquivos', icon: Broadcast, color: 'text-indigo-600' },
       { name: 'Estoque', href: '/headcoach/estoque', icon: Package, color: 'text-indigo-600' },
+      // sala do estoque: uma antena por colmeia lendo sem parar; mostra em que colmeia está cada peça
+      { name: 'Mapa de Calor RFID', href: '/headcoach/mapa-rfid', icon: MapTrifold, color: 'text-rose-600' },
       // estoque oficial do Dryland (porta estq_gw do Estoquista) — só consulta
       { name: 'Estoque Dryland', href: '/headcoach/estoque-dryland', icon: Package, color: 'text-violet-600' },
     ],
