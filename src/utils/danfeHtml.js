@@ -7,6 +7,14 @@
 // (só quando o emitente é do grupo), código de barras Code 128-C da chave,
 // blocos em grade, total em destaque, pagamento, DIFAL e marca d'água de
 // CANCELADA / HOMOLOGAÇÃO.
+//
+// NT 2026.010 — DANFE Reforma Tributária (produção 01/12/2026; pedido da Niziany,
+// 02/12/2026): Código do Regime Tributário no quadro do emitente, bloco "Total do
+// IBS/CBS/IS" depois do cálculo do imposto e, em cada item, a classificação
+// tributária e as bases, alíquotas e valores de IBS UF, IBS Município, CBS e IS.
+// Só imprime o que existe no XML (a NT proíbe inferir): nota sem os grupos não
+// mostra o bloco nem as linhas. Alíquota: a efetiva (pAliqEfet) quando o grupo
+// gRed vem informado; senão a vigente (pIBSUF / pIBSMun / pCBS).
 
 const esc = (v) =>
   String(v ?? '')
@@ -84,6 +92,18 @@ const MOD_FRETE = {
   4: '4 - Próprio, por conta do destinatário',
   9: '9 - Sem frete',
 };
+const CRT = { 1: '1 - Simples Nacional', 2: '2 - Simples Nacional - excesso de sublimite', 3: '3 - Regime Normal', 4: '4 - Simples Nacional - MEI' };
+const pct = (v) => {
+  const n = parseFloat(v);
+  return isNaN(n) ? '' : `${n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}%`;
+};
+// alíquota do IBS UF, IBS Município ou CBS: a efetiva quando há redução (gRed), senão a vigente
+const aliquota = (grupo, tagVigente) => {
+  if (!grupo) return '';
+  const red = first(grupo, 'gRed');
+  return red ? txt(red, 'pAliqEfet') : txt(grupo, tagVigente);
+};
+
 const TPAG = {
   '01': 'Dinheiro', '02': 'Cheque', '03': 'Cartão de crédito', '04': 'Cartão de débito', '05': 'Crédito loja',
   10: 'Vale alimentação', 11: 'Vale refeição', 12: 'Vale presente', 13: 'Vale combustível', 14: 'Duplicata mercantil',
@@ -126,6 +146,23 @@ function barcodeSvg(digitos) {
     }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x} 40" preserveAspectRatio="none" class="barcode" shape-rendering="crispEdges">${rects}</svg>`;
+}
+
+// NT 2026.010, item 4.3: linha do item com classificação tributária, base, alíquotas e valores
+// de IBS UF, IBS Município, CBS e IS (só o que veio no XML)
+function linhaReforma(rt, colunas) {
+  const par = (rotulo, p, v) => (p || v ? `<b>${rotulo}</b> ${p ? pct(p) : ''}${v ? ` = ${brl(v)}` : ''}` : '');
+  const partes = [
+    rt.cClassTrib ? `<b>cClassTrib</b> ${esc(rt.cClassTrib)}` : '',
+    rt.cst ? `<b>CST IBS/CBS</b> ${esc(rt.cst)}` : '',
+    rt.vBC ? `<b>BC IBS/CBS</b> ${brl(rt.vBC)}` : '',
+    par('IBS UF', rt.pUF, rt.vUF),
+    par('IBS Mun.', rt.pMun, rt.vMun),
+    par('CBS', rt.pCBS, rt.vCBS),
+    rt.vBCIS ? `<b>BC IS</b> ${brl(rt.vBCIS)}` : '',
+    par('IS', rt.pIS, rt.vIS),
+  ].filter(Boolean);
+  return partes.length ? `<tr class="rt"><td></td><td colspan="${colunas - 1}">${partes.join(' · ')}</td></tr>` : '';
 }
 
 // célula de campo: rótulo pequeno + valor
@@ -172,7 +209,31 @@ export function gerarHtmlDanfeDeXml(xmlString, opcoes = {}) {
     const imposto = first(det, 'imposto');
     const icms = first(imposto, 'ICMS');
     const ipi = first(imposto, 'IPI');
+    const ibscbs = first(imposto, 'IBSCBS');
+    const g = first(ibscbs, 'gIBSCBS');
+    const gUF = first(g, 'gIBSUF');
+    const gMun = first(g, 'gIBSMun');
+    const gCBS = first(g, 'gCBS');
+    const is = first(imposto, 'IS');
+    const rt =
+      ibscbs || is
+        ? {
+            cst: txt(ibscbs, 'CST'),
+            cClassTrib: txt(ibscbs, 'cClassTrib'),
+            vBC: g ? txt(g, 'vBC') : '',
+            pUF: aliquota(gUF, 'pIBSUF'),
+            vUF: txt(gUF, 'vIBSUF'),
+            pMun: aliquota(gMun, 'pIBSMun'),
+            vMun: txt(gMun, 'vIBSMun'),
+            pCBS: aliquota(gCBS, 'pCBS'),
+            vCBS: txt(gCBS, 'vCBS'),
+            vBCIS: txt(is, 'vBCIS'),
+            pIS: txt(is, 'pIS'),
+            vIS: txt(is, 'vIS'),
+          }
+        : null;
     return {
+      rt,
       cProd: txt(prod, 'cProd'),
       xProd: txt(prod, 'xProd'),
       ncm: txt(prod, 'NCM'),
@@ -192,6 +253,7 @@ export function gerarHtmlDanfeDeXml(xmlString, opcoes = {}) {
   });
   const temDesc = itens.some((i) => parseFloat(i.vDesc) > 0);
   const temIpi = itens.some((i) => parseFloat(i.vIPI) > 0);
+  const colunas = 12 + (temDesc ? 1 : 0) + (temIpi ? 2 : 0);
 
   const duplicatas = Array.from(cobr ? cobr.getElementsByTagName('dup') : []).map((d) => ({
     n: txt(d, 'nDup'),
@@ -211,10 +273,15 @@ export function gerarHtmlDanfeDeXml(xmlString, opcoes = {}) {
   const protocolo = txt(prot, 'nProt');
   const dhRecbto = txt(prot, 'dhRecbto');
   const vDifal = parseFloat(txt(total, 'vICMSUFDest')) || 0;
+  const crt = txt(emit, 'CRT');
+  const totalNota = first(infNFe, 'total');
+  const totRT = first(totalNota, 'IBSCBSTot');
+  const totIS = first(totalNota, 'ISTot');
+  const gMonoTot = first(totRT, 'gMono');
 
   const linhasItens = itens
     .map(
-      (i) => `<tr>
+      (i) => `<tr class="item">
         <td class="c mono">${esc(i.cProd)}</td>
         <td>${esc(i.xProd)}</td>
         <td class="c">${esc(i.ncm)}</td>
@@ -229,9 +296,33 @@ export function gerarHtmlDanfeDeXml(xmlString, opcoes = {}) {
         <td class="r">${brl(i.vICMS)}</td>
         <td class="r">${i.pICMS ? brl(i.pICMS) : ''}</td>
         ${temIpi ? `<td class="r">${brl(i.vIPI)}</td><td class="r">${i.pIPI ? brl(i.pIPI) : ''}</td>` : ''}
-      </tr>`,
+      </tr>${i.rt ? linhaReforma(i.rt, colunas) : ''}`,
     )
     .join('');
+
+  // NT 2026.010, item 4.1: "Total do IBS/CBS/IS", só quando a nota traz os grupos
+  const blocoReforma =
+    totRT || totIS
+      ? `<h3>Total do IBS / CBS / IS</h3>
+    <div class="g c6">
+      ${campo('Valor da CBS', brl0(txt(first(totRT, 'gCBS'), 'vCBS')), { cls: 'dir' })}
+      ${campo('Valor do IBS UF', brl0(txt(first(totRT, 'gIBSUF'), 'vIBSUF')), { cls: 'dir' })}
+      ${campo('Valor do IBS Município', brl0(txt(first(totRT, 'gIBSMun'), 'vIBSMun')), { cls: 'dir' })}
+      ${campo('Valor do Imposto Seletivo', brl0(txt(totIS, 'vIS')), { cls: 'dir' })}
+      ${campo('Base de cálculo do IBS/CBS', brl0(txt(totRT, 'vBCIBSCBS')), { cls: 'dir' })}
+      ${campo('Valor total do IBS', brl0(txt(first(totRT, 'gIBS'), 'vIBS')), { cls: 'dir' })}
+      ${
+        gMonoTot
+          ? [
+              campo('Valor do IBS monofásico', brl0(txt(gMonoTot, 'vIBSMono')), { cls: 'dir' }),
+              campo('Valor da CBS monofásica', brl0(txt(gMonoTot, 'vCBSMono')), { cls: 'dir' }),
+              campo('IBS monofásico por retenção', brl0(txt(gMonoTot, 'vIBSMonoReten')), { cls: 'dir' }),
+              campo('CBS monofásica por retenção', brl0(txt(gMonoTot, 'vCBSMonoReten')), { cls: 'dir' }),
+            ].join('')
+          : ''
+      }
+    </div>`
+      : '';
 
   const blocoFatura =
     duplicatas.length || pagamentos.length
@@ -308,7 +399,8 @@ export function gerarHtmlDanfeDeXml(xmlString, opcoes = {}) {
   table.itens { width: 100%; border-collapse: collapse; }
   table.itens th, table.itens td { border: .6px solid #1f2937; padding: 1.8px 3px; font-size: 7.6px; vertical-align: top; }
   table.itens th { background: #eef0f7; color: #000638; font-weight: 800; text-transform: uppercase; font-size: 5.8px; letter-spacing: .2px; }
-  table.itens tbody tr:nth-child(even) td { background: #fafbfd; }
+  table.itens tr.rt td { font-size: 6.6px; color: #374151; padding-top: 1px; background: #f7f8fc; }
+  table.itens tr.rt b { color: #000638; font-weight: 700; }
   .c { text-align: center; } .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; } .b { font-weight: 700; }
   .mono { font-family: 'Consolas', 'Courier New', monospace; }
   .adic { white-space: pre-wrap; font-size: 7.6px; font-weight: 500; min-height: 22mm; line-height: 1.35; }
@@ -367,9 +459,10 @@ export function gerarHtmlDanfeDeXml(xmlString, opcoes = {}) {
     <div class="g c12" style="border-top:0">
       ${campo('Natureza da operação', esc(natOp), { span: 7 })}
       ${campo('Protocolo de autorização de uso', `${esc(protocolo)}${dhRecbto ? ` · ${esc(dataBR(dhRecbto))}` : ''}${cStat && cStat !== '100' ? ` · ${esc(cStat)}` : ''}`, { span: 5 })}
-      ${campo('Inscrição estadual', esc(txt(emit, 'IE')), { span: 4 })}
-      ${campo('Inscrição estadual do subst. tributário', esc(txt(emit, 'IEST')), { span: 4 })}
-      ${campo('CNPJ', esc(cnpjFmt(emitCnpj)), { span: 4 })}
+      ${campo('Inscrição estadual', esc(txt(emit, 'IE')), { span: 3 })}
+      ${campo('Inscrição estadual do subst. tributário', esc(txt(emit, 'IEST')), { span: 3 })}
+      ${campo('CNPJ', esc(cnpjFmt(emitCnpj)), { span: 3 })}
+      ${campo('Código do regime tributário', esc(CRT[crt] || crt), { span: 3 })}
     </div>
 
     <h3>Destinatário / remetente</h3>
@@ -405,6 +498,8 @@ export function gerarHtmlDanfeDeXml(xmlString, opcoes = {}) {
       ${campo(vDifal > 0 ? 'Valor do IPI' : 'PIS + COFINS', vDifal > 0 ? brl0(txt(total, 'vIPI')) : brl0((parseFloat(txt(total, 'vPIS')) || 0) + (parseFloat(txt(total, 'vCOFINS')) || 0)), { cls: 'dir' })}
       ${campo('Valor total da nota', `R$ ${brl0(txt(total, 'vNF'))}`, { cls: 'dir total' })}
     </div>
+
+    ${blocoReforma}
 
     <h3>Transportador / volumes transportados</h3>
     <div class="g c12">
