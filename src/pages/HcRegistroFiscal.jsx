@@ -506,6 +506,14 @@ export default function HcRegistroFiscal() {
     setBaixandoXml(n.id);
     try {
       await baixarArquivo(`${API}/notas/${n.id}/xml`, `${n.chave || n.numero}.xml`);
+      // nota cancelada na SEFAZ: baixa também o XML do protocolo de cancelamento (Titia, 02/12/2026)
+      if (n.situacao === 'cancelada' && n.cancelProtocolo) {
+        try {
+          await baixarArquivo(`${API}/notas/${n.id}/xml-cancelamento`, `${n.chave || n.numero}-procEventoNFe-cancelamento.xml`);
+        } catch (e) {
+          setAviso({ ok: false, texto: `XML da nota baixado, mas o do protocolo de cancelamento não: ${e.message}` });
+        }
+      }
     } catch (e) {
       setAviso({ ok: false, texto: e.message });
     } finally {
@@ -813,7 +821,7 @@ export default function HcRegistroFiscal() {
       )}
       {d && (
         <p className="mt-1.5 flex items-center gap-1 text-[10.5px] text-gray-400">
-          <CheckCircle size={11} /> Só as notas de produção aparecem aqui. O .zip leva as autorizadas e as canceladas; nota com erro não tem XML válido. Clique na nota para ver os detalhes.
+          <CheckCircle size={11} /> Só as notas de produção aparecem aqui. O .zip leva as autorizadas e as canceladas (com o XML do protocolo de cancelamento); nota com erro não tem XML válido. Clique na nota para ver os detalhes.
         </p>
       )}
 
