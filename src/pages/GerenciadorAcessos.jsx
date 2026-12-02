@@ -541,6 +541,7 @@ const AVAILABLE_PAGES = [
   { path: '/headcoach/liberacao-desconto', name: 'Liberação de Desconto — limite de desconto do PDV por vendedor (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/limite-clientes', name: 'Limite de Clientes — limite de compra em boleto das franquias, travado no Faturamento e no Faturamento Brejinho (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/registro-fiscal', name: 'Registro Fiscal — notas fiscais por loja (autorizadas, canceladas e com erro), XML em .zip e autorizar nota com erro (HeadCoach)', category: 'HeadCoach' },
+  { path: '/headcoach/inutilizacao', name: 'Inutilização — inutiliza na SEFAZ a numeração de NF-e/NFC-e que não vai ser usada (HeadCoach; a API só libera owner e liberados)', category: 'HeadCoach' },
   { path: '/headcoach/estoque', name: 'Estoque da loja (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/estoque-dryland', name: 'Estoque Dryland (saldo oficial, só consulta)', category: 'HeadCoach' },
   { path: '/headcoach/api', name: 'API HeadCoach — documentação das rotas de consulta (Dryland)', category: 'HeadCoach' },

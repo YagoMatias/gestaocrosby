@@ -1234,7 +1234,11 @@ const headcoach = [
         href: '#',
         icon: FileText,
         color: 'text-indigo-600',
-        children: [{ name: 'Registro Fiscal', href: '/headcoach/registro-fiscal', icon: FileText, color: 'text-indigo-600' }],
+        children: [
+          { name: 'Registro Fiscal', href: '/headcoach/registro-fiscal', icon: FileText, color: 'text-indigo-600' },
+          // Inutilização de numeração na SEFAZ (Nizi, 02/12/2026 — FISFP044): só owner e liberados (a API confere)
+          { name: 'Inutilização', href: '/headcoach/inutilizacao', icon: Prohibit, color: 'text-indigo-600' },
+        ],
       },
     ],
   },

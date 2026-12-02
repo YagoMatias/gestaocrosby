@@ -35,6 +35,7 @@ const TABBED_PAGES = {
   '/headcoach/cancelamento-transacao': { label: 'Cancelamento de Transação', ...HC },
   '/headcoach/liberacao-desconto': { label: 'Liberação de Desconto', ...HC },
   '/headcoach/registro-fiscal': { label: 'Registro Fiscal', ...HC },
+  '/headcoach/inutilizacao': { label: 'Inutilização', ...HC },
   '/headcoach/limite-clientes': { label: 'Limite de Clientes', ...HC },
   '/expedicao/pedidos-venda': { label: 'Pedido de Venda', ...HC },
   '/expedicao/faturamento': { label: 'Faturamento', ...HC, guardaUrl: true, naoDescartar: true },
