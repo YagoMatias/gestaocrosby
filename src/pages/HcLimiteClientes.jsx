@@ -5,8 +5,9 @@
 // que entra já travado, ou cliente incluído aqui pela busca).
 // No Faturamento e no Faturamento Brejinho, em boleto: cliente FORA da lista não
 // fatura; com o limite travado, só fatura se o que já tem em aberto + a venda couber.
-// Padrão das telas de consulta: só carrega no BUSCAR. A busca (código, CPF/CNPJ, nome
-// ou nome fantasia) procura nos dois tipos e no cadastro de clientes.
+// Padrão das telas de consulta: só carrega no BUSCAR (tipo Multimarcas, Franquias ou Todos).
+// A busca (código, CPF/CNPJ, nome ou nome fantasia) procura nos dois tipos e no cadastro.
+// Cards LIMITE LIBERADO e LIMITE ESTOURADO somam quem está na lista; clicar filtra a tabela.
 // Clicar no cliente abre os boletos em aberto e o histórico; ali também se tira da lista.
 // API: /api/hc/limites-clientes (exige login) — services/hcLimiteClientes.js
 // ============================================================================
@@ -47,10 +48,22 @@ const SITUACOES = {
 const FECHADA = { label: 'loja fechada', cls: 'bg-gray-200 text-gray-600 ring-gray-300' };
 const TIRADO = { label: 'tirado da lista', cls: 'bg-gray-200 text-gray-600 ring-gray-300' };
 const FORA = { label: 'fora da lista · não fatura em boleto', cls: 'bg-amber-50 text-amber-800 ring-amber-200' };
-const TIPOS = { franquia: { label: 'Franquia', plural: 'franquia(s)', cls: 'bg-indigo-50 text-indigo-700 ring-indigo-200' }, multimarcas: { label: 'Multimarcas', plural: 'multimarcas', cls: 'bg-violet-50 text-violet-700 ring-violet-200' } };
+const TIPOS = { franquia: { label: 'Franquia', plural: 'franquia(s)', fora: 'loja(s) fechada(s)', cls: 'bg-indigo-50 text-indigo-700 ring-indigo-200' }, multimarcas: { label: 'Multimarcas', plural: 'multimarcas', fora: 'tirado(s)', cls: 'bg-violet-50 text-violet-700 ring-violet-200' }, todos: { label: 'Todos', plural: 'cliente(s)', fora: 'fechado(s) ou tirado(s)' } };
+const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 // etiqueta da situação: fora da lista vem antes do limite
 const etiqueta = (x) => (x.fechada ? (x.tipo === 'franquia' ? FECHADA : TIRADO) : x.naLista === false ? FORA : SITUACOES[x.situacao] || SITUACOES['sem limite']);
 const Chip = ({ cls, children }) => <span className={`inline-flex items-center rounded-full px-1.5 py-px text-[10px] font-bold ring-1 ${cls}`}>{children}</span>;
+
+// card do resumo: clicar filtra a tabela (clicar de novo tira o filtro)
+function Card({ nome, rotulo, valor, sub, cls, ativo, onClick }) {
+  return (
+    <button type="button" data-card={nome} aria-pressed={ativo} onClick={onClick} title={ativo ? 'Tirar o filtro' : 'Mostrar só estes clientes'} className={`rounded-xl border bg-white px-3 py-2 text-left shadow-sm transition-colors hover:bg-gray-50 ${ativo ? 'border-[#000638] ring-2 ring-[#000638]/30' : 'border-gray-200'}`}>
+      <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500">{rotulo}</p>
+      <p className={`text-lg font-bold tabular-nums ${cls}`}>{valor}</p>
+      <p className="text-[10.5px] text-gray-500">{sub}</p>
+    </button>
+  );
+}
 
 // ─── Detalhe: boletos em aberto e histórico ──────────────────────────────────
 function DetalheLimite({ code, onFechar, pode, onListaMudou }) {
@@ -208,7 +221,8 @@ export default function HcLimiteClientes() {
   const [atualizando, setAtualizando] = useState(false);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState(null);
-  const [tipo, setTipo] = useState('franquia');
+  const [tipo, setTipo] = useState('multimarcas');
+  const [soCard, setSoCard] = useState(null); // filtro pelo card: 'liberado' | 'estourado'
   const [termo, setTermo] = useState('');
   const [consulta, setConsulta] = useState(null); // a última busca feita: { tipo, busca }
   const [verFora, setVerFora] = useState(false); // mostra quem foi tirado da lista (lojas fechadas)
@@ -238,6 +252,7 @@ export default function HcLimiteClientes() {
     setAviso(null);
     setRascunho({});
     setVerFora(false);
+    setSoCard(null);
     buscar({ tipo, busca: termo.trim() });
   };
   const recarregar = () => (consulta ? buscar(consulta) : null);
@@ -245,9 +260,27 @@ export default function HcLimiteClientes() {
   // na busca aparece tudo o que casou; na lista por tipo, quem foi tirado fica atrás do link "fora da lista"
   const linhas = useMemo(() => {
     if (!d) return [];
+    if (soCard === 'estourado') return d.clientes.filter((f) => f.naLista && f.situacao === 'estourado');
+    if (soCard === 'liberado') return d.clientes.filter((f) => f.naLista && f.limite != null);
     if (d.busca) return d.clientes;
     return d.clientes.filter((f) => !!f.fechada === verFora);
-  }, [d, verFora]);
+  }, [d, verFora, soCard]);
+
+  // cards: só quem está na lista. Liberado = soma dos limites; estourado = quanto passou do limite travado
+  const cards = useMemo(() => {
+    if (!d) return null;
+    const comLimite = d.clientes.filter((f) => f.naLista && f.limite != null);
+    const est = comLimite.filter((f) => f.situacao === 'estourado');
+    const soma = (l, fn) => round2(l.reduce((s, f) => s + fn(f), 0));
+    return {
+      liberado: { clientes: comLimite.length, valor: soma(comLimite, (f) => f.limite), disponivel: soma(comLimite, (f) => Math.max(0, f.disponivel || 0)) },
+      estourado: { clientes: est.length, valor: soma(est, (f) => -f.disponivel), limite: soma(est, (f) => f.limite), emAberto: soma(est, (f) => f.emAberto) },
+    };
+  }, [d]);
+  const filtrarCard = (qual) => {
+    setVerFora(false);
+    setSoCard((x) => (x === qual ? null : qual));
+  };
 
   const rot = (f) => f.sigla || `cliente ${f.code}`;
   // valores da linha: o que está digitado (rascunho) ou o que está gravado
@@ -319,14 +352,15 @@ export default function HcLimiteClientes() {
             <Funnel size={18} weight="bold" />
             Filtros
           </span>
-          <span className="text-xs text-gray-500 mt-1">Escolha o tipo e clique em Buscar — ou digite o cliente: a busca procura nas franquias, nos multimarcas e no cadastro</span>
+          <span className="text-xs text-gray-500 mt-1">Escolha o tipo (Multimarcas, Franquias ou Todos) e clique em Buscar — ou digite o cliente: a busca procura nas franquias, nos multimarcas e no cadastro</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[200px_minmax(240px,1.5fr)_auto] gap-2">
           <div>
             <label className={labelCls}>Tipo</label>
             <select data-tipo className={inputCls} value={tipo} onChange={(e) => setTipo(e.target.value)}>
-              <option value="franquia">Franquia</option>
               <option value="multimarcas">Multimarcas</option>
+              <option value="franquia">Franquias</option>
+              <option value="todos">Todos</option>
             </select>
           </div>
           <div>
@@ -369,15 +403,29 @@ export default function HcLimiteClientes() {
               <Spinner size={14} className="animate-spin" /> Buscando…
             </>
           ) : (
-            'Escolha Franquia ou Multimarcas — ou digite o código, o CPF/CNPJ, o nome ou o nome fantasia do cliente — e clique em Buscar.'
+            'Escolha Multimarcas, Franquias ou Todos — ou digite o código, o CPF/CNPJ, o nome ou o nome fantasia do cliente — e clique em Buscar.'
           )}
+        </div>
+      )}
+
+      {d && cards && (
+        <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2" data-cards>
+          <Card nome="liberado" rotulo="Limite liberado" valor={fmtBRL(cards.liberado.valor)} cls="text-emerald-700" ativo={soCard === 'liberado'} onClick={() => filtrarCard('liberado')} sub={`${cards.liberado.clientes} cliente(s) com limite · ainda disponível ${fmtBRL(cards.liberado.disponivel)}`} />
+          <Card nome="estourado" rotulo="Limite estourado" valor={fmtBRL(cards.estourado.valor)} cls={cards.estourado.clientes ? 'text-rose-700' : 'text-[#000638]'} ativo={soCard === 'estourado'} onClick={() => filtrarCard('estourado')} sub={cards.estourado.clientes ? `${cards.estourado.clientes} cliente(s) acima do limite · em aberto ${fmtBRL(cards.estourado.emAberto)} para limite de ${fmtBRL(cards.estourado.limite)}` : 'nenhum cliente acima do limite'} />
         </div>
       )}
 
       {d && (
         <div className="overflow-hidden rounded-lg border border-[#000638]/10 bg-white shadow-md" data-resultado>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 px-2.5 py-1.5 text-[11px] text-gray-600" data-total>
-            {d.busca ? (
+            {soCard ? (
+              <span data-filtro-card>
+                <b className="text-[#000638]">{linhas.length}</b> {soCard === 'estourado' ? 'com o limite estourado' : 'com limite liberado'}{' '}
+                <button type="button" className="text-gray-400 underline decoration-dotted hover:text-[#000638]" onClick={() => setSoCard(null)}>
+                  ver todos
+                </button>
+              </span>
+            ) : d.busca ? (
               <span>
                 <b className="text-[#000638]">{linhas.length}</b> resultado(s) para “{d.busca}”
                 {d.foraDaLista + d.fechadas > 0 ? ` · ${d.foraDaLista + d.fechadas} fora da lista` : ''}
@@ -388,9 +436,9 @@ export default function HcLimiteClientes() {
                 <b className="text-[#000638]">{linhas.length}</b> {verFora ? 'fora da lista' : TIPOS[d.tipo]?.plural}
               </span>
             )}
-            {!d.busca && (verFora || d.fechadas > 0) && (
+            {!soCard && !d.busca && (verFora || d.fechadas > 0) && (
               <button type="button" data-ver-fechadas className="text-gray-400 underline decoration-dotted hover:text-[#000638]" onClick={() => setVerFora((v) => !v)} title={verFora ? 'Volta para quem está na lista' : 'Ver quem foi tirado da lista'}>
-                {verFora ? 'voltar para a lista' : `${d.fechadas} ${d.tipo === 'franquia' ? 'loja(s) fechada(s)' : 'tirado(s)'} fora da lista`}
+                {verFora ? 'voltar para a lista' : `${d.fechadas} ${TIPOS[d.tipo]?.fora || 'tirado(s)'} fora da lista`}
               </button>
             )}
             <span className="text-gray-300">|</span>
@@ -490,7 +538,7 @@ export default function HcLimiteClientes() {
                 {!linhas.length && (
                   <tr>
                     <td colSpan={13} className="px-3 py-8 text-center text-xs text-gray-400">
-                      {d.busca ? 'Nenhum cliente encontrado com esse código, CPF/CNPJ ou nome.' : verFora ? 'Ninguém fora da lista.' : d.tipo === 'multimarcas' ? 'Nenhum multimarcas com limite.' : 'Nenhuma franquia na lista.'}
+                      {soCard === 'estourado' ? 'Nenhum cliente acima do limite.' : soCard === 'liberado' ? 'Nenhum cliente com limite.' : d.busca ? 'Nenhum cliente encontrado com esse código, CPF/CNPJ ou nome.' : verFora ? 'Ninguém fora da lista.' : d.tipo === 'multimarcas' ? 'Nenhum multimarcas com limite.' : d.tipo === 'todos' ? 'Nenhum cliente na lista.' : 'Nenhuma franquia na lista.'}
                     </td>
                   </tr>
                 )}
