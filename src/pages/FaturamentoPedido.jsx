@@ -3066,6 +3066,9 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
     else if (usoBonus > (bonus.total || 0) + 0.005) pendencias.push(`Saldo bônus usado (${fmtBRL(usoBonus)}) é maior que o saldo do cliente (${fmtBRL(bonus.total || 0)}).`);
   }
   if (!bonificacao && pBoleto && parcelasBoleto.some((_, i) => !/^\d{4}-\d{2}-\d{2}$/.test(vencimentos[i] || ''))) pendencias.push('Informe o vencimento de cada parcela do boleto.');
+  // cliente fora da lista de Limite de Clientes não fatura em boleto (o servidor recusa também)
+  if (!bonificacao && pBoleto && limiteCliente?.bloqueado)
+    pendencias.push(`Boleto não liberado: o cliente ${limiteCliente.motivo || 'não está na lista de Limite de Clientes'}. Peça ao financeiro para incluir em Financeiro › Contas a Receber › Limite de Clientes ou troque a forma de pagamento.`);
   // boleto acima do limite travado do cliente: não fatura (o servidor recusa também)
   if (!bonificacao && pBoleto && limiteCliente?.travado && round2(Number(limiteCliente.emAberto || 0) + Number(pBoleto.valor || 0)) > Number(limiteCliente.limite || 0) + 0.005)
     pendencias.push(

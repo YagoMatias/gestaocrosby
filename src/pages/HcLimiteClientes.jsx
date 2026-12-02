@@ -1,11 +1,13 @@
 // ============================================================================
 // HEADCOACH › FINANCEIRO › CONTAS A RECEBER › LIMITE DE CLIENTES (Yago, 02/12/2026)
-// Limite de compra a prazo (boleto / fatura) das FRANQUIAS — clientes com nome
-// fantasia "F<número> - CROSBY <nome>". O financeiro digita o limite e TRAVA:
-// com a trava, o Faturamento e o Faturamento Brejinho só faturam em boleto se o
-// que a franquia já tem em aberto + a venda couber no limite.
-// Clicar na franquia abre os boletos em aberto e o histórico das mudanças.
-// LOJA FECHADA sai da lista (botão no detalhe) e fica no filtro "Lojas fechadas", de onde pode voltar.
+// Limite de compra a prazo (boleto / fatura). A lista tem FRANQUIAS (nome fantasia
+// "F<número> - CROSBY <nome>") e MULTIMARCAS (limite aprovado na Análise de Crédito,
+// que entra já travado, ou cliente incluído aqui pela busca).
+// No Faturamento e no Faturamento Brejinho, em boleto: cliente FORA da lista não
+// fatura; com o limite travado, só fatura se o que já tem em aberto + a venda couber.
+// Padrão das telas de consulta: só carrega no BUSCAR. A busca (código, CPF/CNPJ, nome
+// ou nome fantasia) procura nos dois tipos e no cadastro de clientes.
+// Clicar no cliente abre os boletos em aberto e o histórico; ali também se tira da lista.
 // API: /api/hc/limites-clientes (exige login) — services/hcLimiteClientes.js
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -25,6 +27,7 @@ const fmtDia = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/')
 const fmtDataHora = (d) => (d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 const fmtCnpj = (v) => {
   const d = String(v ?? '').replace(/\D/g, '');
+  if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
   return d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : v || '';
 };
 // "1.234,56" / "1234.56" / "1234" → número (null se vazio; NaN se não for número)
@@ -34,7 +37,6 @@ const lerValor = (txt) => {
   const n = Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s);
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
 };
-const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 const SITUACOES = {
   'sem limite': { label: 'sem limite', cls: 'bg-gray-100 text-gray-500 ring-gray-200' },
@@ -43,6 +45,11 @@ const SITUACOES = {
   estourado: { label: 'travado · ESTOURADO', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
 };
 const FECHADA = { label: 'loja fechada', cls: 'bg-gray-200 text-gray-600 ring-gray-300' };
+const TIRADO = { label: 'tirado da lista', cls: 'bg-gray-200 text-gray-600 ring-gray-300' };
+const FORA = { label: 'fora da lista · não fatura em boleto', cls: 'bg-amber-50 text-amber-800 ring-amber-200' };
+const TIPOS = { franquia: { label: 'Franquia', plural: 'franquia(s)', cls: 'bg-indigo-50 text-indigo-700 ring-indigo-200' }, multimarcas: { label: 'Multimarcas', plural: 'multimarcas', cls: 'bg-violet-50 text-violet-700 ring-violet-200' } };
+// etiqueta da situação: fora da lista vem antes do limite
+const etiqueta = (x) => (x.fechada ? (x.tipo === 'franquia' ? FECHADA : TIRADO) : x.naLista === false ? FORA : SITUACOES[x.situacao] || SITUACOES['sem limite']);
 const Chip = ({ cls, children }) => <span className={`inline-flex items-center rounded-full px-1.5 py-px text-[10px] font-bold ring-1 ${cls}`}>{children}</span>;
 
 // ─── Detalhe: boletos em aberto e histórico ──────────────────────────────────
@@ -52,7 +59,7 @@ function DetalheLimite({ code, onFechar, pode, onListaMudou }) {
   const [gravando, setGravando] = useState(false);
   // loja fechada: sai da lista (ou volta); o limite gravado não muda
   const marcarFechada = async (fechada) => {
-    if (fechada && !window.confirm(`Tirar ${d.cliente.nome} da lista? Ela fica no filtro "Lojas fechadas" e pode voltar depois.`)) return;
+    if (fechada && !window.confirm(`Tirar ${d.cliente.nome} da lista? Fora da lista o cliente não fatura em boleto; dá para voltar depois.`)) return;
     setGravando(true);
     setErro('');
     try {
@@ -77,7 +84,7 @@ function DetalheLimite({ code, onFechar, pode, onListaMudou }) {
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [onFechar]);
-  const S = d ? (d.fechada ? FECHADA : SITUACOES[d.situacao]) : null;
+  const S = d ? etiqueta(d) : null;
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/40 p-3" onClick={onFechar}>
       <div className="my-4 w-full max-w-4xl rounded-xl bg-gray-50 shadow-2xl" onClick={(e) => e.stopPropagation()} data-detalhe-limite>
@@ -92,10 +99,10 @@ function DetalheLimite({ code, onFechar, pode, onListaMudou }) {
             )}
           </div>
           <div className="flex items-center gap-2">
-            {d && pode && !d.pendente && (
-              <button type="button" data-loja-fechada disabled={gravando} onClick={() => marcarFechada(!d.fechada)} className={`${btnMini} ring-1 ${d.fechada ? 'bg-white text-[#000638] ring-[#000638]/30 hover:bg-indigo-50' : 'bg-white text-rose-700 ring-rose-200 hover:bg-rose-50'}`} title={d.fechada ? 'Devolve a franquia para a lista' : 'A franquia sai da lista e fica no filtro "Lojas fechadas"'}>
+            {d && pode && !d.pendente && (d.naLista || d.fechada) && (
+              <button type="button" data-loja-fechada disabled={gravando} onClick={() => marcarFechada(!d.fechada)} className={`${btnMini} ring-1 ${d.fechada ? 'bg-white text-[#000638] ring-[#000638]/30 hover:bg-indigo-50' : 'bg-white text-rose-700 ring-rose-200 hover:bg-rose-50'}`} title={d.fechada ? 'Devolve o cliente para a lista' : 'O cliente sai da lista e deixa de faturar em boleto'}>
                 {gravando ? <Spinner size={11} className="animate-spin" /> : d.fechada ? <ArrowUUpLeft size={11} weight="bold" /> : <Storefront size={11} weight="bold" />}
-                {d.fechada ? 'Voltar para a lista' : 'Loja fechada · tirar da lista'}
+                {d.fechada ? 'Voltar para a lista' : d.tipo === 'franquia' ? 'Loja fechada · tirar da lista' : 'Tirar da lista'}
               </button>
             )}
             <button type="button" className="rounded p-1 text-gray-400 hover:bg-gray-100" onClick={onFechar} title="Fechar">
@@ -114,9 +121,10 @@ function DetalheLimite({ code, onFechar, pode, onListaMudou }) {
             <>
               {d.fechada && (
                 <div className="rounded-lg bg-gray-100 px-3 py-2 text-xs text-gray-700 ring-1 ring-gray-200">
-                  Loja fechada, fora da lista{d.fechadaPor ? ` — ${d.fechadaPor}, ${fmtDataHora(d.fechadaEm)}` : ''}.
+                  {d.tipo === 'franquia' ? 'Loja fechada, fora da lista' : 'Tirado da lista'}{d.fechadaPor ? ` — ${d.fechadaPor}, ${fmtDataHora(d.fechadaEm)}` : ''}. Não fatura em boleto.
                 </div>
               )}
+              {!d.fechada && d.naLista === false && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">Este cliente não está na lista: não fatura em boleto. Para incluir, digite o limite na linha dele e salve.</div>}
               {d.avisoAntigo && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">{d.avisoAntigo}</div>}
               <section className="grid grid-cols-2 gap-2 rounded-lg border border-gray-200 bg-white p-2.5 text-xs md:grid-cols-5">
                 {[
@@ -200,17 +208,24 @@ export default function HcLimiteClientes() {
   const [atualizando, setAtualizando] = useState(false);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState(null);
-  const [busca, setBusca] = useState('');
-  const [filtro, setFiltro] = useState('');
+  const [tipo, setTipo] = useState('franquia');
+  const [termo, setTermo] = useState('');
+  const [consulta, setConsulta] = useState(null); // a última busca feita: { tipo, busca }
+  const [verFora, setVerFora] = useState(false); // mostra quem foi tirado da lista (lojas fechadas)
   const [rascunho, setRascunho] = useState({}); // code → { limite: texto, travado: bool }
   const [salvando, setSalvando] = useState(null);
   const [aberto, setAberto] = useState(null);
 
-  const carregar = useCallback(async (atualizar = false) => {
+  // só carrega quando clicar em BUSCAR (ou Enter no campo)
+  const buscar = useCallback(async (q, atualizar = false) => {
     atualizar ? setAtualizando(true) : setCarregando(true);
     setErro('');
+    setConsulta(q);
     try {
-      const j = await apiJson(`${API}${atualizar ? '?atualizar=1' : ''}`, { timeoutMs: 180000 });
+      const qs = new URLSearchParams({ tipo: q.tipo });
+      if (q.busca) qs.set('busca', q.busca);
+      if (atualizar) qs.set('atualizar', '1');
+      const j = await apiJson(`${API}?${qs}`, { timeoutMs: 180000 });
       setD(j.data);
     } catch (e) {
       setErro(e.message);
@@ -219,25 +234,22 @@ export default function HcLimiteClientes() {
       setAtualizando(false);
     }
   }, []);
-  useEffect(() => {
-    carregar(false);
-  }, [carregar]);
+  const clicarBuscar = () => {
+    setAviso(null);
+    setRascunho({});
+    setVerFora(false);
+    buscar({ tipo, busca: termo.trim() });
+  };
+  const recarregar = () => (consulta ? buscar(consulta) : null);
 
+  // na busca aparece tudo o que casou; na lista por tipo, quem foi tirado fica atrás do link "fora da lista"
   const linhas = useMemo(() => {
     if (!d) return [];
-    const t = semAcento(busca.trim());
-    const num = busca.replace(/\D/g, '');
-    return d.franquias.filter((f) => {
-      if (!!f.fechada !== (filtro === 'fechadas')) return false; // loja fechada só aparece no filtro dela
-      if (filtro === 'travadas' && !f.travado) return false;
-      if (filtro === 'sem' && f.limite != null) return false;
-      if (filtro === 'estouradas' && f.situacao !== 'estourado') return false;
-      if (filtro === 'aberto' && !(f.emAberto > 0)) return false;
-      if (!t) return true;
-      return semAcento(f.fantasia).includes(t) || semAcento(f.razao).includes(t) || (num && (String(f.code) === num || String(f.cnpj || '').includes(num) || String(f.numero) === String(Number(num))));
-    });
-  }, [d, busca, filtro]);
+    if (d.busca) return d.clientes;
+    return d.clientes.filter((f) => !!f.fechada === verFora);
+  }, [d, verFora]);
 
+  const rot = (f) => f.sigla || `cliente ${f.code}`;
   // valores da linha: o que está digitado (rascunho) ou o que está gravado
   const daLinha = (f) => {
     const r = rascunho[f.code];
@@ -249,26 +261,27 @@ export default function HcLimiteClientes() {
     const v = lerValor(r.limite);
     return !(v === (f.limite == null ? null : Number(f.limite)) && r.travado === !!f.travado);
   };
-  const editar = (f, patch) => setRascunho((x) => ({ ...x, [f.code]: { ...daLinha(f), ...patch } }));
+  // cliente de fora da lista: ao digitar o limite, a trava já vem marcada
+  const editar = (f, patch) => setRascunho((x) => ({ ...x, [f.code]: { ...daLinha(f), ...(!x[f.code] && f.naLista === false && patch.limite !== undefined ? { travado: true } : {}), ...patch } }));
 
   const salvar = async (f) => {
     const r = daLinha(f);
     const limite = lerValor(r.limite);
-    if (Number.isNaN(limite) || (limite != null && limite < 0)) return setAviso({ ok: false, texto: `${f.sigla}: o limite precisa ser um valor em reais (ex.: 15000 ou 15.000,00).` });
-    if (r.travado && limite == null) return setAviso({ ok: false, texto: `${f.sigla}: para travar, informe o limite (use 0 para não deixar comprar em boleto).` });
+    if (Number.isNaN(limite) || (limite != null && limite < 0)) return setAviso({ ok: false, texto: `${rot(f)}: o limite precisa ser um valor em reais (ex.: 15000 ou 15.000,00).` });
+    if (r.travado && limite == null) return setAviso({ ok: false, texto: `${rot(f)}: para travar, informe o limite (use 0 para não deixar comprar em boleto).` });
     setSalvando(f.code);
     setAviso(null);
     try {
       const j = await apiJson(`${API}/${f.code}`, { method: 'PUT', body: { limite, travado: r.travado } });
-      setAviso({ ok: true, texto: `${f.fantasia}: ${j.message}${limite != null ? ` — ${fmtBRL(limite)}` : ' — sem limite'}${r.travado && limite != null && f.emAberto > limite ? `. Atenção: ela já tem ${fmtBRL(f.emAberto)} em aberto, acima do limite — nenhuma venda em boleto passa até baixar.` : ''}` });
+      setAviso({ ok: true, texto: `${f.fantasia}: ${j.message}${limite != null ? ` — ${fmtBRL(limite)}` : ' — sem limite'}${f.naLista === false ? '. Entrou na lista.' : ''}${r.travado && limite != null && f.emAberto > limite ? `${f.naLista === false ? '' : '.'} Atenção: já tem ${fmtBRL(f.emAberto)} em aberto, acima do limite — nenhuma venda em boleto passa até baixar.` : ''}` });
       setRascunho((x) => {
         const n = { ...x };
         delete n[f.code];
         return n;
       });
-      await carregar(false);
+      await recarregar();
     } catch (e) {
-      setAviso({ ok: false, texto: `${f.sigla}: ${e.message}` });
+      setAviso({ ok: false, texto: `${rot(f)}: ${e.message}` });
     } finally {
       setSalvando(null);
     }
@@ -280,9 +293,9 @@ export default function HcLimiteClientes() {
     try {
       const j = await apiJson(`${API}/${f.code}/fechada`, { method: 'PUT', body: { fechada: false } });
       setAviso({ ok: true, texto: `${f.fantasia}: ${j.message}.` });
-      await carregar(false);
+      await recarregar();
     } catch (e) {
-      setAviso({ ok: false, texto: `${f.sigla}: ${e.message}` });
+      setAviso({ ok: false, texto: `${rot(f)}: ${e.message}` });
     } finally {
       setSalvando(null);
     }
@@ -294,10 +307,11 @@ export default function HcLimiteClientes() {
   const td = 'px-2 py-[3px]';
   const tdN = 'px-2 py-[3px] text-right tabular-nums';
   const pode = !!d?.podeAlterar && !d?.pendente;
+  const btnBuscar = 'flex items-center gap-1 px-3 py-1 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors h-7 text-xs font-bold shadow-md tracking-wide uppercase';
 
   return (
     <div className="w-full flex flex-col items-stretch justify-start py-3 px-2" style={{ minHeight: ALTURA_MINIMA }}>
-      <PageTitle title="Limite de Clientes" subtitle="Limite de compra em boleto das franquias: com a trava, o Faturamento e o Faturamento Brejinho só faturam dentro do limite" icon={LockKey} iconColor="text-indigo-600" />
+      <PageTitle title="Limite de Clientes" subtitle="Limite de compra em boleto de franquias e multimarcas: fora da lista não fatura em boleto; com a trava, só fatura dentro do limite" icon={LockKey} iconColor="text-indigo-600" />
 
       <div className="mb-3 flex flex-col bg-white p-3 rounded-lg shadow-md w-full border border-[#000638]/10" data-filtros>
         <div className="mb-2">
@@ -305,29 +319,29 @@ export default function HcLimiteClientes() {
             <Funnel size={18} weight="bold" />
             Filtros
           </span>
-          <span className="text-xs text-gray-500 mt-1">Digite o limite, marque Travar e clique em Salvar na linha da franquia</span>
+          <span className="text-xs text-gray-500 mt-1">Escolha o tipo e clique em Buscar — ou digite o cliente: a busca procura nas franquias, nos multimarcas e no cadastro</span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(240px,1.5fr)_220px_auto] gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[200px_minmax(240px,1.5fr)_auto] gap-2">
           <div>
-            <label className={labelCls}>Franquia (número, nome ou CNPJ)</label>
-            <div className="relative">
-              <MagnifyingGlass size={14} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input data-busca className={`${inputCls} pl-7`} value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ex.: 138, Belém ou 62.701.664" />
-            </div>
-          </div>
-          <div>
-            <label className={labelCls}>Mostrar</label>
-            <select data-filtro className={inputCls} value={filtro} onChange={(e) => setFiltro(e.target.value)}>
-              <option value="">Todas as franquias</option>
-              <option value="aberto">Com boleto em aberto</option>
-              <option value="travadas">Com limite travado</option>
-              <option value="estouradas">Acima do limite</option>
-              <option value="sem">Sem limite definido</option>
-              <option value="fechadas">Lojas fechadas (fora da lista){d?.fechadas ? ` · ${d.fechadas}` : ''}</option>
+            <label className={labelCls}>Tipo</label>
+            <select data-tipo className={inputCls} value={tipo} onChange={(e) => setTipo(e.target.value)}>
+              <option value="franquia">Franquia</option>
+              <option value="multimarcas">Multimarcas</option>
             </select>
           </div>
-          <div className="flex items-end">
-            <button type="button" data-atualizar onClick={() => carregar(true)} disabled={atualizando || carregando} className="flex items-center gap-1 bg-[#000638] text-white px-3 py-1 rounded-lg hover:bg-[#fe0000] disabled:opacity-50 disabled:cursor-not-allowed transition-colors h-7 text-xs font-bold shadow-md tracking-wide uppercase" title="Lê de novo o que cada franquia tem em aberto">
+          <div>
+            <label className={labelCls}>Cliente (código, CPF/CNPJ, nome ou nome fantasia)</label>
+            <div className="relative">
+              <MagnifyingGlass size={14} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input data-busca className={`${inputCls} pl-7`} value={termo} onChange={(e) => setTermo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !carregando && clicarBuscar()} placeholder="opcional — ex.: 94385, 62.701.664/0001-35, Belém" />
+            </div>
+          </div>
+          <div className="flex items-end gap-2">
+            <button type="button" data-buscar onClick={clicarBuscar} disabled={carregando || atualizando} className={`${btnBuscar} bg-[#000638] text-white hover:bg-[#fe0000]`}>
+              {carregando ? <Spinner size={12} className="animate-spin" /> : <MagnifyingGlass size={12} weight="bold" />}
+              <span>{carregando ? 'Buscando…' : 'Buscar'}</span>
+            </button>
+            <button type="button" data-atualizar onClick={() => consulta && buscar(consulta, true)} disabled={!d || atualizando || carregando} className={`${btnBuscar} bg-white text-[#000638] ring-1 ring-[#000638]/30 hover:bg-indigo-50`} title="Lê de novo, no sistema antigo, o que cada cliente desta lista tem em aberto">
               {atualizando ? <Spinner size={12} className="animate-spin" /> : <ArrowsClockwise size={12} weight="bold" />}
               <span>{atualizando ? 'Atualizando…' : 'Atualizar em aberto'}</span>
             </button>
@@ -336,6 +350,7 @@ export default function HcLimiteClientes() {
       </div>
 
       {d?.pendente && <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200" data-pendente>{d.pendente}</div>}
+      {d?.avisoAnalise && <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">{d.avisoAnalise}</div>}
       {d?.avisoAntigo && <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">{d.avisoAntigo}</div>}
       {d && !d.podeAlterar && <div className="mb-2 rounded-lg bg-gray-100 px-3 py-2 text-xs text-gray-700 ring-1 ring-gray-200">Seu usuário só consulta: quem altera limite é o financeiro, o admin e o owner.</div>}
       {aviso && (
@@ -347,21 +362,35 @@ export default function HcLimiteClientes() {
         </div>
       )}
       {erro && <div className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-900 ring-1 ring-rose-200" data-erro>{erro}</div>}
-      {carregando && !d && (
-        <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-white py-10 text-xs text-gray-500">
-          <Spinner size={14} className="animate-spin" /> Carregando as franquias…
+      {!d && !erro && (
+        <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-white py-10 text-xs text-gray-500" data-vazio>
+          {carregando ? (
+            <>
+              <Spinner size={14} className="animate-spin" /> Buscando…
+            </>
+          ) : (
+            'Escolha Franquia ou Multimarcas — ou digite o código, o CPF/CNPJ, o nome ou o nome fantasia do cliente — e clique em Buscar.'
+          )}
         </div>
       )}
 
       {d && (
         <div className="overflow-hidden rounded-lg border border-[#000638]/10 bg-white shadow-md" data-resultado>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 px-2.5 py-1.5 text-[11px] text-gray-600" data-total>
-            <span>
-              <b className="text-[#000638]">{linhas.length}</b> de {filtro === 'fechadas' ? d.fechadas : d.total} {filtro === 'fechadas' ? 'loja(s) fechada(s)' : 'franquia(s)'}
-            </span>
-            {filtro !== 'fechadas' && d.fechadas > 0 && (
-              <button type="button" data-ver-fechadas className="text-gray-400 underline decoration-dotted hover:text-[#000638]" onClick={() => setFiltro('fechadas')} title="Ver as lojas fechadas">
-                {d.fechadas} loja(s) fechada(s) fora da lista
+            {d.busca ? (
+              <span>
+                <b className="text-[#000638]">{linhas.length}</b> resultado(s) para “{d.busca}”
+                {d.foraDaLista + d.fechadas > 0 ? ` · ${d.foraDaLista + d.fechadas} fora da lista` : ''}
+                {d.maisNoCadastro > 0 ? ` · há mais ${d.maisNoCadastro} no cadastro: refine a busca` : ''}
+              </span>
+            ) : (
+              <span>
+                <b className="text-[#000638]">{linhas.length}</b> {verFora ? 'fora da lista' : TIPOS[d.tipo]?.plural}
+              </span>
+            )}
+            {!d.busca && (verFora || d.fechadas > 0) && (
+              <button type="button" data-ver-fechadas className="text-gray-400 underline decoration-dotted hover:text-[#000638]" onClick={() => setVerFora((v) => !v)} title={verFora ? 'Volta para quem está na lista' : 'Ver quem foi tirado da lista'}>
+                {verFora ? 'voltar para a lista' : `${d.fechadas} ${d.tipo === 'franquia' ? 'loja(s) fechada(s)' : 'tirado(s)'} fora da lista`}
               </button>
             )}
             <span className="text-gray-300">|</span>
@@ -381,9 +410,10 @@ export default function HcLimiteClientes() {
             <table className="w-full whitespace-nowrap text-[11px] leading-tight" data-tabela>
               <thead className="bg-[#000638] text-[10px] uppercase tracking-wide text-white">
                 <tr>
-                  <th className={th}>Franquia</th>
+                  <th className={th}>Código</th>
+                  <th className={th}>Tipo</th>
                   <th className={th}>Nome</th>
-                  <th className={th}>CNPJ</th>
+                  <th className={th}>CPF/CNPJ</th>
                   <th className={th}>UF</th>
                   <th className={thN}>A vencer</th>
                   <th className={thN}>Vencido</th>
@@ -399,14 +429,21 @@ export default function HcLimiteClientes() {
                 {linhas.map((f) => {
                   const v = daLinha(f);
                   const alterado = mudou(f);
-                  const S = f.fechada ? FECHADA : SITUACOES[f.situacao];
+                  const S = etiqueta(f);
+                  const T = TIPOS[f.tipo] || TIPOS.multimarcas;
                   const parar = (e) => e.stopPropagation();
+                  const semStatus = f.statusCadastro && (!/ativo/i.test(f.statusCadastro) || /inativ/i.test(f.statusCadastro));
                   return (
-                    <tr key={f.code} data-franquia={f.code} onClick={() => setAberto(f.code)} title="Ver os boletos em aberto e o histórico" className={`cursor-pointer hover:bg-indigo-50 ${f.fechada ? 'text-gray-500' : 'text-gray-800'} ${f.fechada ? '' : f.situacao === 'estourado' ? 'bg-rose-50/60' : alterado ? 'bg-amber-50/70' : ''}`}>
-                      <td className={`${td} font-bold tabular-nums text-[#000638]`}>{f.sigla}</td>
-                      <td className={`${td} max-w-[280px] truncate`} title={`${f.fantasia} · ${f.razao || ''}`}>
-                        {f.fantasia.replace(/^F\s*\d+\s*[-–]\s*/i, '')}
-                        {!/ativo/i.test(f.statusCadastro || '') || /inativ/i.test(f.statusCadastro || '') ? <span className="ml-1 text-[10px] text-gray-400">({f.statusCadastro})</span> : null}
+                    <tr key={f.code} data-franquia={f.code} data-cliente={f.code} onClick={() => setAberto(f.code)} title="Ver os boletos em aberto e o histórico" className={`cursor-pointer hover:bg-indigo-50 ${f.fechada ? 'text-gray-500' : 'text-gray-800'} ${f.fechada ? '' : f.situacao === 'estourado' ? 'bg-rose-50/60' : alterado ? 'bg-amber-50/70' : ''}`}>
+                      <td className={`${td} font-bold tabular-nums text-[#000638]`} title={`código ${f.code}`}>
+                        {f.sigla || f.code}
+                      </td>
+                      <td className={td}>
+                        <Chip cls={T.cls}>{T.label}</Chip>
+                      </td>
+                      <td className={`${td} max-w-[280px] truncate`} title={`${f.fantasia} · ${f.razao || ''} · código ${f.code}`}>
+                        {f.tipo === 'franquia' ? f.fantasia.replace(/^F\s*\d+\s*[-–]\s*/i, '') : f.fantasia}
+                        {semStatus ? <span className="ml-1 text-[10px] text-gray-400">({f.statusCadastro})</span> : null}
                       </td>
                       <td className={`${td} tabular-nums text-gray-500`}>{fmtCnpj(f.cnpj)}</td>
                       <td className={td}>{f.uf || ''}</td>
@@ -437,13 +474,13 @@ export default function HcLimiteClientes() {
                       </td>
                       <td className={`${td} text-right`} onClick={parar}>
                         {f.fechada && pode && (
-                          <button type="button" data-voltar className={`${btnMini} bg-white text-[#000638] ring-1 ring-[#000638]/30 hover:bg-indigo-50`} disabled={salvando === f.code} onClick={() => voltarParaLista(f)} title="Devolve a franquia para a lista">
+                          <button type="button" data-voltar className={`${btnMini} bg-white text-[#000638] ring-1 ring-[#000638]/30 hover:bg-indigo-50`} disabled={salvando === f.code} onClick={() => voltarParaLista(f)} title="Devolve o cliente para a lista">
                             {salvando === f.code ? <Spinner size={11} className="animate-spin" /> : <ArrowUUpLeft size={11} weight="bold" />} Voltar
                           </button>
                         )}
                         {alterado && !f.fechada && (
                           <button type="button" data-salvar className={`${btnMini} bg-[#000638] text-white hover:bg-[#fe0000]`} disabled={salvando === f.code} onClick={() => salvar(f)}>
-                            {salvando === f.code ? <Spinner size={11} className="animate-spin" /> : <FloppyDisk size={11} weight="bold" />} Salvar
+                            {salvando === f.code ? <Spinner size={11} className="animate-spin" /> : <FloppyDisk size={11} weight="bold" />} {f.naLista === false ? 'Incluir' : 'Salvar'}
                           </button>
                         )}
                       </td>
@@ -452,8 +489,8 @@ export default function HcLimiteClientes() {
                 })}
                 {!linhas.length && (
                   <tr>
-                    <td colSpan={12} className="px-3 py-8 text-center text-xs text-gray-400">
-                      {filtro === 'fechadas' ? 'Nenhuma loja fechada fora da lista.' : 'Nenhuma franquia neste filtro.'}
+                    <td colSpan={13} className="px-3 py-8 text-center text-xs text-gray-400">
+                      {d.busca ? 'Nenhum cliente encontrado com esse código, CPF/CNPJ ou nome.' : verFora ? 'Ninguém fora da lista.' : d.tipo === 'multimarcas' ? 'Nenhum multimarcas com limite.' : 'Nenhuma franquia na lista.'}
                     </td>
                   </tr>
                 )}
@@ -464,7 +501,7 @@ export default function HcLimiteClientes() {
       )}
       {d && (
         <p className="mt-1.5 text-[10.5px] text-gray-400">
-          Em aberto = boletos a vencer + vencidos (HeadCoach e sistema antigo). Com a trava, uma venda em boleto no Faturamento ou no Faturamento Brejinho só passa se em aberto + a venda couber no limite. Limite 0 travado = não compra em boleto. Franquia sem trava fatura como sempre.
+          Em aberto = boletos a vencer + vencidos (HeadCoach e sistema antigo). Cliente fora da lista não fatura em boleto no Faturamento nem no Faturamento Brejinho. Com a trava, a venda em boleto só passa se em aberto + a venda couber no limite; limite 0 travado = não compra em boleto. Multimarcas entra na lista com o limite aprovado na Análise de Crédito, já travado; para incluir outro cliente, busque por ele e digite o limite.
         </p>
       )}
 
@@ -476,7 +513,7 @@ export default function HcLimiteClientes() {
           onListaMudou={(texto) => {
             setAberto(null);
             setAviso({ ok: true, texto });
-            carregar(false);
+            recarregar();
           }}
         />
       )}
