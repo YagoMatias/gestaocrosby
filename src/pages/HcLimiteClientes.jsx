@@ -5,10 +5,11 @@
 // com a trava, o Faturamento e o Faturamento Brejinho só faturam em boleto se o
 // que a franquia já tem em aberto + a venda couber no limite.
 // Clicar na franquia abre os boletos em aberto e o histórico das mudanças.
+// LOJA FECHADA sai da lista (botão no detalhe) e fica no filtro "Lojas fechadas", de onde pode voltar.
 // API: /api/hc/limites-clientes (exige login) — services/hcLimiteClientes.js
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { LockKey, LockKeyOpen, MagnifyingGlass, Spinner, X, ArrowsClockwise, FloppyDisk, Funnel } from '@phosphor-icons/react';
+import { LockKey, LockKeyOpen, MagnifyingGlass, Spinner, X, ArrowsClockwise, FloppyDisk, Funnel, Storefront, ArrowUUpLeft } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import { apiJson } from '../utils/apiAuth';
 
@@ -41,12 +42,27 @@ const SITUACOES = {
   'dentro do limite': { label: 'travado · dentro do limite', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
   estourado: { label: 'travado · ESTOURADO', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
 };
+const FECHADA = { label: 'loja fechada', cls: 'bg-gray-200 text-gray-600 ring-gray-300' };
 const Chip = ({ cls, children }) => <span className={`inline-flex items-center rounded-full px-1.5 py-px text-[10px] font-bold ring-1 ${cls}`}>{children}</span>;
 
 // ─── Detalhe: boletos em aberto e histórico ──────────────────────────────────
-function DetalheLimite({ code, onFechar }) {
+function DetalheLimite({ code, onFechar, pode, onListaMudou }) {
   const [d, setD] = useState(null);
   const [erro, setErro] = useState('');
+  const [gravando, setGravando] = useState(false);
+  // loja fechada: sai da lista (ou volta); o limite gravado não muda
+  const marcarFechada = async (fechada) => {
+    if (fechada && !window.confirm(`Tirar ${d.cliente.nome} da lista? Ela fica no filtro "Lojas fechadas" e pode voltar depois.`)) return;
+    setGravando(true);
+    setErro('');
+    try {
+      const j = await apiJson(`${API}/${code}/fechada`, { method: 'PUT', body: { fechada } });
+      onListaMudou(`${d.cliente.nome}: ${j.message}.`);
+    } catch (e) {
+      setErro(e.message);
+      setGravando(false);
+    }
+  };
   useEffect(() => {
     let vivo = true;
     apiJson(`${API}/${code}`)
@@ -61,7 +77,7 @@ function DetalheLimite({ code, onFechar }) {
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [onFechar]);
-  const S = d ? SITUACOES[d.situacao] : null;
+  const S = d ? (d.fechada ? FECHADA : SITUACOES[d.situacao]) : null;
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/40 p-3" onClick={onFechar}>
       <div className="my-4 w-full max-w-4xl rounded-xl bg-gray-50 shadow-2xl" onClick={(e) => e.stopPropagation()} data-detalhe-limite>
@@ -75,9 +91,17 @@ function DetalheLimite({ code, onFechar }) {
               </span>
             )}
           </div>
-          <button type="button" className="rounded p-1 text-gray-400 hover:bg-gray-100" onClick={onFechar} title="Fechar">
-            <X size={16} />
-          </button>
+          <div className="flex items-center gap-2">
+            {d && pode && !d.pendente && (
+              <button type="button" data-loja-fechada disabled={gravando} onClick={() => marcarFechada(!d.fechada)} className={`${btnMini} ring-1 ${d.fechada ? 'bg-white text-[#000638] ring-[#000638]/30 hover:bg-indigo-50' : 'bg-white text-rose-700 ring-rose-200 hover:bg-rose-50'}`} title={d.fechada ? 'Devolve a franquia para a lista' : 'A franquia sai da lista e fica no filtro "Lojas fechadas"'}>
+                {gravando ? <Spinner size={11} className="animate-spin" /> : d.fechada ? <ArrowUUpLeft size={11} weight="bold" /> : <Storefront size={11} weight="bold" />}
+                {d.fechada ? 'Voltar para a lista' : 'Loja fechada · tirar da lista'}
+              </button>
+            )}
+            <button type="button" className="rounded p-1 text-gray-400 hover:bg-gray-100" onClick={onFechar} title="Fechar">
+              <X size={16} />
+            </button>
+          </div>
         </div>
         <div className="space-y-2 p-3">
           {erro && <div className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-900 ring-1 ring-rose-200">{erro}</div>}
@@ -88,6 +112,11 @@ function DetalheLimite({ code, onFechar }) {
           )}
           {d && (
             <>
+              {d.fechada && (
+                <div className="rounded-lg bg-gray-100 px-3 py-2 text-xs text-gray-700 ring-1 ring-gray-200">
+                  Loja fechada, fora da lista{d.fechadaPor ? ` — ${d.fechadaPor}, ${fmtDataHora(d.fechadaEm)}` : ''}.
+                </div>
+              )}
               {d.avisoAntigo && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">{d.avisoAntigo}</div>}
               <section className="grid grid-cols-2 gap-2 rounded-lg border border-gray-200 bg-white p-2.5 text-xs md:grid-cols-5">
                 {[
@@ -199,6 +228,7 @@ export default function HcLimiteClientes() {
     const t = semAcento(busca.trim());
     const num = busca.replace(/\D/g, '');
     return d.franquias.filter((f) => {
+      if (!!f.fechada !== (filtro === 'fechadas')) return false; // loja fechada só aparece no filtro dela
       if (filtro === 'travadas' && !f.travado) return false;
       if (filtro === 'sem' && f.limite != null) return false;
       if (filtro === 'estouradas' && f.situacao !== 'estourado') return false;
@@ -244,6 +274,20 @@ export default function HcLimiteClientes() {
     }
   };
 
+  const voltarParaLista = async (f) => {
+    setSalvando(f.code);
+    setAviso(null);
+    try {
+      const j = await apiJson(`${API}/${f.code}/fechada`, { method: 'PUT', body: { fechada: false } });
+      setAviso({ ok: true, texto: `${f.fantasia}: ${j.message}.` });
+      await carregar(false);
+    } catch (e) {
+      setAviso({ ok: false, texto: `${f.sigla}: ${e.message}` });
+    } finally {
+      setSalvando(null);
+    }
+  };
+
   const r = d?.resumo;
   const th = 'px-2 py-1.5 text-left font-semibold';
   const thN = 'px-2 py-1.5 text-right font-semibold';
@@ -279,6 +323,7 @@ export default function HcLimiteClientes() {
               <option value="travadas">Com limite travado</option>
               <option value="estouradas">Acima do limite</option>
               <option value="sem">Sem limite definido</option>
+              <option value="fechadas">Lojas fechadas (fora da lista){d?.fechadas ? ` · ${d.fechadas}` : ''}</option>
             </select>
           </div>
           <div className="flex items-end">
@@ -312,8 +357,13 @@ export default function HcLimiteClientes() {
         <div className="overflow-hidden rounded-lg border border-[#000638]/10 bg-white shadow-md" data-resultado>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 px-2.5 py-1.5 text-[11px] text-gray-600" data-total>
             <span>
-              <b className="text-[#000638]">{linhas.length}</b> de {d.total} franquia(s)
+              <b className="text-[#000638]">{linhas.length}</b> de {filtro === 'fechadas' ? d.fechadas : d.total} {filtro === 'fechadas' ? 'loja(s) fechada(s)' : 'franquia(s)'}
             </span>
+            {filtro !== 'fechadas' && d.fechadas > 0 && (
+              <button type="button" data-ver-fechadas className="text-gray-400 underline decoration-dotted hover:text-[#000638]" onClick={() => setFiltro('fechadas')} title="Ver as lojas fechadas">
+                {d.fechadas} loja(s) fechada(s) fora da lista
+              </button>
+            )}
             <span className="text-gray-300">|</span>
             <span>
               <b className="text-[#000638]">{r.travadas}</b> com limite travado
@@ -349,10 +399,10 @@ export default function HcLimiteClientes() {
                 {linhas.map((f) => {
                   const v = daLinha(f);
                   const alterado = mudou(f);
-                  const S = SITUACOES[f.situacao];
+                  const S = f.fechada ? FECHADA : SITUACOES[f.situacao];
                   const parar = (e) => e.stopPropagation();
                   return (
-                    <tr key={f.code} data-franquia={f.code} onClick={() => setAberto(f.code)} title="Ver os boletos em aberto e o histórico" className={`cursor-pointer text-gray-800 hover:bg-indigo-50 ${f.situacao === 'estourado' ? 'bg-rose-50/60' : alterado ? 'bg-amber-50/70' : ''}`}>
+                    <tr key={f.code} data-franquia={f.code} onClick={() => setAberto(f.code)} title="Ver os boletos em aberto e o histórico" className={`cursor-pointer hover:bg-indigo-50 ${f.fechada ? 'text-gray-500' : 'text-gray-800'} ${f.fechada ? '' : f.situacao === 'estourado' ? 'bg-rose-50/60' : alterado ? 'bg-amber-50/70' : ''}`}>
                       <td className={`${td} font-bold tabular-nums text-[#000638]`}>{f.sigla}</td>
                       <td className={`${td} max-w-[280px] truncate`} title={`${f.fantasia} · ${f.razao || ''}`}>
                         {f.fantasia.replace(/^F\s*\d+\s*[-–]\s*/i, '')}
@@ -367,7 +417,7 @@ export default function HcLimiteClientes() {
                         <input
                           data-limite
                           inputMode="decimal"
-                          disabled={!pode}
+                          disabled={!pode || f.fechada}
                           value={v.limite}
                           onChange={(e) => editar(f, { limite: e.target.value })}
                           onKeyDown={(e) => e.key === 'Enter' && alterado && salvar(f)}
@@ -377,7 +427,7 @@ export default function HcLimiteClientes() {
                       </td>
                       <td className={td} onClick={parar}>
                         <label className={`flex h-5 items-center gap-1 ${pode ? 'cursor-pointer' : 'opacity-60'}`} title="Com a trava, o faturamento em boleto só passa dentro do limite">
-                          <input data-travar type="checkbox" className="mb-0 h-3.5 w-3.5" disabled={!pode} checked={v.travado} onChange={(e) => editar(f, { travado: e.target.checked })} />
+                          <input data-travar type="checkbox" className="mb-0 h-3.5 w-3.5" disabled={!pode || f.fechada} checked={v.travado} onChange={(e) => editar(f, { travado: e.target.checked })} />
                           {v.travado ? <LockKey size={12} weight="fill" className="text-[#000638]" /> : <LockKeyOpen size={12} className="text-gray-400" />}
                         </label>
                       </td>
@@ -386,7 +436,12 @@ export default function HcLimiteClientes() {
                         <Chip cls={S.cls}>{S.label}</Chip>
                       </td>
                       <td className={`${td} text-right`} onClick={parar}>
-                        {alterado && (
+                        {f.fechada && pode && (
+                          <button type="button" data-voltar className={`${btnMini} bg-white text-[#000638] ring-1 ring-[#000638]/30 hover:bg-indigo-50`} disabled={salvando === f.code} onClick={() => voltarParaLista(f)} title="Devolve a franquia para a lista">
+                            {salvando === f.code ? <Spinner size={11} className="animate-spin" /> : <ArrowUUpLeft size={11} weight="bold" />} Voltar
+                          </button>
+                        )}
+                        {alterado && !f.fechada && (
                           <button type="button" data-salvar className={`${btnMini} bg-[#000638] text-white hover:bg-[#fe0000]`} disabled={salvando === f.code} onClick={() => salvar(f)}>
                             {salvando === f.code ? <Spinner size={11} className="animate-spin" /> : <FloppyDisk size={11} weight="bold" />} Salvar
                           </button>
@@ -398,7 +453,7 @@ export default function HcLimiteClientes() {
                 {!linhas.length && (
                   <tr>
                     <td colSpan={12} className="px-3 py-8 text-center text-xs text-gray-400">
-                      Nenhuma franquia neste filtro.
+                      {filtro === 'fechadas' ? 'Nenhuma loja fechada fora da lista.' : 'Nenhuma franquia neste filtro.'}
                     </td>
                   </tr>
                 )}
@@ -413,7 +468,18 @@ export default function HcLimiteClientes() {
         </p>
       )}
 
-      {aberto && <DetalheLimite code={aberto} onFechar={() => setAberto(null)} />}
+      {aberto && (
+        <DetalheLimite
+          code={aberto}
+          pode={pode}
+          onFechar={() => setAberto(null)}
+          onListaMudou={(texto) => {
+            setAberto(null);
+            setAviso({ ok: true, texto });
+            carregar(false);
+          }}
+        />
+      )}
     </div>
   );
 }
