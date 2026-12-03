@@ -4,9 +4,10 @@
 // Faturamento) vira títulos: fatura = 9.000.000.000 + nº da transação.
 //   • Títulos: consulta com os filtros do TOTVS, detalhe e BAIXA do que está em
 //     aberto (boleto/fatura) com juros, multa e desconto — sem estorno.
-//   • Conciliação D+1: cartão e Pix nascem pagos com liquidação D+1; no dia da
-//     liquidação, informa o que caiu e a diferença vira a taxa real.
-//   • Configuração: juros, multa, taxas da maquininha e dias de liquidação.
+//   • Pagos de 2026 do TOTVS juntos, com o selo TOTVS (só consulta).
+//   • 03/12/2026 (Yago): FiltroEmpresa com várias empresas, busca por valor da
+//     fatura e valor pago; saíram as abas Conciliação D+1 e Configuração (as
+//     rotas /conciliacao e /config continuam no servidor).
 // API: /api/hc/contas-receber (exige login) — services/hcContasReceber.js
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -16,16 +17,12 @@ import {
   Spinner,
   X,
   CheckCircle,
-  Warning,
-  ArrowsClockwise,
   Link as LinkIcon,
-  Gear,
-  ListBullets,
-  Receipt,
-  CaretDown,
+  CaretLeft,
   CaretRight,
 } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
+import FiltroEmpresa from '../components/FiltroEmpresa';
 import { useAuth } from '../components/AuthContext';
 import { apiJson } from '../utils/apiAuth';
 
@@ -54,6 +51,9 @@ const FORMAS = {
   adiantamento: 'Adiantamento',
   saldo_bonus: 'Saldo bônus',
 };
+// canais da inadimplência importada do TOTVS (mesmos das telas de inadimplência)
+const CANAIS = { FRANQUIAS: 'Franquias', MTM: 'Multimarcas', REVENDA: 'Revenda', BLUECRED: 'BlueCard' };
+const DIAS_INADIMPLENTE = 60; // atraso acima disso = INADIMPLENTE (regra das telas de inadimplência)
 const FORMAS_RECEBIMENTO = ['Pix', 'Boleto', 'Transferência / TED', 'Dinheiro', 'Cartão', 'Outro'];
 const CAMPOS_DATA = [
   { k: 'emissao', label: 'Emissão' },
@@ -61,11 +61,8 @@ const CAMPOS_DATA = [
   { k: 'pagamento', label: 'Pagamento' },
   { k: 'liquidacao', label: 'Liquidação' },
 ];
-const ABAS = [
-  { k: 'titulos', label: 'Títulos', icon: ListBullets },
-  { k: 'conciliacao', label: 'Conciliação D+1', icon: LinkIcon },
-  { k: 'config', label: 'Configuração', icon: Gear },
-];
+// a lista aberta do FiltroEmpresa não pode ser cortada pela altura da aba
+const ALTURA_MINIMA = 'max(600px, calc(100vh - 130px))';
 
 // juros e multa de um título em aberto (mesma conta do servidor)
 function atualizado(t, cfg, ate = hojeIso()) {
@@ -77,7 +74,7 @@ function atualizado(t, cfg, ate = hojeIso()) {
   return { diasAtraso: dias, juros, multa, total: round2(valor + juros + multa) };
 }
 
-// título importado do contas a receber do TOTVS (histórico pago — só consulta)
+// título importado do contas a receber do TOTVS (pagos de 2026 e inadimplência — só consulta)
 function SeloTotvs() {
   return (
     <span data-selo-totvs title="Importado do contas a receber do TOTVS — só consulta" className="ml-1 rounded bg-amber-100 px-1 py-px align-middle text-[9px] font-bold text-amber-800 ring-1 ring-amber-300">
@@ -86,8 +83,18 @@ function SeloTotvs() {
   );
 }
 
+// canal da inadimplência (Franquias, Multimarcas, Revenda, BlueCard)
+function SeloCanal({ canal }) {
+  if (!canal) return null;
+  return (
+    <span data-selo-canal={canal} title={`Inadimplência · canal ${CANAIS[canal] || canal}`} className="ml-1 rounded bg-rose-100 px-1 py-px align-middle text-[9px] font-bold uppercase text-rose-800 ring-1 ring-rose-300">
+      {CANAIS[canal] || canal}
+    </span>
+  );
+}
+
 function Situacao({ t }) {
-  if (t.origem === 'totvs')
+  if (t.origem === 'totvs' && t.situacao === 'pago')
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
         PAGO{t.baixa && t.baixa !== 'Recebimento' ? ` · ${t.baixa.toUpperCase()}` : ''}
@@ -102,10 +109,59 @@ function Situacao({ t }) {
       </span>
     );
   const dias = t.atualizado?.diasAtraso || 0;
+  if (t.inadimplencia && dias > DIAS_INADIMPLENTE)
+    return <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">INADIMPLENTE {dias}d</span>;
   return dias > 0 ? (
     <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">VENCIDO {dias}d</span>
   ) : (
     <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700 ring-1 ring-sky-200">EM ABERTO</span>
+  );
+}
+
+// páginas visíveis: até 5; com mais, 1 2 3 4 … N / 1 … N-3 N-2 N-1 N / 1 … p-1 p p+1 … N
+function paginasVisiveis(atual, total) {
+  if (total <= 5) return Array.from({ length: total }, (_, i) => i + 1);
+  if (atual <= 3) return [1, 2, 3, 4, '...', total];
+  if (atual >= total - 2) return [1, '...', total - 3, total - 2, total - 1, total];
+  return [1, '...', atual - 1, atual, atual + 1, '...', total];
+}
+
+function Paginacao({ paginacao, onIr, carregando }) {
+  const { pagina, porPagina, total, totalPaginas } = paginacao || {};
+  if (!total || totalPaginas <= 1) return null;
+  const btn = 'flex items-center gap-1 px-3 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors';
+  return (
+    <div data-paginacao className="flex flex-col items-center justify-between gap-3 border-t border-gray-200 pt-3 sm:flex-row">
+      <div className="text-sm text-gray-600">
+        Mostrando {((pagina - 1) * porPagina + 1).toLocaleString('pt-BR')} a {Math.min(pagina * porPagina, total).toLocaleString('pt-BR')} de {total.toLocaleString('pt-BR')} registros
+      </div>
+      <div className="flex items-center gap-2">
+        <button type="button" data-pag-anterior onClick={() => onIr(pagina - 1)} disabled={pagina === 1 || carregando} className={btn}>
+          <CaretLeft size={16} />
+          Anterior
+        </button>
+        <div className="flex items-center gap-1">
+          {paginasVisiveis(pagina, totalPaginas).map((p, i) => (
+            <button
+              key={i}
+              type="button"
+              data-pag={typeof p === 'number' ? p : undefined}
+              onClick={() => typeof p === 'number' && p !== pagina && onIr(p)}
+              disabled={typeof p !== 'number' || carregando}
+              className={`px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                p === pagina ? 'bg-[#000638] text-white' : typeof p === 'number' ? 'text-gray-700 bg-white border border-gray-300 hover:bg-gray-50' : 'text-gray-400 cursor-default'
+              }`}
+            >
+              {typeof p === 'number' ? p.toLocaleString('pt-BR') : p}
+            </button>
+          ))}
+        </div>
+        <button type="button" data-pag-proxima onClick={() => onIr(pagina + 1)} disabled={pagina === totalPaginas || carregando} className={btn}>
+          Próximo
+          <CaretRight size={16} />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -131,7 +187,6 @@ function Campo({ rotulo, children }) {
 export default function HcContasReceber() {
   const { user } = useAuth();
   const podeFinanceiro = PERFIS_FINANCEIRO.includes(user?.role);
-  const [aba, setAba] = useState('titulos');
   const [empresas, setEmpresas] = useState([]);
   const [outrasEmpresas, setOutrasEmpresas] = useState([]); // só no histórico do TOTVS
   const [aviso, setAviso] = useState(null);
@@ -149,26 +204,13 @@ export default function HcContasReceber() {
   }, [avisar]);
 
   return (
-    <div className="flex-1 overflow-y-auto bg-gray-100 p-3 lg:p-4">
+    <div className="flex-1 overflow-y-auto bg-gray-100 p-3 lg:p-4" style={{ minHeight: ALTURA_MINIMA }}>
       <div className="mx-auto max-w-7xl">
-        <PageTitle title="Contas a Receber" subtitle="Títulos do HeadCoach (fatura 9.000.000.000 + nº da transação) — baixa com juros e multa e conciliação D+1. Os pagos de 2026 do TOTVS estão aqui também, com o selo TOTVS (só consulta)" icon={HandCoins} />
-        <div className="mb-3 flex flex-wrap gap-1.5">
-          {ABAS.map((x) => (
-            <button
-              key={x.k}
-              onClick={() => setAba(x.k)}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-bold ${aba === x.k ? 'bg-[#000638] text-white' : 'bg-white text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50'}`}
-            >
-              <x.icon size={14} /> {x.label}
-            </button>
-          ))}
-        </div>
+        <PageTitle title="Contas a Receber" subtitle="Títulos do HeadCoach (fatura 9.000.000.000 + nº da transação) — baixa com juros e multa. Os pagos de 2026 e a inadimplência do TOTVS (Franquias, Multimarcas, Revenda e BlueCard) estão aqui também, com o selo TOTVS (só consulta)" icon={HandCoins} />
         {aviso && (
           <p className={`mb-3 rounded-xl px-3 py-2 text-sm ring-1 ${aviso.tipo === 'ok' ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-rose-50 text-rose-700 ring-rose-200'}`}>{aviso.msg}</p>
         )}
-        {aba === 'titulos' && <Titulos empresas={empresas} outrasEmpresas={outrasEmpresas} podeFinanceiro={podeFinanceiro} avisar={avisar} />}
-        {aba === 'conciliacao' && <Conciliacao empresas={empresas} podeFinanceiro={podeFinanceiro} avisar={avisar} />}
-        {aba === 'config' && <Configuracao podeFinanceiro={podeFinanceiro} admin={['owner', 'admin'].includes(user?.role)} avisar={avisar} />}
+        <Titulos empresas={empresas} outrasEmpresas={outrasEmpresas} podeFinanceiro={podeFinanceiro} avisar={avisar} />
       </div>
     </div>
   );
@@ -176,59 +218,50 @@ export default function HcContasReceber() {
 
 // ─── TÍTULOS ─────────────────────────────────────────────────────────────────
 function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
-  const [f, setF] = useState({ empresa: '', campoData: 'emissao', de: inicioMes(), ate: hojeIso(), situacao: '', forma: '', cliente: '', fatura: '', conciliacao: '', origem: '' });
-  const [consultado, setConsultado] = useState(null); // filtros da última busca: o "carregar mais" usa os mesmos
-  const [maisBusy, setMaisBusy] = useState(false);
+  const [f, setF] = useState({ campoData: 'emissao', de: inicioMes(), ate: hojeIso(), situacao: '', forma: '', cliente: '', fatura: '', valor: '', valorPago: '', conciliacao: '', origem: '', canal: '' });
+  const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]); // FiltroEmpresa: { cd_empresa, nm_grupoempresa }
+  // empresas que a pessoa pode ver: as lojas + as que só existem no histórico do TOTVS
+  const codigosPermitidos = useMemo(() => [...empresas, ...outrasEmpresas].map((e) => String(e.code)), [empresas, outrasEmpresas]);
+  const presets = useMemo(() => (empresas.length ? [{ nome: 'Lojas próprias', codigos: empresas.map((e) => e.code), cor: 'bg-[#000638] hover:bg-[#000638]/80' }] : []), [empresas]);
+  const [consultado, setConsultado] = useState(null); // filtros da última busca: as outras páginas usam os mesmos
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
   const [aberto, setAberto] = useState(null); // id do título no detalhe
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
 
-  const buscar = useCallback(async (filtros) => {
+  // só carrega no BUSCAR; empresas = as marcadas no FiltroEmpresa (todas marcadas = sem lista)
+  const buscar = useCallback(async (base) => {
+    const marcadas = [...new Set(empresasSelecionadas.map((x) => String(x.cd_empresa)))].filter((c) => codigosPermitidos.includes(c));
+    if (!marcadas.length) {
+      setErro('Selecione ao menos uma empresa.');
+      return;
+    }
+    await consultar({ ...base, empresas: marcadas.length === codigosPermitidos.length ? '' : marcadas.join(',') }, 1);
+  }, [empresasSelecionadas, codigosPermitidos]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // uma página da lista (50 linhas, paginada no servidor; os totais são de tudo)
+  const consultar = async (filtros, pagina) => {
     setCarregando(true);
     setErro('');
     try {
-      const qs = new URLSearchParams(Object.entries(filtros).filter(([, v]) => v !== '' && v != null)).toString();
+      const qs = new URLSearchParams(Object.entries({ ...filtros, pagina }).filter(([, v]) => v !== '' && v != null)).toString();
       const j = await apiJson(`${API}/titulos?${qs}`);
       setDados(j.data);
       setConsultado(filtros);
     } catch (e) {
       setErro(e.message);
-      setDados(null);
+      if (pagina === 1) setDados(null);
     } finally {
       setCarregando(false);
     }
-  }, []);
-  useEffect(() => {
-    buscar(f);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // histórico do TOTVS vem em blocos: pede o bloco seguinte com os mesmos filtros
-  const carregarMais = async () => {
-    setMaisBusy(true);
-    setErro('');
-    try {
-      const qs = new URLSearchParams(Object.entries({ ...consultado, de_linha: dados.totvs.carregados }).filter(([, v]) => v !== '' && v != null)).toString();
-      const j = await apiJson(`${API}/titulos-totvs?${qs}`);
-      const novos = j.data.titulos || [];
-      setDados((d) => ({ ...d, titulos: [...d.titulos, ...novos], totvs: { ...d.totvs, carregados: d.totvs.carregados + novos.length, fim: novos.length === 0 } }));
-    } catch (e) {
-      setErro(e.message);
-    } finally {
-      setMaisBusy(false);
-    }
   };
+  const irParaPagina = (p) => consultado && p >= 1 && consultar(consultado, p);
 
   const tot = dados?.totais || {};
   const tv = dados?.totvs || null;
-  const faltamTotvs = tv && !tv.fim ? Math.max(0, tv.qtd - tv.carregados) : 0;
   const nomeEmpresa = useMemo(() => Object.fromEntries([...(empresas || []), ...(outrasEmpresas || [])].map((e) => [e.code, e.nome])), [empresas, outrasEmpresas]);
-  const botaoMais = faltamTotvs > 0 && (
-    <button type="button" data-totvs-mais onClick={carregarMais} disabled={maisBusy} className={btnSec}>
-      {maisBusy ? <Spinner size={13} className="animate-spin" /> : <CaretDown size={13} weight="bold" />} CARREGAR MAIS {Math.min(faltamTotvs, tv.bloco || 1000).toLocaleString('pt-BR')}
-    </button>
-  );
+  const valorInvalido = (v) => String(v || '').trim() !== '' && !/^\s*(R\$\s*)?\d{1,3}(\.\d{3})*(,\d{1,2})?\s*$|^\s*(R\$\s*)?\d+([.,]\d{1,2})?\s*$/.test(String(v));
   return (
     <div className="space-y-3">
       <form
@@ -238,25 +271,15 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
         }}
         className="grid grid-cols-2 gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:grid-cols-4 lg:grid-cols-8"
       >
-        <div className="col-span-2">
-          <label className={labelCls}>Empresa</label>
-          <select value={f.empresa} onChange={set('empresa')} className={inputCls}>
-            <option value="">Todas</option>
-            {empresas.map((e) => (
-              <option key={e.code} value={e.code}>
-                {e.code} — {e.nome}
-              </option>
-            ))}
-            {outrasEmpresas.length > 0 && (
-              <optgroup label="Outras empresas — só histórico do TOTVS">
-                {outrasEmpresas.map((e) => (
-                  <option key={e.code} value={e.code}>
-                    {e.code} — {e.nome}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+        <div className="col-span-2" data-filtro-empresa>
+          {codigosPermitidos.length > 0 ? (
+            <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} autoSelectAll presets={presets} />
+          ) : (
+            <>
+              <label className={labelCls}>Empresas</label>
+              <div className={`${inputCls} flex items-center text-gray-400`}>Carregando empresas...</div>
+            </>
+          )}
         </div>
         <div>
           <label className={labelCls}>Data de</label>
@@ -306,13 +329,21 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
             <option value="conciliado">Conciliados</option>
           </select>
         </div>
-        <div className="col-span-2 lg:col-span-3">
+        <div className="col-span-2">
           <label className={labelCls}>Cliente (código, nome ou CPF/CNPJ)</label>
           <input value={f.cliente} onChange={set('cliente')} className={inputCls} />
         </div>
-        <div className="col-span-1 lg:col-span-2">
-          <label className={labelCls}>Fatura ou nº da transação</label>
+        <div>
+          <label className={labelCls} title="Fatura ou nº da transação">Fatura / transação</label>
           <input value={f.fatura} onChange={set('fatura')} inputMode="numeric" className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Valor da fatura</label>
+          <input data-valor value={f.valor} onChange={set('valor')} inputMode="decimal" placeholder="0,00" className={`${inputCls} ${valorInvalido(f.valor) ? 'border-rose-400' : ''}`} />
+        </div>
+        <div>
+          <label className={labelCls}>Valor pago</label>
+          <input data-valor-pago value={f.valorPago} onChange={set('valorPago')} inputMode="decimal" placeholder="0,00" className={`${inputCls} ${valorInvalido(f.valorPago) ? 'border-rose-400' : ''}`} />
         </div>
         <div>
           <label className={labelCls}>Origem</label>
@@ -322,7 +353,19 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
             <option value="totvs">TOTVS</option>
           </select>
         </div>
-        <div className="col-span-2 flex items-end lg:col-span-2">
+        <div>
+          <label className={labelCls} title="Inadimplência importada do TOTVS, por canal">Canal</label>
+          <select data-canal value={f.canal} onChange={set('canal')} className={inputCls}>
+            <option value="">Todos</option>
+            <option value="*">Inadimplência (todos)</option>
+            {Object.entries(CANAIS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="col-span-2 flex items-end lg:col-span-1">
           <button type="submit" disabled={carregando} className={`${btnPri} w-full`}>
             {carregando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
           </button>
@@ -330,6 +373,10 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
       </form>
 
       {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-200">{erro}</p>}
+
+      {!dados && !carregando && !erro && (
+        <p data-antes-de-buscar className="rounded-xl bg-white px-3 py-8 text-center text-sm text-gray-400 ring-1 ring-gray-200">Escolha as empresas e os filtros e clique em BUSCAR.</p>
+      )}
 
       {dados && (
         <>
@@ -344,17 +391,22 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
           {tv && tv.qtd > 0 && (
             <div data-totvs-resumo className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
               <span>
-                <b>{tv.qtd.toLocaleString('pt-BR')}</b> título(s) pago(s) importado(s) do TOTVS nesses filtros · valor <b>{fmtBRL(tv.valor)}</b> · recebido <b>{fmtBRL(tv.recebido)}</b>. Os totais já contam todos.
+                <b>{tv.qtd.toLocaleString('pt-BR')}</b> título(s) importado(s) do TOTVS nesses filtros
+                {tv.qtd - (tv.qtdAbertos || 0) > 0 && (
+                  <>
+                    {' '}· pagos <b>{(tv.qtd - (tv.qtdAbertos || 0)).toLocaleString('pt-BR')}</b> · valor <b>{fmtBRL(tv.valorPagos)}</b> · recebido <b>{fmtBRL(tv.recebido)}</b>
+                  </>
+                )}
+                {tv.qtdAbertos > 0 && (
+                  <>
+                    {' '}· inadimplência em aberto <b>{tv.qtdAbertos.toLocaleString('pt-BR')}</b> · <b>{fmtBRL(tv.aberto)}</b>
+                  </>
+                )}
+                . Os totais já contam todos.
               </span>
-              {faltamTotvs > 0 && (
-                <span>
-                  Na lista: {tv.carregados.toLocaleString('pt-BR')} de {tv.qtd.toLocaleString('pt-BR')}.
-                </span>
-              )}
-              {botaoMais}
             </div>
           )}
-          <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className={`overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm ${carregando ? 'opacity-60' : ''}`}>
             <table className="w-full min-w-[1100px] text-xs">
               <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
                 <tr>
@@ -388,6 +440,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
                       <td className="px-2 py-1.5 font-semibold tabular-nums text-[#000638]">
                         {t.fatura}/{t.parcela}
                         {t.origem === 'totvs' && <SeloTotvs />}
+                        {t.origem === 'totvs' && <SeloCanal canal={t.canal_inadimplencia} />}
                       </td>
                       <td className="px-2 py-1.5" title={nomeEmpresa[t.empresa]}>
                         {t.empresa}
@@ -396,7 +449,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
                         {t.cliente_code ? `${t.cliente_code} · ` : ''}
                         {t.cliente_nome || 'Consumidor'}
                       </td>
-                      <td className="px-2 py-1.5">
+                      <td className="max-w-[150px] truncate px-2 py-1.5" title={`${FORMAS[t.forma] || t.tipo_documento_nome || t.forma}${t.portador ? ` · ${t.portador}` : ''}`}>
                         {FORMAS[t.forma] || t.tipo_documento_nome || t.forma}
                         {t.parcelas_cartao > 1 ? ` ${t.parcelas_cartao}x` : ''}
                         {t.portador && !['PIX', 'CARTEIRA'].includes(t.portador) ? <span className="text-gray-400"> · {t.portador}</span> : ''}
@@ -409,7 +462,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
                       <td className="px-2 py-1.5 text-right tabular-nums">{t.situacao === 'pago' ? fmtBRL(t.valor_pago) : '—'}</td>
                       <td className="px-2 py-1.5 tabular-nums">{fmtData(t.data_pagamento)}</td>
                       <td className="px-2 py-1.5 tabular-nums">{fmtData(t.data_liquidacao)}</td>
-                      <td className="px-2 py-1.5">
+                      <td className="whitespace-nowrap px-2 py-1.5">
                         <Situacao t={t} />
                       </td>
                     </tr>
@@ -420,8 +473,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
                 <tfoot className="bg-gray-50 text-xs font-bold">
                   <tr>
                     <td className="px-2 py-2" colSpan={6}>
-                      {Number(tot.qtd || 0).toLocaleString('pt-BR')} título(s)
-                      {faltamTotvs > 0 ? ` · ${dados.titulos.length.toLocaleString('pt-BR')} na lista` : ''}
+                      {Number(tot.qtd || 0).toLocaleString('pt-BR')} título(s) — totais de todas as páginas
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums">{fmtBRL(tot.valor)}</td>
                     <td colSpan={2} />
@@ -432,7 +484,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
               )}
             </table>
           </div>
-          {faltamTotvs > 0 && <div className="flex justify-center">{botaoMais}</div>}
+          <Paginacao paginacao={dados.paginacao} onIr={irParaPagina} carregando={carregando} />
         </>
       )}
       {aberto && (
@@ -442,7 +494,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
           onFechar={() => setAberto(null)}
           onBaixado={(msg) => {
             avisar('ok', msg);
-            buscar(f);
+            if (consultado) consultar(consultado, dados?.paginacao?.pagina || 1);
           }}
         />
       )}
@@ -471,6 +523,8 @@ function CamposTotvs({ t }) {
       <Campo rotulo="Desconto / abatimento">{`${fmtBRL(t.desconto)} / ${fmtBRL(t.abatimento)}`}</Campo>
       <Campo rotulo="Valor pago">{fmtBRL(t.valor_pago)}</Campo>
       <Campo rotulo="Baixa">{t.baixa ? `${t.baixa}${t.tipo_baixa != null ? ` (tipo ${t.tipo_baixa})` : ''}` : null}</Campo>
+      {t.canal_inadimplencia && <Campo rotulo="Canal (inadimplência)">{CANAIS[t.canal_inadimplencia] || t.canal_inadimplencia}</Campo>}
+      {t.situacao === 'aberto' && <Campo rotulo="Dias de atraso">{t.atualizado?.diasAtraso || 0}</Campo>}
       <Campo rotulo="Empresa da baixa">{t.liquidacao_empresa}</Campo>
       <Campo rotulo="Importado em">{fmtDataHora(t.importado_em)}</Campo>
     </div>
@@ -529,7 +583,8 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
             <h3 className="text-lg font-bold text-[#000638]">{t ? `Fatura ${t.fatura} · parcela ${t.parcela}` : 'Título'}</h3>
             {t && t.origem === 'totvs' && (
               <p className="text-xs text-gray-500">
-                Importado do contas a receber do TOTVS <SeloTotvs /> · empresa {t.empresa} · só consulta
+                Importado do contas a receber do TOTVS <SeloTotvs />
+                {t.canal_inadimplencia ? <> · inadimplência <SeloCanal canal={t.canal_inadimplencia} /></> : null} · empresa {t.empresa} · só consulta
               </p>
             )}
             {t && t.origem !== 'totvs' && (
@@ -621,7 +676,7 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
               </div>
             )}
 
-            {t.situacao === 'aberto' && podeFinanceiro && !baixa && (
+            {t.situacao === 'aberto' && t.origem !== 'totvs' && podeFinanceiro && !baixa && (
               <div className="flex justify-end">
                 <button onClick={abrirBaixa} className={btnPri}>
                   <CheckCircle size={15} weight="bold" /> BAIXAR TÍTULO
@@ -687,271 +742,6 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
               </div>
             )}
           </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ─── CONCILIAÇÃO D+1 ─────────────────────────────────────────────────────────
-function Conciliacao({ empresas, podeFinanceiro, avisar }) {
-  const [empresa, setEmpresa] = useState('');
-  const [dados, setDados] = useState(null);
-  const [erro, setErro] = useState('');
-  const [carregando, setCarregando] = useState(false);
-  const [valores, setValores] = useState({}); // chave → valor que caiu
-  const [obs, setObs] = useState({});
-  const [abertos, setAbertos] = useState({});
-  const [busy, setBusy] = useState(null);
-  const carregar = useCallback(async () => {
-    setCarregando(true);
-    setErro('');
-    try {
-      const j = await apiJson(`${API}/conciliacao${empresa ? `?empresa=${empresa}` : ''}`);
-      setDados(j.data);
-      setValores(Object.fromEntries((j.data.grupos || []).map((g) => [g.chave, String(g.liquidoPrevisto.toFixed(2)).replace('.', ',')])));
-    } catch (e) {
-      setErro(e.message);
-    } finally {
-      setCarregando(false);
-    }
-  }, [empresa]);
-  useEffect(() => {
-    carregar();
-  }, [carregar]);
-  const conciliar = async (g) => {
-    setBusy(g.chave);
-    try {
-      const j = await apiJson(`${API}/conciliacao`, {
-        method: 'POST',
-        body: { empresa: g.empresa, dataLiquidacao: g.dataLiquidacao, forma: g.forma, portador: g.portador, valorRecebido: num(valores[g.chave]), observacao: obs[g.chave] || '' },
-      });
-      avisar('ok', j.message || 'Conciliado');
-      await carregar();
-    } catch (e) {
-      avisar('erro', e.message);
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-        <div className="w-72">
-          <label className={labelCls}>Empresa</label>
-          <select value={empresa} onChange={(e) => setEmpresa(e.target.value)} className={inputCls}>
-            <option value="">Todas</option>
-            {empresas.map((e) => (
-              <option key={e.code} value={e.code}>
-                {e.code} — {e.nome}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button onClick={carregar} disabled={carregando} className={btnSec}>
-          <ArrowsClockwise size={14} className={carregando ? 'animate-spin' : ''} /> Atualizar
-        </button>
-        <p className="flex-1 text-[11px] text-gray-500">
-          Cartão e Pix nascem pagos com liquidação D+1: o que foi vendido ontem aparece hoje. Informe quanto caiu na conta — a diferença vira a taxa real, rateada pelos títulos.
-        </p>
-      </div>
-      {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-200">{erro}</p>}
-      {dados && dados.grupos.length === 0 && (
-        <p className="rounded-xl bg-white px-3 py-10 text-center text-sm text-gray-400 shadow-sm ring-1 ring-gray-200">
-          <CheckCircle size={20} className="mx-auto mb-1 text-emerald-500" weight="fill" />
-          Nada a conciliar até {fmtData(dados.ate)}.
-        </p>
-      )}
-      {(dados?.grupos || []).map((g) => {
-        const recebido = num(valores[g.chave]);
-        const taxa = round2(g.bruto - recebido);
-        return (
-          <div key={g.chave} className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-            <div className="flex flex-wrap items-center gap-3">
-              <button onClick={() => setAbertos((x) => ({ ...x, [g.chave]: !x[g.chave] }))} className="rounded p-0.5 text-gray-500 hover:bg-gray-100">
-                {abertos[g.chave] ? <CaretDown size={14} /> : <CaretRight size={14} />}
-              </button>
-              <div className="min-w-[200px] flex-1">
-                <p className="text-sm font-bold text-[#000638]">
-                  {FORMAS[g.forma] || g.forma}
-                  {g.portador && g.portador !== 'PIX' ? ` · ${g.portador}` : ''} · empresa {g.empresa}
-                </p>
-                <p className="text-[11px] text-gray-500">
-                  Liquidação {fmtData(g.dataLiquidacao)} · {g.qtd} título(s) · vendido {fmtBRL(g.bruto)} · taxa prevista {fmtBRL(g.taxaPrevista)} · líquido previsto {fmtBRL(g.liquidoPrevisto)}
-                </p>
-              </div>
-              <div className="w-36">
-                <label className={labelCls}>Caiu na conta</label>
-                <input inputMode="decimal" value={valores[g.chave] ?? ''} onChange={(e) => setValores((x) => ({ ...x, [g.chave]: e.target.value }))} disabled={!podeFinanceiro} className={inputCls} />
-              </div>
-              <div className="w-28 text-right">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Taxa real</p>
-                <p className={`text-sm font-bold tabular-nums ${taxa < 0 ? 'text-rose-700' : 'text-gray-800'}`}>{fmtBRL(taxa)}</p>
-                <p className="text-[10px] text-gray-400">{g.bruto > 0 ? `${((taxa / g.bruto) * 100).toFixed(2).replace('.', ',')}%` : ''}</p>
-              </div>
-              <div className="w-48">
-                <label className={labelCls}>Observação</label>
-                <input value={obs[g.chave] || ''} onChange={(e) => setObs((x) => ({ ...x, [g.chave]: e.target.value }))} disabled={!podeFinanceiro} className={inputCls} />
-              </div>
-              {podeFinanceiro && (
-                <button onClick={() => conciliar(g)} disabled={busy === g.chave || taxa < 0 || valores[g.chave] === ''} className={btnPri}>
-                  {busy === g.chave ? <Spinner size={15} className="animate-spin" /> : <LinkIcon size={15} weight="bold" />} CONCILIAR
-                </button>
-              )}
-            </div>
-            {abertos[g.chave] && (
-              <table className="mt-2 w-full text-[11px]">
-                <thead className="text-left text-[10px] uppercase tracking-wide text-gray-400">
-                  <tr>
-                    <th className="py-1">Fatura</th>
-                    <th className="py-1">Cliente</th>
-                    <th className="py-1">Emissão</th>
-                    <th className="py-1">Bandeira</th>
-                    <th className="py-1">NSU</th>
-                    <th className="py-1 text-right">Valor</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {g.titulos.map((t) => (
-                    <tr key={t.id}>
-                      <td className="py-1 tabular-nums">
-                        {t.fatura}/{t.parcela}
-                      </td>
-                      <td className="py-1">{t.cliente_nome || 'Consumidor'}</td>
-                      <td className="py-1">{fmtData(t.emissao)}</td>
-                      <td className="py-1">
-                        {t.bandeira || '—'}
-                        {t.parcelas_cartao > 1 ? ` ${t.parcelas_cartao}x` : ''}
-                      </td>
-                      <td className="py-1">{t.nsu || '—'}</td>
-                      <td className="py-1 text-right tabular-nums">{fmtBRL(t.valor)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        );
-      })}
-      {dados?.recentes?.length > 0 && (
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-          <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wide text-gray-500">Últimas conciliações</p>
-          <ul className="divide-y divide-gray-100 text-xs">
-            {dados.recentes.map((c) => (
-              <li key={c.id} className="flex flex-wrap gap-2 py-1.5">
-                <span className="w-28 tabular-nums text-gray-500">{fmtData(c.data_liquidacao)}</span>
-                <span className="min-w-0 flex-1">
-                  #{c.id} · empresa {c.empresa} · {FORMAS[c.forma] || c.forma}
-                  {c.portador && c.portador !== 'PIX' ? ` · ${c.portador}` : ''} · {c.qtd_titulos} título(s) · vendido {fmtBRL(c.valor_bruto)} · caiu {fmtBRL(c.valor_recebido)}
-                  {c.observacao ? ` · ${c.observacao}` : ''} · {c.por}
-                </span>
-                <span className="font-semibold tabular-nums">taxa {fmtBRL(c.taxa)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── CONFIGURAÇÃO ────────────────────────────────────────────────────────────
-const CAMPOS_CONFIG = [
-  { k: 'juros_mes_pct', label: 'Juros de mora (% ao mês)', grupo: 'Atraso' },
-  { k: 'multa_pct', label: 'Multa por atraso (%)', grupo: 'Atraso' },
-  { k: 'taxa_credito_pct', label: 'Crédito à vista (%)', grupo: 'Taxa da maquininha' },
-  { k: 'taxa_credito_parc_pct', label: 'Crédito parcelado (%)', grupo: 'Taxa da maquininha' },
-  { k: 'taxa_debito_pct', label: 'Débito (%)', grupo: 'Taxa da maquininha' },
-  { k: 'taxa_pix_pct', label: 'Pix (%)', grupo: 'Taxa da maquininha' },
-  { k: 'dias_liq_credito', label: 'Crédito (dias)', grupo: 'Liquidação' },
-  { k: 'dias_liq_debito', label: 'Débito (dias)', grupo: 'Liquidação' },
-  { k: 'dias_liq_pix', label: 'Pix (dias)', grupo: 'Liquidação' },
-];
-function Configuracao({ podeFinanceiro, admin, avisar }) {
-  const [cfg, setCfg] = useState(null);
-  const [form, setForm] = useState({});
-  const [busy, setBusy] = useState(false);
-  const [erro, setErro] = useState('');
-  const carregar = useCallback(async () => {
-    try {
-      const j = await apiJson(`${API}/config`);
-      setCfg(j.data);
-      setForm(Object.fromEntries(CAMPOS_CONFIG.map((c) => [c.k, String(j.data[c.k]).replace('.', ',')])));
-    } catch (e) {
-      setErro(e.message);
-    }
-  }, []);
-  useEffect(() => {
-    carregar();
-  }, [carregar]);
-  const salvar = async () => {
-    setBusy(true);
-    try {
-      const body = Object.fromEntries(CAMPOS_CONFIG.map((c) => [c.k, String(form[c.k] ?? '').replace(',', '.')]));
-      const j = await apiJson(`${API}/config`, { method: 'PUT', body });
-      avisar('ok', j.message || 'Configuração salva');
-      await carregar();
-    } catch (e) {
-      avisar('erro', e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const gerar = async () => {
-    setBusy(true);
-    try {
-      const j = await apiJson(`${API}/gerar`, { method: 'POST', body: { todas: true }, timeoutMs: 600000 });
-      avisar('ok', j.message);
-    } catch (e) {
-      avisar('erro', e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (erro) return <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-200">{erro}</p>;
-  if (!cfg)
-    return (
-      <div className="py-16 text-center text-gray-400">
-        <Spinner size={22} className="mx-auto animate-spin" />
-      </div>
-    );
-  const grupos = [...new Set(CAMPOS_CONFIG.map((c) => c.grupo))];
-  return (
-    <div className="space-y-3">
-      <div className="grid gap-3 md:grid-cols-3">
-        {grupos.map((g) => (
-          <div key={g} className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-            <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#000638]">{g}</p>
-            <div className="space-y-2">
-              {CAMPOS_CONFIG.filter((c) => c.grupo === g).map((c) => (
-                <div key={c.k}>
-                  <label className={labelCls}>{c.label}</label>
-                  <input inputMode="decimal" value={form[c.k] ?? ''} onChange={(e) => setForm((x) => ({ ...x, [c.k]: e.target.value }))} disabled={!podeFinanceiro} className={inputCls} />
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-        <p className="flex-1 text-[11px] text-gray-500">
-          <Receipt size={12} className="mr-1 inline" />
-          A taxa da maquininha é a estimada na emissão; a conciliação D+1 troca pela taxa real. Juros simples pro rata dia. Vale para os títulos novos (juros e multa valem também para os em aberto).
-          {cfg.atualizado_por ? ` Última alteração: ${cfg.atualizado_por}, ${fmtDataHora(cfg.atualizado_em)}.` : ''}
-        </p>
-        {admin && (
-          <button onClick={gerar} disabled={busy} className={btnSec} title="Gera os títulos de todas as vendas autorizadas que ainda não têm (a emissão já gera na hora)">
-            <ArrowsClockwise size={14} /> Gerar títulos que faltam
-          </button>
-        )}
-        {podeFinanceiro ? (
-          <button onClick={salvar} disabled={busy} className={btnPri}>
-            {busy ? <Spinner size={15} className="animate-spin" /> : <CheckCircle size={15} weight="bold" />} SALVAR
-          </button>
-        ) : (
-          <p className="flex items-center gap-1 text-xs text-amber-700">
-            <Warning size={13} weight="fill" /> Só owner, admin ou financeiro altera.
-          </p>
         )}
       </div>
     </div>
