@@ -6,6 +6,8 @@
 // Embaixo, as inutilizações já feitas, com o XML (ProcInutNFe) para baixar.
 // Lista todas as filiais com certificado A1 no servidor; as que não emitem pelo HeadCoach
 // não têm a trava do próximo número (a API confere as notas do TOTVS).
+// Transação cancelada com nota não autorizada: a API inutiliza sozinha no cancelamento
+// (03/12/2026). As canceladas antes disso aparecem na seção "Transações canceladas".
 // API: /api/hc/fiscal/inutilizacoes — só owner e liberados.
 // ============================================================================
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -121,6 +123,130 @@ function ConfirmarModal({ previa, enviando, resultado, onConfirmar, onFechar }) 
         </div>
       </div>
     </div>
+  );
+}
+
+// Transações canceladas cuja nota não foi autorizada e o número ainda não foi inutilizado
+function CanceladasSecao({ onFeito }) {
+  const [itens, setItens] = useState(null);
+  const [buscando, setBuscando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [marcadas, setMarcadas] = useState(new Set());
+  const [li, setLi] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState(null);
+  const enviandoRef = useRef(false);
+
+  const buscar = async () => {
+    setBuscando(true);
+    setErro('');
+    setResultado(null);
+    try {
+      const j = await apiJson(`${API}/canceladas`, { timeoutMs: 120000 });
+      const lista = j.data || [];
+      setItens(lista);
+      setMarcadas(new Set(lista.filter((i) => i.podeEnviar).map((i) => i.notaId)));
+      setLi(false);
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setBuscando(false);
+    }
+  };
+  const alterna = (id) =>
+    setMarcadas((m) => {
+      const n = new Set(m);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const enviar = async () => {
+    if (enviandoRef.current || !marcadas.size) return;
+    enviandoRef.current = true;
+    setEnviando(true);
+    try {
+      const j = await apiJson(`${API}/canceladas`, { method: 'POST', body: { notaIds: [...marcadas] }, timeoutMs: 300000 });
+      setResultado(j.data);
+      onFeito?.();
+      await buscar();
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      enviandoRef.current = false;
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <section className="mb-4 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div>
+          <h3 className="text-xs font-bold uppercase tracking-wide text-[#000638]">Transações canceladas com numeração sem uso</h3>
+          <p className="text-[11px] text-gray-500">A nota não foi autorizada e a transação foi cancelada antes da inutilização automática. Os números liberados já vêm marcados.</p>
+        </div>
+        <button type="button" onClick={buscar} disabled={buscando || enviando} className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-[#000638] px-3 text-[11px] font-bold text-white hover:bg-[#fe0000] disabled:opacity-50">
+          {buscando ? <Spinner size={12} className="animate-spin" /> : <ArrowsClockwise size={12} />} {itens ? 'Buscar de novo' : 'Buscar'}
+        </button>
+      </div>
+      {erro && <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800 ring-1 ring-rose-200">{erro}</p>}
+      {resultado && (
+        <ul className="mb-2 list-disc space-y-0.5 rounded-lg bg-slate-50 py-2 pl-6 pr-3 text-xs ring-1 ring-gray-200">
+          {resultado.resultados.map((r) => (
+            <li key={r.notaId} className={r.ok ? 'text-emerald-800' : 'text-rose-800'}>
+              Nº {r.numero}: {r.ok ? `inutilizado (protocolo ${r.protocolo})` : `não inutilizado — ${r.motivo}`}
+            </li>
+          ))}
+        </ul>
+      )}
+      {itens && itens.length === 0 && <p className="text-xs text-gray-500">Nenhuma transação cancelada com numeração sem uso.</p>}
+      {itens && itens.length > 0 && (
+        <>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b text-left text-[10px] uppercase text-gray-500">
+                  <th className="py-1 pr-2" />
+                  <th className="py-1 pr-2">Empresa</th>
+                  <th className="py-1 pr-2">Doc.</th>
+                  <th className="py-1 pr-2">Série</th>
+                  <th className="py-1 pr-2">Número</th>
+                  <th className="py-1 pr-2">Transação</th>
+                  <th className="py-1 pr-2">Cliente</th>
+                  <th className="py-1 pr-2">Situação</th>
+                </tr>
+              </thead>
+              <tbody>
+                {itens.map((i) => (
+                  <tr key={i.notaId} className="border-b align-top last:border-0">
+                    <td className="py-1 pr-2">
+                      <input type="checkbox" disabled={!i.podeEnviar || enviando} checked={marcadas.has(i.notaId)} onChange={() => alterna(i.notaId)} />
+                    </td>
+                    <td className="py-1 pr-2">{i.empresa}</td>
+                    <td className="py-1 pr-2">{i.modeloNome}</td>
+                    <td className="py-1 pr-2">{i.serie}</td>
+                    <td className="py-1 pr-2 font-semibold">{i.numero}</td>
+                    <td className="py-1 pr-2 whitespace-nowrap">
+                      nº {i.vendaId} · {fmtDataHora(i.data)}
+                    </td>
+                    <td className="max-w-[200px] py-1 pr-2 text-gray-700">{i.cliente || '—'}</td>
+                    <td className="max-w-[300px] py-1 pr-2">{i.podeEnviar ? <span className="font-semibold text-emerald-700">pode inutilizar</span> : <span className="text-rose-700">{i.bloqueios.join('; ')}</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-gray-800">
+              <input type="checkbox" checked={li} disabled={enviando} onChange={(e) => setLi(e.target.checked)} className="mt-0.5" />
+              Conferi os números marcados e sei que a inutilização não pode ser desfeita.
+            </label>
+            <button type="button" onClick={enviar} disabled={!li || !marcadas.size || enviando} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-700 px-4 text-xs font-bold text-white hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-40">
+              {enviando ? <Spinner size={14} className="animate-spin" /> : <Prohibit size={14} weight="bold" />} {enviando ? 'Enviando à SEFAZ…' : `Inutilizar ${marcadas.size} número(s)`}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -293,6 +419,8 @@ export default function HcInutilizacao() {
           </button>
         </div>
       </section>
+
+      <CanceladasSecao onFeito={carregar} />
 
       <section className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
         <div className="mb-2 flex items-center justify-between">
