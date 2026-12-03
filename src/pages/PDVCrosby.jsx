@@ -1409,12 +1409,15 @@ const PDVCrosby = () => {
     }
   }, []);
 
-  // Venda ATENDIDA/AUTORIZADA → cashback novo (20%), uma vez por venda
+  // Venda ATENDIDA/AUTORIZADA → cashback novo (20%), uma vez por venda.
+  // TROCA não gera cashback (Yago, 03/12/2026): a parte paga com o crédito de troca fica de
+  // fora — troca de 130 + venda de 150 → cashback só sobre os 20 pagos.
   const gerarCashback = useCallback(
-    async ({ total, customerCode, transactionCode, transactionDate, origem, vendaId = null }) => {
+    async ({ total, creditoTroca = 0, customerCode, transactionCode, transactionDate, origem, vendaId = null }) => {
       if (cashbackGeradoRef.current || !customerCode) return null;
       cashbackGeradoRef.current = true;
-      const valor = Number(((total * PDV_VAREJO_CONFIG.cashbackGerarPct) / 100).toFixed(2));
+      const base = Math.max(0, (Number(total) || 0) - (Number(creditoTroca) || 0));
+      const valor = Number(((base * PDV_VAREJO_CONFIG.cashbackGerarPct) / 100).toFixed(2));
       if (!(valor > 0)) return null;
       try {
         const r = await fetch(`${API_BASE_URL}/api/totvs/pdv/bonus/add`, {
@@ -1442,6 +1445,8 @@ const PDVCrosby = () => {
           );
           return gerado;
         }
+        // venda paga com o crédito de troca: não é erro, só não há cashback
+        if (j?.error === 'SEM_CASHBACK' || j?.code === 'SEM_CASHBACK' || /^Sem cashback/i.test(j?.message || '')) return null;
         cashbackGeradoRef.current = false;
         showToast('erro', `Cashback não gerado: ${j?.message || ''}`);
       } catch {
@@ -1687,6 +1692,7 @@ const PDVCrosby = () => {
         beep(true);
         const gerado = await gerarCashback({
           total: Number(venda.total) - (Number(venda.frete) || 0), // o frete não gera cashback
+          creditoTroca: credevUsado, // nem o que foi pago com o crédito de troca
           customerCode: customer?.code,
           origem: `venda HeadCoach ${venda.id} (PDV Crosby)`,
           vendaId: venda.id,
@@ -1815,6 +1821,8 @@ const PDVCrosby = () => {
       if (autorizou && resultado.venda.tipo_venda !== 'troca') {
         await gerarCashback({
           total: Number(res.venda.total) - (Number(res.venda.frete) || 0), // o frete não gera cashback
+          // nem o que foi pago com o crédito de troca
+          creditoTroca: (res.venda.pagamentos || []).filter((p) => p.forma === 'credito_loja').reduce((s2, p) => s2 + (Number(p.valor) || 0), 0),
           customerCode: res.venda.cliente_code,
           origem: `venda HeadCoach ${res.venda.id} (PDV Crosby)`,
           vendaId: res.venda.id,
