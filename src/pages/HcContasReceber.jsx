@@ -77,7 +77,22 @@ function atualizado(t, cfg, ate = hojeIso()) {
   return { diasAtraso: dias, juros, multa, total: round2(valor + juros + multa) };
 }
 
+// título importado do contas a receber do TOTVS (histórico pago — só consulta)
+function SeloTotvs() {
+  return (
+    <span data-selo-totvs title="Importado do contas a receber do TOTVS — só consulta" className="ml-1 rounded bg-amber-100 px-1 py-px align-middle text-[9px] font-bold text-amber-800 ring-1 ring-amber-300">
+      TOTVS
+    </span>
+  );
+}
+
 function Situacao({ t }) {
+  if (t.origem === 'totvs')
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+        PAGO{t.baixa && t.baixa !== 'Recebimento' ? ` · ${t.baixa.toUpperCase()}` : ''}
+      </span>
+    );
   if (t.situacao === 'cancelado') return <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-500 ring-1 ring-gray-200">CANCELADO</span>;
   if (t.situacao === 'pago')
     return (
@@ -118,6 +133,7 @@ export default function HcContasReceber() {
   const podeFinanceiro = PERFIS_FINANCEIRO.includes(user?.role);
   const [aba, setAba] = useState('titulos');
   const [empresas, setEmpresas] = useState([]);
+  const [outrasEmpresas, setOutrasEmpresas] = useState([]); // só no histórico do TOTVS
   const [aviso, setAviso] = useState(null);
   const avisar = useCallback((tipo, msg) => {
     setAviso({ tipo, msg });
@@ -125,14 +141,17 @@ export default function HcContasReceber() {
   }, []);
   useEffect(() => {
     apiJson(`${API}/empresas`)
-      .then((j) => setEmpresas(j.data.empresas || []))
+      .then((j) => {
+        setEmpresas(j.data.empresas || []);
+        setOutrasEmpresas(j.data.empresasHistorico || []);
+      })
       .catch((e) => avisar('erro', e.message));
   }, [avisar]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-gray-100 p-3 lg:p-4">
       <div className="mx-auto max-w-7xl">
-        <PageTitle title="Contas a Receber" subtitle="Títulos do HeadCoach (fatura 9.000.000.000 + nº da transação) — baixa com juros e multa e conciliação D+1, sem o TOTVS" icon={HandCoins} />
+        <PageTitle title="Contas a Receber" subtitle="Títulos do HeadCoach (fatura 9.000.000.000 + nº da transação) — baixa com juros e multa e conciliação D+1. Os pagos de 2026 do TOTVS estão aqui também, com o selo TOTVS (só consulta)" icon={HandCoins} />
         <div className="mb-3 flex flex-wrap gap-1.5">
           {ABAS.map((x) => (
             <button
@@ -147,7 +166,7 @@ export default function HcContasReceber() {
         {aviso && (
           <p className={`mb-3 rounded-xl px-3 py-2 text-sm ring-1 ${aviso.tipo === 'ok' ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-rose-50 text-rose-700 ring-rose-200'}`}>{aviso.msg}</p>
         )}
-        {aba === 'titulos' && <Titulos empresas={empresas} podeFinanceiro={podeFinanceiro} avisar={avisar} />}
+        {aba === 'titulos' && <Titulos empresas={empresas} outrasEmpresas={outrasEmpresas} podeFinanceiro={podeFinanceiro} avisar={avisar} />}
         {aba === 'conciliacao' && <Conciliacao empresas={empresas} podeFinanceiro={podeFinanceiro} avisar={avisar} />}
         {aba === 'config' && <Configuracao podeFinanceiro={podeFinanceiro} admin={['owner', 'admin'].includes(user?.role)} avisar={avisar} />}
       </div>
@@ -156,8 +175,10 @@ export default function HcContasReceber() {
 }
 
 // ─── TÍTULOS ─────────────────────────────────────────────────────────────────
-function Titulos({ empresas, podeFinanceiro, avisar }) {
-  const [f, setF] = useState({ empresa: '', campoData: 'emissao', de: inicioMes(), ate: hojeIso(), situacao: '', forma: '', cliente: '', fatura: '', conciliacao: '' });
+function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
+  const [f, setF] = useState({ empresa: '', campoData: 'emissao', de: inicioMes(), ate: hojeIso(), situacao: '', forma: '', cliente: '', fatura: '', conciliacao: '', origem: '' });
+  const [consultado, setConsultado] = useState(null); // filtros da última busca: o "carregar mais" usa os mesmos
+  const [maisBusy, setMaisBusy] = useState(false);
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
@@ -171,6 +192,7 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
       const qs = new URLSearchParams(Object.entries(filtros).filter(([, v]) => v !== '' && v != null)).toString();
       const j = await apiJson(`${API}/titulos?${qs}`);
       setDados(j.data);
+      setConsultado(filtros);
     } catch (e) {
       setErro(e.message);
       setDados(null);
@@ -182,8 +204,31 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
     buscar(f);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // histórico do TOTVS vem em blocos: pede o bloco seguinte com os mesmos filtros
+  const carregarMais = async () => {
+    setMaisBusy(true);
+    setErro('');
+    try {
+      const qs = new URLSearchParams(Object.entries({ ...consultado, de_linha: dados.totvs.carregados }).filter(([, v]) => v !== '' && v != null)).toString();
+      const j = await apiJson(`${API}/titulos-totvs?${qs}`);
+      const novos = j.data.titulos || [];
+      setDados((d) => ({ ...d, titulos: [...d.titulos, ...novos], totvs: { ...d.totvs, carregados: d.totvs.carregados + novos.length, fim: novos.length === 0 } }));
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setMaisBusy(false);
+    }
+  };
+
   const tot = dados?.totais || {};
-  const nomeEmpresa = useMemo(() => Object.fromEntries((empresas || []).map((e) => [e.code, e.nome])), [empresas]);
+  const tv = dados?.totvs || null;
+  const faltamTotvs = tv && !tv.fim ? Math.max(0, tv.qtd - tv.carregados) : 0;
+  const nomeEmpresa = useMemo(() => Object.fromEntries([...(empresas || []), ...(outrasEmpresas || [])].map((e) => [e.code, e.nome])), [empresas, outrasEmpresas]);
+  const botaoMais = faltamTotvs > 0 && (
+    <button type="button" data-totvs-mais onClick={carregarMais} disabled={maisBusy} className={btnSec}>
+      {maisBusy ? <Spinner size={13} className="animate-spin" /> : <CaretDown size={13} weight="bold" />} CARREGAR MAIS {Math.min(faltamTotvs, tv.bloco || 1000).toLocaleString('pt-BR')}
+    </button>
+  );
   return (
     <div className="space-y-3">
       <form
@@ -202,6 +247,15 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
                 {e.code} — {e.nome}
               </option>
             ))}
+            {outrasEmpresas.length > 0 && (
+              <optgroup label="Outras empresas — só histórico do TOTVS">
+                {outrasEmpresas.map((e) => (
+                  <option key={e.code} value={e.code}>
+                    {e.code} — {e.nome}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
         <div>
@@ -241,6 +295,7 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
                 {v}
               </option>
             ))}
+            <option value="outros">Outros (TOTVS)</option>
           </select>
         </div>
         <div>
@@ -259,7 +314,15 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
           <label className={labelCls}>Fatura ou nº da transação</label>
           <input value={f.fatura} onChange={set('fatura')} inputMode="numeric" className={inputCls} />
         </div>
-        <div className="col-span-1 flex items-end lg:col-span-3">
+        <div>
+          <label className={labelCls}>Origem</label>
+          <select data-origem value={f.origem} onChange={set('origem')} className={inputCls}>
+            <option value="">Todas</option>
+            <option value="headcoach">HeadCoach</option>
+            <option value="totvs">TOTVS</option>
+          </select>
+        </div>
+        <div className="col-span-2 flex items-end lg:col-span-2">
           <button type="submit" disabled={carregando} className={`${btnPri} w-full`}>
             {carregando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
           </button>
@@ -278,6 +341,19 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
             <Card rotulo="Líquido recebido" valor={fmtBRL(tot.liquido)} />
             <Card rotulo="A conciliar" valor={fmtBRL(tot.aConciliar)} cls={tot.aConciliar > 0 ? 'text-amber-700' : 'text-[#000638]'} />
           </div>
+          {tv && tv.qtd > 0 && (
+            <div data-totvs-resumo className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <span>
+                <b>{tv.qtd.toLocaleString('pt-BR')}</b> título(s) pago(s) importado(s) do TOTVS nesses filtros · valor <b>{fmtBRL(tv.valor)}</b> · recebido <b>{fmtBRL(tv.recebido)}</b>. Os totais já contam todos.
+              </span>
+              {faltamTotvs > 0 && (
+                <span>
+                  Na lista: {tv.carregados.toLocaleString('pt-BR')} de {tv.qtd.toLocaleString('pt-BR')}.
+                </span>
+              )}
+              {botaoMais}
+            </div>
+          )}
           <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
             <table className="w-full min-w-[1100px] text-xs">
               <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
@@ -311,6 +387,7 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
                     <tr key={t.id} onClick={() => setAberto(t.id)} className={`cursor-pointer hover:bg-indigo-50/50 ${t.situacao === 'cancelado' ? 'text-gray-400 line-through' : ''}`}>
                       <td className="px-2 py-1.5 font-semibold tabular-nums text-[#000638]">
                         {t.fatura}/{t.parcela}
+                        {t.origem === 'totvs' && <SeloTotvs />}
                       </td>
                       <td className="px-2 py-1.5" title={nomeEmpresa[t.empresa]}>
                         {t.empresa}
@@ -320,7 +397,7 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
                         {t.cliente_nome || 'Consumidor'}
                       </td>
                       <td className="px-2 py-1.5">
-                        {FORMAS[t.forma] || t.forma}
+                        {FORMAS[t.forma] || t.tipo_documento_nome || t.forma}
                         {t.parcelas_cartao > 1 ? ` ${t.parcelas_cartao}x` : ''}
                         {t.portador && !['PIX', 'CARTEIRA'].includes(t.portador) ? <span className="text-gray-400"> · {t.portador}</span> : ''}
                       </td>
@@ -343,7 +420,8 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
                 <tfoot className="bg-gray-50 text-xs font-bold">
                   <tr>
                     <td className="px-2 py-2" colSpan={6}>
-                      {tot.qtd} título(s)
+                      {Number(tot.qtd || 0).toLocaleString('pt-BR')} título(s)
+                      {faltamTotvs > 0 ? ` · ${dados.titulos.length.toLocaleString('pt-BR')} na lista` : ''}
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums">{fmtBRL(tot.valor)}</td>
                     <td colSpan={2} />
@@ -354,6 +432,7 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
               )}
             </table>
           </div>
+          {faltamTotvs > 0 && <div className="flex justify-center">{botaoMais}</div>}
         </>
       )}
       {aberto && (
@@ -367,6 +446,33 @@ function Titulos({ empresas, podeFinanceiro, avisar }) {
           }}
         />
       )}
+    </div>
+  );
+}
+
+// ficha do título importado do TOTVS (o que o TOTVS guardava dele)
+function CamposTotvs({ t }) {
+  return (
+    <div data-campos-totvs className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl bg-gray-50 p-3 ring-1 ring-gray-200 sm:grid-cols-4">
+      <Campo rotulo="Cliente">{t.cliente_nome || 'Consumidor'}</Campo>
+      <Campo rotulo="Código">{t.cliente_code}</Campo>
+      <Campo rotulo="CPF/CNPJ">{t.cliente_cpf_cnpj}</Campo>
+      <Campo rotulo="Forma">{FORMAS[t.forma] || t.tipo_documento_nome || t.forma}</Campo>
+      <Campo rotulo="Tipo de documento">{t.tipo_documento != null ? `${t.tipo_documento} · ${t.tipo_documento_nome || ''}` : null}</Campo>
+      <Campo rotulo="Portador">{t.portador ? `${t.portador_code ?? ''} ${t.portador}`.trim() : null}</Campo>
+      <Campo rotulo="Nota fiscal">{t.nf_numero ? `${t.nf_numero}${t.nf_data ? ` · ${fmtData(t.nf_data)}` : ''}` : null}</Campo>
+      <Campo rotulo="Nosso número">{t.nosso_numero}</Campo>
+      <Campo rotulo="Emissão">{fmtData(t.emissao)}</Campo>
+      <Campo rotulo="Vencimento">{fmtData(t.vencimento)}</Campo>
+      <Campo rotulo="Pagamento">{fmtData(t.data_pagamento)}</Campo>
+      <Campo rotulo="Liquidação">{fmtData(t.data_liquidacao)}</Campo>
+      <Campo rotulo="Valor">{fmtBRL(t.valor)}</Campo>
+      <Campo rotulo="Juros / multa">{`${fmtBRL(t.juros)} / ${fmtBRL(t.multa)}`}</Campo>
+      <Campo rotulo="Desconto / abatimento">{`${fmtBRL(t.desconto)} / ${fmtBRL(t.abatimento)}`}</Campo>
+      <Campo rotulo="Valor pago">{fmtBRL(t.valor_pago)}</Campo>
+      <Campo rotulo="Baixa">{t.baixa ? `${t.baixa}${t.tipo_baixa != null ? ` (tipo ${t.tipo_baixa})` : ''}` : null}</Campo>
+      <Campo rotulo="Empresa da baixa">{t.liquidacao_empresa}</Campo>
+      <Campo rotulo="Importado em">{fmtDataHora(t.importado_em)}</Campo>
     </div>
   );
 }
@@ -421,7 +527,12 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
         <div className="mb-3 flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <h3 className="text-lg font-bold text-[#000638]">{t ? `Fatura ${t.fatura} · parcela ${t.parcela}` : 'Título'}</h3>
-            {t && (
+            {t && t.origem === 'totvs' && (
+              <p className="text-xs text-gray-500">
+                Importado do contas a receber do TOTVS <SeloTotvs /> · empresa {t.empresa} · só consulta
+              </p>
+            )}
+            {t && t.origem !== 'totvs' && (
               <p className="text-xs text-gray-500">
                 Transação nº {t.venda_id} · empresa {t.empresa} · {t.origem === 'expedicao' ? 'Faturamento' : 'PDV Crosby'}
                 {t.canal ? ` (${t.canal})` : ''}
@@ -442,6 +553,9 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
           )
         ) : (
           <div className="space-y-3">
+            {t.origem === 'totvs' ? (
+              <CamposTotvs t={t} />
+            ) : (
             <div className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl bg-gray-50 p-3 ring-1 ring-gray-200 sm:grid-cols-4">
               <Campo rotulo="Cliente">{t.cliente_nome || 'Consumidor'}</Campo>
               <Campo rotulo="Código">{t.cliente_code}</Campo>
@@ -479,6 +593,7 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
               </Campo>
               {t.situacao === 'cancelado' && <Campo rotulo="Cancelado">{`${fmtDataHora(t.cancelado_em)} · ${t.cancelado_motivo || ''}`}</Campo>}
             </div>
+            )}
 
             {d.parcelas.length > 1 && (
               <div>
