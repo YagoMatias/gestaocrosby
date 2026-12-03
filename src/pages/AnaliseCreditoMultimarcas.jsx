@@ -5,6 +5,7 @@ import { useSetoresUsuario } from '../hooks/useSetoresUsuario';
 import { supabase } from '../lib/supabase';
 import ClientePerfilModal from '../components/ClientePerfilModal';
 import { TotvsURL } from '../config/constants';
+import { apiJson } from '../utils/apiAuth';
 import {
   MagnifyingGlass,
   ClipboardText,
@@ -557,15 +558,35 @@ export default function AnaliseCreditoMultimarcas() {
           .update(payload)
           .eq('id', analiseAberta.id);
         if (error) throw error;
+        // 3) Limite de Clientes do HeadCoach: o limite aprovado já entra, travado
+        //    (se a chamada falhar, ele entra sozinho na próxima consulta do cliente)
+        let msgLimite = '';
+        if (decisao === 'aprovada') {
+          try {
+            const j = await apiJson(
+              `/api/hc/limites-clientes/${analiseAberta.person_code}/analise`,
+              { method: 'POST' },
+            );
+            const l = j?.data || {};
+            msgLimite = l.aplicado
+              ? `\n\nLimite de Clientes: ${fmtMoeda(l.limite)} travado${l.limiteAntes != null ? ` (era ${fmtMoeda(l.limiteAntes)})` : ''}.`
+              : `\n\nLimite de Clientes: segue em ${l.limite != null ? fmtMoeda(l.limite) : 'sem limite'}.`;
+            if (l.foraDaLista)
+              msgLimite +=
+                ' Atenção: este cliente foi tirado da lista do Limite de Clientes e continua sem faturar em boleto até voltar para a lista.';
+          } catch (e) {
+            msgLimite = `\n\nNão consegui atualizar o Limite de Clientes agora (${e.message}); o limite entra sozinho na próxima consulta do cliente.`;
+          }
+        }
         setModalConclusao(null);
         fecharAnalise();
         await carregarPendentes();
         if (decisao === 'aprovada') {
           if (totvsStatus === 'sincronizado') {
-            alert(`Análise aprovada.\n\n${totvsMsg}`);
+            alert(`Análise aprovada.\n\n${totvsMsg}${msgLimite}`);
           } else {
             alert(
-              `Análise aprovada, mas houve falha ao sincronizar com o TOTVS:\n\n${totvsMsg}\n\nO limite foi registrado no Supabase. Verifique manualmente o cadastro no TOTVS.`,
+              `Análise aprovada, mas houve falha ao sincronizar com o TOTVS:\n\n${totvsMsg}\n\nO limite foi registrado no Supabase. Verifique manualmente o cadastro no TOTVS.${msgLimite}`,
             );
           }
         } else {
