@@ -16,7 +16,7 @@
 import { useAoAtivarAba } from '../components/AppTabs/TabContext';
 import { useAtendimentoEmAndamento, AtendimentosModal } from '../components/pdv/AtendimentoEmAndamento';
 import FreteModal, { nomeDaTransportadora } from '../components/pdv/FreteModal';
-import { Truck } from '@phosphor-icons/react';
+import { Truck, Gift } from '@phosphor-icons/react';
 import { ClockCounterClockwise } from '@phosphor-icons/react';
 import React, {
   useState,
@@ -608,6 +608,10 @@ const PDVCrosby = () => {
   const [trocaConf, setTrocaConf] = useState(TROCA_VAZIA);
   // troca de presente pelo CUPOM DE TROCA: { codigo, comprador, origem }
   const [cupomTroca, setCupomTroca] = useState(null);
+  // TROCA DE BRINDE (Yago, 03/12/2026): a peça veio de brinde, sem nota de origem.
+  // Não confere compra: entra por NF-e de entrada CFOP 1949 (ICMS CST 00) pelo valor
+  // da tabela da loja, e esse valor vira Credev do cliente.
+  const [trocaBrinde, setTrocaBrinde] = useState(false);
   const [cupomCodigo, setCupomCodigo] = useState('');
   const [cupomBusy, setCupomBusy] = useState(false);
   const [cupomModal, setCupomModal] = useState(null); // dados do cupom + escolha { productCode: qtd }
@@ -1056,7 +1060,30 @@ const PDVCrosby = () => {
   useEffect(() => {
     if (itensTroca.length === 0) setCupomTroca(null);
   }, [itensTroca.length]);
+  // troca de brinde: sem compra para conferir — o valor é o da tabela da loja (o mesmo do bipe)
   useEffect(() => {
+    if (!trocaBrinde) return;
+    if (itensTroca.length === 0) {
+      setTrocaConf(TROCA_VAZIA);
+      return;
+    }
+    setTrocaConf({
+      status: 'ok',
+      porProduto: Object.fromEntries(
+        itensTroca.map((i) => {
+          const v = r2((Number(i.unit) || 0) - (Number(i.promoDesconto) || 0));
+          return [
+            i.productCode,
+            { productCode: i.productCode, ok: v > 0, valorUnit: v, notas: [], brinde: true, mensagem: v > 0 ? null : 'Peça sem preço na tabela da loja: não dá para trocar como brinde' },
+          ];
+        }),
+      ),
+      avisos: [],
+      erro: null,
+    });
+  }, [trocaBrinde, itensTroca, TROCA_VAZIA]);
+  useEffect(() => {
+    if (trocaBrinde) return undefined;
     if (!trocaChave) {
       setTrocaConf(TROCA_VAZIA);
       return undefined;
@@ -1093,7 +1120,7 @@ const PDVCrosby = () => {
       vivo = false;
       clearTimeout(t);
     };
-  }, [trocaChave, TROCA_VAZIA]);
+  }, [trocaChave, TROCA_VAZIA, trocaBrinde]);
 
   // Preço da peça na tela e na venda: na TROCA é o valor PAGO na nota de origem
   // (sem desconto); nas vendas, o preço de varejo com o desconto dado.
@@ -1193,6 +1220,7 @@ const PDVCrosby = () => {
     setCashbackRecusado(false);
     setDescontoLiberado(null);
     setGlobalDiscount('');
+    setTrocaBrinde(false);
     cashbackGeradoRef.current = false;
     processedEpcs.current = new Set();
   }, []);
@@ -1200,6 +1228,7 @@ const PDVCrosby = () => {
   const limpar = useCallback(() => {
     setItems([]);
     setFrete(null);
+    setTrocaBrinde(false);
     processedEpcs.current = new Set();
   }, []);
 
@@ -1225,11 +1254,12 @@ const PDVCrosby = () => {
             descontoLiberado,
             cashback: { usar: cashbackUsar, valor: cashbackValor },
             cupomTroca,
+            trocaBrinde,
             trocaFeita,
             frete,
             pagamentos: pagamentoOpen ? pagRascunho : null,
           },
-    [items, branch, seller, tipoVenda, customer, cashback?.cpf, globalDiscount, descModo, descontoLiberado, cashbackUsar, cashbackValor, cupomTroca, trocaFeita, frete, pagamentoOpen, pagRascunho],
+    [items, branch, seller, tipoVenda, customer, cashback?.cpf, globalDiscount, descModo, descontoLiberado, cashbackUsar, cashbackValor, cupomTroca, trocaBrinde, trocaFeita, frete, pagamentoOpen, pagRascunho],
   );
   const aplicarAtendimento = useCallback((est) => {
     restaurarRef.current = { clienteCode: est.customer?.code ?? null, cashback: est.cashback || null, trocaFeita: est.trocaFeita || null, pagamentos: est.pagamentos || null };
@@ -1246,6 +1276,7 @@ const PDVCrosby = () => {
     setDescModo(est.descModo || 'pct');
     setDescontoLiberado(est.descontoLiberado || null);
     setCupomTroca(est.cupomTroca || null);
+    setTrocaBrinde(est.trocaBrinde === true);
     setFrete(est.frete?.valor > 0 ? est.frete : null);
     cashbackGeradoRef.current = false;
   }, []);
@@ -1296,7 +1327,9 @@ const PDVCrosby = () => {
     : temVenda && !tipoSaida
       ? 'Escolha NFC-e ou NF-e para as peças da venda.'
       : temTroca && !customer
-        ? cupomTroca
+        ? trocaBrinde
+          ? 'Selecione o cliente: o crédito da troca de brinde fica no nome dele.'
+          : cupomTroca
           ? 'Cadastre ou selecione quem está trocando: é o cliente da troca.'
           : 'Selecione o cliente: a troca confere as compras dele.'
         : temTroca && trocaConf.status === 'carregando'
@@ -1304,7 +1337,9 @@ const PDVCrosby = () => {
           : temTroca && trocaConf.status === 'erro'
             ? 'Não consegui conferir as compras do cliente. Mexa na lista para tentar de novo.'
             : temTroca && !trocaOk
-              ? 'Há peça que o cliente não comprou ou já devolveu: tire-a da troca.'
+              ? trocaBrinde
+                ? 'Há peça sem preço na tabela da loja: tire-a da troca de brinde.'
+                : 'Há peça que o cliente não comprou ou já devolveu: tire-a da troca.'
               : freteSemCliente
                 ? 'Venda com frete exige o cliente identificado: a nota sai com o endereço de entrega.'
               : temVenda && tipoSaida === 'nfe' && !customer
@@ -1523,7 +1558,9 @@ const PDVCrosby = () => {
         // venda feita junto com uma troca (VENDA | TROCA): amarra uma na outra
         trocaVendaId,
         // troca de presente: confere contra a venda do cupom e anota o uso
-        ...(tipo === 'troca' && cupomTroca ? { cupomTroca: cupomTroca.codigo } : {}),
+        ...(tipo === 'troca' && cupomTroca && !trocaBrinde ? { cupomTroca: cupomTroca.codigo } : {}),
+        // troca de brinde: sem nota de origem, NF-e de entrada CFOP 1949 pelo valor da tabela da loja
+        ...(tipo === 'troca' && trocaBrinde ? { trocaBrinde: true } : {}),
         criadoPor: user?.email || user?.name || null,
       };
       const r = await fetch(`${API_BASE_URL}/api/pdv-crosby/vendas`, {
@@ -1549,7 +1586,7 @@ const PDVCrosby = () => {
       }
       return j.data;
     },
-    [branches, branch, sellers, seller, fiscalCfg, customer, cashback, user, showToast, precoDe, cupomTroca, frete],
+    [branches, branch, sellers, seller, fiscalCfg, customer, cashback, user, showToast, precoDe, cupomTroca, trocaBrinde, frete],
   );
 
   // ─── CUPOM DE TROCA (presente): lê o código/QR e abre as peças da venda ────
@@ -1597,6 +1634,7 @@ const PDVCrosby = () => {
       return next;
     });
     setCupomTroca({ codigo: cupomModal.cupom.codigo, comprador: cupomModal.comprador, origem: cupomModal.origem });
+    setTrocaBrinde(false);
     setTipoVenda('troca');
     setCupomModal(null);
     beep(true);
@@ -2027,13 +2065,17 @@ const PDVCrosby = () => {
         <div className="mb-2 bg-white rounded-xl border border-gray-200 shadow-sm p-2 flex flex-wrap items-center gap-2">
           {['nfe', 'nfce', 'troca'].map((id) => {
             const t = TIPOS_VENDA.find((x) => x.id === id);
-            const ativo = tipoVenda === t.id;
+            const ativo = tipoVenda === t.id && !(t.id === 'troca' && trocaBrinde);
             const Icon = t.icon;
             return (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTipoVenda(t.id)}
+                onClick={() => {
+                  // TROCA normal: as peças de troca voltam a conferir as compras do cliente
+                  if (t.id === 'troca') setTrocaBrinde(false);
+                  setTipoVenda(t.id);
+                }}
                 title={`Operação ${operacaoPara(t.id, branch, fiscalCfg) || '—'}`}
                 className={`h-9 w-[5.5rem] rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-colors ${
                   ativo ? 'bg-[#000638] text-white' : 'bg-white text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50'
@@ -2043,6 +2085,20 @@ const PDVCrosby = () => {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => {
+              setCupomTroca(null);
+              setTrocaBrinde(true);
+              setTipoVenda('troca');
+            }}
+            title="Troca de brinde: peça ganhada de brinde, sem nota de origem. Entra por NF-e de entrada CFOP 1949 pelo valor da tabela da loja e vira Credev do cliente"
+            className={`h-9 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-colors ${
+              tipoVenda === 'troca' && trocaBrinde ? 'bg-[#000638] text-white' : 'bg-white text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50'
+            }`}
+          >
+            <Gift size={14} weight="bold" /> TROCAR BRINDE
+          </button>
           <span className="hidden sm:block w-px h-6 bg-gray-200" />
           <form
             onSubmit={(e) => {
@@ -2060,7 +2116,7 @@ const PDVCrosby = () => {
             />
             {manualBusy && <Spinner size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 animate-spin" />}
           </form>
-          {emTroca && (
+          {emTroca && !trocaBrinde && (
             <form onSubmit={lerCupom} className="relative w-full sm:w-56" title="Troca de presente: digite o código ou leia o QR Code do cupom de troca">
               <Ticket size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-purple-500" />
               <input
@@ -2233,7 +2289,11 @@ const PDVCrosby = () => {
                         <>
                           <tr className="bg-purple-100">
                             <td colSpan={6} className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-purple-800">
-                              Troca — peças que o cliente está devolvendo
+                              {trocaBrinde ? 'Troca de brinde — peças que o cliente ganhou de brinde' : 'Troca — peças que o cliente está devolvendo'}
+                              {trocaBrinde ? (
+                                ` · sem nota de origem · NF-e de entrada CFOP 1949 · valor da tabela da loja${customer ? ` · vira Credev de ${fmtBRL(totals.troca)}` : ' · selecione o cliente: o crédito fica no nome dele'}`
+                              ) : (
+                              <>
                               {cupomTroca && (
                                 <span className="ml-1 normal-case font-semibold">
                                   · pelo cupom <b className="font-mono">{cupomTroca.codigo}</b>
@@ -2249,6 +2309,8 @@ const PDVCrosby = () => {
                                   : trocaConf.status === 'erro'
                                     ? ` · ${trocaConf.erro}`
                                     : ` · valor pago na nota de origem · vira Credev de ${fmtBRL(totals.troca)}`}
+                              </>
+                              )}
                             </td>
                           </tr>
                           {trocaConf.avisos.map((a) => (
@@ -2295,7 +2357,7 @@ const PDVCrosby = () => {
                           <td className="px-3 py-1.5">
                             <p className="font-medium text-[#000638] leading-tight text-[13px]">
                               {i.troca && (
-                                <span className="mr-1.5 inline-flex px-1.5 rounded-full bg-purple-600 text-white text-[10px] font-bold align-middle">TROCA</span>
+                                <span className="mr-1.5 inline-flex px-1.5 rounded-full bg-purple-600 text-white text-[10px] font-bold align-middle">{trocaBrinde ? 'BRINDE' : 'TROCA'}</span>
                               )}
                               {!i.troca && i.fonte === 'promo-pdv' && (
                                 <span
@@ -2334,6 +2396,7 @@ const PDVCrosby = () => {
                                 const ref = trocaConf.porProduto[i.productCode];
                                 if (!ref) return null;
                                 if (!ref.ok) return <p className="text-[11px] font-semibold text-rose-700">{ref.mensagem}</p>;
+                                if (ref.brinde) return <p className="text-[11px] text-purple-800">Brinde · sem nota de origem · valor da tabela da loja</p>;
                                 return (
                                   <p className="text-[11px] text-purple-800">
                                     {ref.notas.map((nt, k) => (
