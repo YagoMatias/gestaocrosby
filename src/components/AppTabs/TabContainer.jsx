@@ -22,6 +22,7 @@ const PAGE_COMPONENTS = {
   '/headcoach/transacoes': lazy(() => import('../../pages/HcTransacoes')),
   '/headcoach/clientes': lazy(() => import('../../pages/HcClientes')),
   '/headcoach/contas-receber': lazy(() => import('../../pages/HcContasReceber')),
+  '/headcoach/inadimplencia': lazy(() => import('../../pages/HcInadimplencia')),
   '/headcoach/contas-pagar': lazy(() => import('../../pages/HcContasPagar')),
   '/headcoach/liberacao-pagamento': lazy(() => import('../../pages/HcLiberacaoPagamento')),
   '/headcoach/contas-fixas-lojas': lazy(() => import('../../pages/ContasFixasLojas')),

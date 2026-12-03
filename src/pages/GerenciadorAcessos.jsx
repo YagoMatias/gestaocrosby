@@ -476,6 +476,7 @@ const AVAILABLE_PAGES = [
   { path: '/headcoach/caixa/historico', name: 'Caixa — Histórico (abertura, saldos, contagem e fechamento dos outros dias)', category: 'HeadCoach' },
   { path: '/headcoach/clientes', name: 'Clientes — consulta do cadastro por código, nome, fantasia, CPF ou CNPJ e CADASTRAR CLIENTE (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/contas-receber', name: 'Contas a Receber (HeadCoach)', category: 'HeadCoach' },
+  { path: '/headcoach/inadimplencia', name: 'Inadimplência (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/contas-pagar', name: 'Contas a Pagar (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/liberacao-pagamento', name: 'Liberação de Pagamento (HeadCoach) — pendente, previsão, aprovado, incluído, pago', category: 'HeadCoach' },
   { path: '/headcoach/contas-fixas-lojas', name: 'Contas Fixas das Lojas — aluguel, condomínio, energia, água e internet por loja (HeadCoach)', category: 'HeadCoach' },

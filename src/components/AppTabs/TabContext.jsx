@@ -28,6 +28,7 @@ const TABBED_PAGES = {
   '/headcoach/transacoes': { label: 'Transações', ...HC },
   '/headcoach/clientes': { label: 'Clientes', ...HC },
   '/headcoach/contas-receber': { label: 'Contas a Receber HC', ...HC },
+  '/headcoach/inadimplencia': { label: 'Inadimplência HC', ...HC },
   '/headcoach/contas-pagar': { label: 'Contas a Pagar HC', ...HC },
   '/headcoach/liberacao-pagamento': { label: 'Liberação de Pagamento HC', ...HC },
   '/headcoach/contas-fixas-lojas': { label: 'Contas Fixas das Lojas', ...HC },
