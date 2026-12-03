@@ -284,12 +284,50 @@ function MarcaTotvs() {
   );
 }
 
+// parcela da lista de credores da recuperação judicial (só aparece com o seletor marcado)
+function MarcaRj({ classe }) {
+  return (
+    <span title={`Recuperação judicial${classe ? ` · ${classe}` : ''}`} className="ml-1.5 inline-block rounded-full bg-rose-50 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-rose-700 no-underline ring-1 ring-rose-300">
+      RJ
+    </span>
+  );
+}
+
+// o credor como está na lista da recuperação judicial (detalhe da parcela)
+function CredorRj({ c }) {
+  const doc = String(c.documento || '');
+  const docFmt = doc.length === 14 ? doc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : doc;
+  const linhas = [
+    ['Classe', c.classe],
+    ['Natureza', c.natureza],
+    ['Origem', c.origem],
+    ['CPF / CNPJ', docFmt],
+    ['Endereço', [c.endereco, c.bairro, c.cidade_uf, c.cep].filter(Boolean).join(' · ')],
+    ['E-mail', c.email],
+    ['Telefone', c.telefone],
+    ['Total do credor na lista', fmtBRL(c.total)],
+  ].filter(([, v]) => v);
+  return (
+    <div className="rounded-xl bg-rose-50/60 p-3 ring-1 ring-rose-200">
+      <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wide text-rose-800">Recuperação judicial · {c.nome}</p>
+      <dl className="grid grid-cols-1 gap-x-4 gap-y-0.5 text-xs sm:grid-cols-2">
+        {linhas.map(([k, v]) => (
+          <div key={k} className="flex gap-1.5">
+            <dt className="whitespace-nowrap text-gray-500">{k}:</dt>
+            <dd className="min-w-0 break-words font-medium text-[#000638]">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 export default function HcContasPagar() {
   const { user } = useAuth();
   const podeFinanceiro = PERFIS_FINANCEIRO.includes(user?.role);
   const [op, setOp] = useState(null);
   const [aviso, setAviso] = useState(null);
-  const [f, setF] = useState({ empresa: '', campoData: 'vencimento', de: inicioMes(), ate: fimMes(), situacao: '', fornecedor: '', duplicata: '', documentoFiscal: '', despesa: '', centroCusto: '', portador: '', forma: '', origem: '', escrituracao: '', valor: '' });
+  const [f, setF] = useState({ empresa: '', campoData: 'vencimento', de: inicioMes(), ate: fimMes(), situacao: '', fornecedor: '', duplicata: '', documentoFiscal: '', despesa: '', centroCusto: '', portador: '', forma: '', origem: '', escrituracao: '', valor: '', rj: '' });
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
@@ -507,6 +545,7 @@ export default function HcContasPagar() {
                 <option value="">Todas</option>
                 <option value="headcoach">HeadCoach</option>
                 <option value="totvs">TOTVS</option>
+                <option value="recuperacao-judicial">Recuperação judicial</option>
               </select>
             </div>
             <div className="col-span-2 lg:col-span-1">
@@ -514,6 +553,10 @@ export default function HcContasPagar() {
               <input value={f.valor} onChange={set('valor')} placeholder="ex.: 1.234,56" inputMode="decimal" className={inputCls} />
             </div>
             <div className="col-span-2 flex items-end gap-2 lg:col-span-6 lg:justify-end">
+              <label className="mr-auto inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-rose-800 ring-1 ring-rose-200 hover:bg-rose-50" title="Dívidas da recuperação judicial: a lista de credores do processo (o que estava em aberto antes de novembro/2026). Desmarcado = ficam fora da consulta e dos totais.">
+                <input type="checkbox" checked={f.rj === '1'} onChange={(e) => setF((x) => ({ ...x, rj: e.target.checked ? '1' : '' }))} />
+                Recuperação judicial
+              </label>
               <button type="submit" disabled={carregando} className={`${btnPri} flex-1 lg:w-48 lg:flex-none`}>
                 {carregando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
               </button>
@@ -627,8 +670,11 @@ export default function HcContasPagar() {
                         <td className="whitespace-nowrap px-2 py-1.5 font-semibold tabular-nums text-[#000638]">
                           {rotuloDup(t)}
                           {t.origem === 'totvs' && <MarcaTotvs />}
+                          {t.recuperacao_judicial && <MarcaRj classe={t.rj_classe} />}
                         </td>
-                        <td className="px-2 py-1.5 tabular-nums">{t.documento_fiscal || '—'}</td>
+                        <td className="max-w-[160px] truncate px-2 py-1.5 tabular-nums" title={t.documento_fiscal || ''}>
+                          {t.documento_fiscal || '—'}
+                        </td>
                         <td className="max-w-[170px] truncate px-2 py-1.5" title={t.despesa_nome || ''}>
                           {t.despesa_code ? `${t.despesa_code} · ${t.despesa_nome}` : '—'}
                         </td>
@@ -1090,11 +1136,12 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou }) {
             {t && (
               <p className="truncate text-xs text-gray-500">
                 {t.fornecedor_code} · {t.fornecedor_nome} · empresa {t.empresa}
-                {t.origem === 'totvs' ? ' · importada do TOTVS' : t.origem !== 'manual' ? ` · incluída por ${t.origem}` : ''}
+                {t.origem === 'totvs' ? ' · importada do TOTVS' : t.recuperacao_judicial ? ' · lista de credores da recuperação judicial' : t.origem !== 'manual' ? ` · incluída por ${t.origem}` : ''}
               </p>
             )}
           </div>
           {t?.origem === 'totvs' && <MarcaTotvs />}
+          {t?.recuperacao_judicial && <MarcaRj classe={t.rj_classe} />}
           {t && <Situacao t={t} />}
           {t?.liberacao && <SeloLiberacao l={t.liberacao} />}
           {t && <SeloEscrituracao t={t} />}
@@ -1111,6 +1158,7 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou }) {
           )
         ) : (
           <div className="space-y-3">
+            {d.credorRj && <CredorRj c={d.credorRj} />}
             {/* todas as parcelas da duplicata: os números trocam a parcela aberta e a lista mostra todas de uma vez */}
             <div className="rounded-xl bg-white p-3 ring-1 ring-gray-200">
               <div className="flex flex-wrap items-center gap-1.5">
