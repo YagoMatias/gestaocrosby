@@ -177,7 +177,7 @@ export function ClientePicker({ value, onSelect }) {
       <label className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-1">
         Cliente
         <button
-          onClick={() => window.open('/cadastrar-cliente', '_blank')}
+          onClick={() => window.open('/headcoach/clientes?cadastrar=1', '_blank')}
           className="inline-flex items-center gap-0.5 text-emerald-700 hover:underline normal-case font-semibold"
           title="Cadastrar cliente novo (abre em outra aba)"
         >

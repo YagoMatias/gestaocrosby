@@ -2,13 +2,17 @@
 // HEADCOACH › CLIENTES (Yago, 27/11/2026) — consulta do cadastro de clientes.
 // Busca por código, nome, nome fantasia, CPF ou CNPJ; clicando no cliente abre
 // a ficha completa: identificação, endereços, telefones, e-mails e
-// classificações. Só consulta: nada aqui altera o cadastro.
+// classificações.
+// CADASTRAR CLIENTE (Yago, 03/12/2026): o botão abre o cadastro completo
+// (components/hc/CadastroClienteHc.jsx); /headcoach/clientes?cadastrar=1 já
+// abre nele. A ficha de quem já existe continua só de consulta.
 // API: /api/hc/clientes (exige login) — services/hcClientes.js
 // ============================================================================
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AddressBook, MagnifyingGlass, Spinner, X, CaretLeft, CaretRight, MapPin, Phone, EnvelopeSimple, Copy, CheckCircle, WhatsappLogo, IdentificationCard, Buildings, Tag, NotePencil } from '@phosphor-icons/react';
+import { AddressBook, UserPlus, MagnifyingGlass, Spinner, X, CaretLeft, CaretRight, MapPin, Phone, EnvelopeSimple, Copy, CheckCircle, WhatsappLogo, IdentificationCard, Buildings, Tag, NotePencil } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import { apiJson } from '../utils/apiAuth';
+import CadastroClienteHc from '../components/hc/CadastroClienteHc';
 
 const API = '/api/hc/clientes';
 const CAMPOS = [
@@ -62,6 +66,9 @@ export default function HcClientes() {
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
   const [aberto, setAberto] = useState(null); // código do cliente com a ficha aberta
+  // cadastro de cliente novo: abre pelo botão ou direto pelo link /headcoach/clientes?cadastrar=1
+  const [cadastrando, setCadastrando] = useState(() => new URLSearchParams(window.location.search).get('cadastrar') === '1');
+  const [criado, setCriado] = useState(null); // { codigo, nome } do cliente recém-cadastrado
   const pedido = useRef(0);
   const inputRef = useRef(null);
 
@@ -102,10 +109,45 @@ export default function HcClientes() {
     fn(v);
   };
   const campoAtual = CAMPOS.find((c) => c.k === campo);
+  // cadastrou: mostra o aviso, deixa o cliente novo na lista (busca pelo código) e abre a ficha dele
+  const aoCadastrar = (c) => {
+    setCadastrando(false);
+    setCriado(c);
+    if (c.codigo) {
+      setPagina(1);
+      setCadastro('clientes');
+      setCampo('codigo');
+      setTermo(String(c.codigo));
+      setAberto(c.codigo);
+    }
+  };
 
   return (
     <div className="mx-auto w-full max-w-7xl p-3 lg:p-4">
-      <PageTitle title="Clientes" subtitle="Consulta do cadastro de clientes: procure pelo código, nome, nome fantasia, CPF ou CNPJ e veja a ficha completa." icon={AddressBook} iconColor="text-indigo-600" />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageTitle title="Clientes" subtitle="Cadastro de clientes: procure pelo código, nome, nome fantasia, CPF ou CNPJ, veja a ficha completa ou cadastre um cliente novo." icon={AddressBook} iconColor="text-indigo-600" />
+        <button type="button" data-cadastrar onClick={() => setCadastrando(true)} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-[#000638] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#000638]/90">
+          <UserPlus size={16} weight="bold" /> Cadastrar cliente
+        </button>
+      </div>
+
+      {criado && (
+        <div data-criado className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          <span className="flex items-center gap-1.5">
+            <CheckCircle size={16} weight="fill" className="text-emerald-600" />
+            {criado.codigo ? (
+              <>
+                Cliente <b>{criado.codigo}</b> — {criado.nome} cadastrado.
+              </>
+            ) : (
+              <>Cadastro de {criado.nome} enviado. Procure pelo CPF/CNPJ em instantes para ver o código.</>
+            )}
+          </span>
+          <button type="button" onClick={() => setCriado(null)} className="rounded p-1 text-emerald-700 hover:bg-emerald-100" title="Fechar aviso">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       <div className="mt-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[190px_1fr_200px]">
@@ -248,6 +290,7 @@ export default function HcClientes() {
       </div>
 
       {aberto && <FichaCliente codigo={aberto} onClose={() => setAberto(null)} />}
+      {cadastrando && <CadastroClienteHc onClose={() => setCadastrando(false)} onCriado={aoCadastrar} onAbrirFicha={(codigo) => setAberto(codigo)} />}
     </div>
   );
 }

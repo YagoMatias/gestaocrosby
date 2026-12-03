@@ -92,8 +92,6 @@ const DespesasGerais = lazy(
   () => import('./pages/despesasgerais/DespesasGerais'),
 );
 const GerenciadorAcessos = lazy(() => import('./pages/GerenciadorAcessos'));
-const ConsultaCliente = lazy(() => import('./pages/ConsultaCliente'));
-const ClientesTotvs = lazy(() => import('./pages/ClientesTotvs'));
 const SolicitacaoBaixa = lazy(() => import('./pages/SolicitacaoBaixa'));
 const RemessaBoletos = lazy(() => import('./pages/RemessaBoletos'));
 const RetornoBoleto = lazy(() => import('./pages/RetornoBoleto'));
@@ -173,7 +171,6 @@ const SolicitacoesCrosby = lazy(() => import('./pages/SolicitacoesCrosby'));
 const SolicitacoesCrosbyComprasManutencao = lazy(
   () => import('./pages/SolicitacoesCrosbyComprasManutencao'),
 );
-const CadastrarCliente = lazy(() => import('./pages/CadastrarCliente'));
 const FormularioSolicitacoes = lazy(
   () => import('./pages/FormularioSolicitacoes'),
 );
@@ -318,8 +315,6 @@ const protectedRoutes = [
   { path: '/gerenciador-acessos', component: GerenciadorAcessos },
   { path: '/user-panel', component: UserPanel },
   { path: '/auth-test', component: AuthTest },
-  { path: '/consulta-cliente', component: ConsultaCliente },
-  { path: '/clientes-totvs', component: ClientesTotvs },
   { path: '/creditos-clientes', component: CreditosClientes },
   { path: '/top-clientes', component: TopClientes },
   { path: '/documento-bluecred', component: DocumentoBluecred },
@@ -367,7 +362,6 @@ const protectedRoutes = [
   },
   { path: '/formulario-solicitacoes', component: FormularioSolicitacoes },
   { path: '/minhas-solicitacoes', component: MinhasSolicitacoes },
-  { path: '/cadastrar-cliente', component: CadastrarCliente },
   { path: '/duplicata-vendas', component: DuplicataVendas },
   { path: '/headcoach/transacoes', component: HcTransacoes },
   { path: '/headcoach/caixa/abertura', component: HcCaixaAbertura },

@@ -104,9 +104,6 @@ const PAGE_COMPONENTS = {
   '/showroom': lazy(() => import('../../pages/Showroom')),
 
   // ---- Clientes ----
-  '/cadastrar-cliente': lazy(() => import('../../pages/CadastrarCliente')),
-  '/consulta-cliente': lazy(() => import('../../pages/ConsultaCliente')),
-  '/clientes-totvs': lazy(() => import('../../pages/ClientesTotvs')),
   '/creditos-clientes': lazy(() => import('../../pages/CreditosClientes')),
   '/top-clientes': lazy(() => import('../../pages/TopClientes')),
 

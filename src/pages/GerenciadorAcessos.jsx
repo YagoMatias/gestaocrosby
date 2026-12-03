@@ -89,13 +89,6 @@ const AVAILABLE_PAGES = [
   },
 
   // ─── Clientes ───────────────────────────────────────────────
-  {
-    path: '/cadastrar-cliente',
-    name: 'Cadastrar Cliente',
-    category: 'Clientes',
-  },
-  { path: '/consulta-cliente', name: 'Consulta Cliente', category: 'Clientes' },
-  { path: '/clientes-totvs', name: 'Clientes TOTVS', category: 'Clientes' },
   { path: '/top-clientes', name: 'Top Clientes', category: 'Clientes' },
 
   // ─── Showroom ───────────────────────────────────────────────
@@ -481,7 +474,7 @@ const AVAILABLE_PAGES = [
   { path: '/headcoach/caixa/contagem', name: 'Caixa — Contagem', category: 'HeadCoach' },
   { path: '/headcoach/caixa/fechamento', name: 'Caixa — Fechamento e encerramento', category: 'HeadCoach' },
   { path: '/headcoach/caixa/historico', name: 'Caixa — Histórico (abertura, saldos, contagem e fechamento dos outros dias)', category: 'HeadCoach' },
-  { path: '/headcoach/clientes', name: 'Clientes — consulta do cadastro por código, nome, fantasia, CPF ou CNPJ, com endereço, telefone e e-mail (HeadCoach)', category: 'HeadCoach' },
+  { path: '/headcoach/clientes', name: 'Clientes — consulta do cadastro por código, nome, fantasia, CPF ou CNPJ e CADASTRAR CLIENTE (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/contas-receber', name: 'Contas a Receber (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/contas-pagar', name: 'Contas a Pagar (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/liberacao-pagamento', name: 'Liberação de Pagamento (HeadCoach) — pendente, previsão, aprovado, incluído, pago', category: 'HeadCoach' },

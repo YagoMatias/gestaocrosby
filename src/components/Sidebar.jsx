@@ -43,7 +43,6 @@ import {
   Bank,
   ChartBar,
   Target,
-  IdentificationCard,
   AddressBook,
   CurrencyDollar,
   Article,
@@ -147,67 +146,6 @@ const financeiro = [
         href: '/liberacao-pagamento',
         icon: CheckCircle,
         color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-    ],
-  },
-  {
-    name: 'Conciliação',
-    href: '#',
-    icon: Bank,
-    color: 'text-blue-600',
-    roles: ['owner', 'admin', 'manager', 'user'],
-    children: [
-      {
-        name: 'Conciliação',
-        href: '/conciliacao',
-        icon: CheckCircle,
-        color: 'text-blue-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Pró-labore',
-        href: '/pro-labore',
-        icon: Bank,
-        color: 'text-blue-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Conciliação Stone',
-        href: '/conciliacao-stone',
-        icon: CreditCard,
-        color: 'text-blue-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Extrato Bancário',
-        href: '/fluxo-caixa-ext',
-        icon: Wallet,
-        color: 'text-blue-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'New Extrato Bancário',
-        href: '/new-extrato-bancario',
-        icon: Wallet,
-        color: 'text-blue-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-    ],
-  },
-  {
-    // Dr Ygor Dantas (clínica parceira): extratos separados dos do grupo
-    name: 'Dr Ygor',
-    href: '#',
-    icon: Stethoscope,
-    color: 'text-cyan-700',
-    roles: ['owner', 'admin', 'manager', 'user'],
-    children: [
-      {
-        name: 'Extratos Bancários',
-        href: '/dr-ygor/extratos-bancarios',
-        icon: Wallet,
-        color: 'text-cyan-700',
         roles: ['owner', 'admin', 'manager', 'user'],
       },
     ],
@@ -674,33 +612,6 @@ const franquias = [
   },
 ];
 
-const clientesItems = [
-  {
-    name: 'Cadastrar Cliente',
-    href: '/cadastrar-cliente',
-    icon: IdentificationCard,
-    color: 'text-teal-600',
-  },
-  {
-    name: 'Consulta Cliente',
-    href: '/consulta-cliente',
-    icon: IdentificationCard,
-    color: 'text-blue-600',
-  },
-  {
-    name: 'Clientes TOTVS',
-    href: '/clientes-totvs',
-    icon: Users,
-    color: 'text-indigo-600',
-  },
-  {
-    name: 'Top Clientes',
-    href: '/top-clientes',
-    icon: Trophy,
-    color: 'text-amber-600',
-  },
-];
-
 const tecnologiaItems = [
   {
     name: 'Controle de Chip',
@@ -869,7 +780,8 @@ const headcoach = [
     color: 'text-indigo-600',
   },
   {
-    // consulta do cadastro de clientes: código, nome, fantasia, CPF/CNPJ + ficha completa (Yago, 27/11/2026)
+    // cadastro de clientes: consulta por código, nome, fantasia, CPF/CNPJ com a ficha completa (Yago, 27/11/2026)
+    // e o CADASTRAR CLIENTE, que veio do menu Clientes antigo (Yago, 03/12/2026)
     name: 'Clientes',
     href: '/headcoach/clientes',
     icon: AddressBook,
@@ -950,6 +862,27 @@ const headcoach = [
       },
       { name: 'Forecast', href: '/forecast', icon: ChartLineUp, color: 'text-indigo-600' },
       { name: 'Corte de custo', href: '/forecast-corte', icon: Knife, color: 'text-indigo-600' },
+      // Conciliação e Dr Ygor (extratos da clínica parceira) também vieram do menu Financeiro antigo (Yago, 03/12/2026)
+      {
+        name: 'Conciliação',
+        href: '#',
+        icon: Bank,
+        color: 'text-indigo-600',
+        children: [
+          { name: 'Conciliação', href: '/conciliacao', icon: CheckCircle, color: 'text-indigo-600' },
+          { name: 'Pró-labore', href: '/pro-labore', icon: Bank, color: 'text-indigo-600' },
+          { name: 'Conciliação Stone', href: '/conciliacao-stone', icon: CreditCard, color: 'text-indigo-600' },
+          { name: 'Extrato Bancário', href: '/fluxo-caixa-ext', icon: Wallet, color: 'text-indigo-600' },
+          { name: 'New Extrato Bancário', href: '/new-extrato-bancario', icon: Wallet, color: 'text-indigo-600' },
+        ],
+      },
+      {
+        name: 'Dr Ygor',
+        href: '#',
+        icon: Stethoscope,
+        color: 'text-indigo-600',
+        children: [{ name: 'Extratos Bancários', href: '/dr-ygor/extratos-bancarios', icon: Wallet, color: 'text-indigo-600' }],
+      },
     ],
   },
   {
@@ -1377,17 +1310,6 @@ const Sidebar = ({ isOpen, onClose, onToggle }) => {
           onToggle={() => handleSectionToggle('solicitacoesCrosby')}
           icon={ClipboardText}
           color="text-orange-600"
-        />
-
-        {/* Seção Clientes */}
-        <MenuSection
-          {...menuProps}
-          title="Clientes"
-          items={clientesItems}
-          isOpen={openSection === 'clientes'}
-          onToggle={() => handleSectionToggle('clientes')}
-          icon={IdentificationCard}
-          color="text-blue-600"
         />
 
         {/* Seção Financeiro */}

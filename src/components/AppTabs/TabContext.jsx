@@ -223,21 +223,6 @@ const TABBED_PAGES = {
   },
 
   // ---- Clientes ----
-  '/cadastrar-cliente': {
-    label: 'Cadastrar Cliente',
-    group: 'Clientes',
-    dot: 'bg-teal-500',
-  },
-  '/consulta-cliente': {
-    label: 'Consulta Cliente',
-    group: 'Clientes',
-    dot: 'bg-teal-500',
-  },
-  '/clientes-totvs': {
-    label: 'Clientes TOTVS',
-    group: 'Clientes',
-    dot: 'bg-teal-500',
-  },
   '/creditos-clientes': {
     label: 'Créditos Clientes',
     group: 'Clientes',
