@@ -47,6 +47,7 @@ const TABBED_PAGES = {
   '/varejo/recebimento-mercadoria': { label: 'Recebimento de Transferência', ...HC, naoDescartar: true },
   '/balanco-rfid/arquivos': { label: 'Balanço RFID', ...HC },
   '/headcoach/estoque': { label: 'Estoque', ...HC },
+  '/headcoach/kardex': { label: 'Kardex', ...HC },
   '/headcoach/mapa-rfid': { label: 'Mapa de Calor RFID', ...HC },
   '/headcoach/estoque-dryland': { label: 'Estoque Dryland', ...HC },
   '/headcoach/api': { label: 'API HeadCoach', ...HC },

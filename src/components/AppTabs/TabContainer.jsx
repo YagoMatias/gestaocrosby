@@ -41,6 +41,7 @@ const PAGE_COMPONENTS = {
   '/varejo/recebimento-mercadoria': lazy(() => import('../../pages/RecebimentoMercadoria')),
   '/balanco-rfid/arquivos': lazy(() => import('../../pages/BalancoRfidArquivos')),
   '/headcoach/estoque': lazy(() => import('../../pages/HcEstoque')),
+  '/headcoach/kardex': lazy(() => import('../../pages/HcKardex')),
   '/headcoach/mapa-rfid': lazy(() => import('../../pages/HcMapaRfid')),
   '/headcoach/estoque-dryland': lazy(() => import('../../pages/EstoqueDryland')),
   '/headcoach/api': lazy(() => import('../../pages/HcApiDocs')),

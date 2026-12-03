@@ -995,6 +995,8 @@ const headcoach = [
       { name: 'Recebimento de Transferência', href: '/varejo/recebimento-mercadoria', icon: Truck, color: 'text-emerald-600' },
       { name: 'Balanço RFID', href: '/balanco-rfid/arquivos', icon: Broadcast, color: 'text-indigo-600' },
       { name: 'Estoque', href: '/headcoach/estoque', icon: Package, color: 'text-indigo-600' },
+      // toda a movimentação de mercadoria: loja × produto × RFID × nota × dia (só consulta)
+      { name: 'Kardex', href: '/headcoach/kardex', icon: ListMagnifyingGlass, color: 'text-sky-600' },
       // sala do estoque: uma antena por colmeia lendo sem parar; mostra em que colmeia está cada peça
       { name: 'Mapa de Calor RFID', href: '/headcoach/mapa-rfid', icon: MapTrifold, color: 'text-rose-600' },
       // estoque oficial do Dryland (porta estq_gw do Estoquista) — só consulta
