@@ -48,15 +48,7 @@ const PAGE_COMPONENTS = {
 
   // ---- Financeiro › Contas a Pagar ----
   '/contas-a-pagar': lazy(() => import('../../pages/ContasAPagar')),
-  '/dash-contas-a-pagar': lazy(() => import('../../pages/DashContasAPagar')),
-  '/emprestimos': lazy(() => import('../../pages/Emprestimos')),
-  '/despesa-filial': lazy(() => import('../../pages/DespesaFilial')),
-  '/despesas-fixas': lazy(() => import('../../pages/DespesasFixas')),
-  '/despesas-industria': lazy(() => import('../../pages/DespesasIndustria')),
-  '/renegociacoes': lazy(() => import('../../pages/Renegociacoes')),
-  '/cto': lazy(() => import('../../pages/CTO')),
   '/liberacao-pagamento': lazy(() => import('../../pages/LiberacaoPagamento')),
-  '/pagamentos-fabricas': lazy(() => import('../../pages/PagamentosFabricas')),
 
   // ---- Financeiro › Contas a Receber ----
   '/contas-a-receber': lazy(() => import('../../pages/ContasAReceber')),
@@ -118,7 +110,6 @@ const PAGE_COMPONENTS = {
   '/top-clientes': lazy(() => import('../../pages/TopClientes')),
 
   // ---- Comercial ----
-  '/painel-vendas': lazy(() => import('../../pages/PainelVendas')),
   '/crm-vendas': lazy(() => import('../../pages/CRMVendas')),
   '/new-forecast': lazy(() => import('../../pages/NewForecast')),
   '/forecast': lazy(() => import('../../pages/Forecast')),
@@ -228,23 +219,11 @@ const PAGE_COMPONENTS = {
   '/tecnologia/etiquetas-preco': lazy(
     () => import('../../pages/EtiquetasPreco'),
   ),
-  '/tecnologia/cotacao-compras': lazy(
-    () => import('../../pages/CotacaoCompras'),
-  ),
-  '/tecnologia/monitoramento-totvs': lazy(
-    () => import('../../pages/MonitoramentoTotvs'),
-  ),
-  '/tecnologia/clientes-por-empresa': lazy(
-    () => import('../../pages/ClientesPorEmpresa'),
-  ),
-  '/tecnologia/criar-vouchers': lazy(() => import('../../pages/CriarVouchers')),
 
   // ---- Administração ----
   '/painel-admin': lazy(() => import('../../pages/PainelAdmin')),
   '/gerenciador-acessos': lazy(() => import('../../pages/GerenciadorAcessos')),
-  '/gerenciador-avisos': lazy(() => import('../../pages/GerenciadorAvisos')),
   '/api-claude': lazy(() => import('../../pages/ApiClaude')),
-  '/crosby-manage': lazy(() => import('../../pages/CrosbyManage')),
 
   // ---- Ranking ----
   '/ranking-faturamento': lazy(() => import('../../pages/RankingFaturamento')),

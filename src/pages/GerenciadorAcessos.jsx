@@ -112,53 +112,8 @@ const AVAILABLE_PAGES = [
     category: 'Financeiro — Contas a Pagar',
   },
   {
-    path: '/dash-contas-a-pagar',
-    name: 'Dashboard (Contas a Pagar)',
-    category: 'Financeiro — Contas a Pagar',
-  },
-  {
-    path: '/emprestimos',
-    name: 'Empréstimos',
-    category: 'Financeiro — Contas a Pagar',
-  },
-  {
-    path: '/despesa-filial',
-    name: 'Controle de Filiais',
-    category: 'Financeiro — Contas a Pagar',
-  },
-  {
-    path: '/despesas-fixas',
-    name: 'Despesas Fixas',
-    category: 'Financeiro — Contas a Pagar',
-  },
-  {
-    path: '/despesas-industria',
-    name: 'Despesas de Indústria',
-    category: 'Financeiro — Contas a Pagar',
-  },
-  {
-    path: '/renegociacoes',
-    name: 'Renegociações',
-    category: 'Financeiro — Contas a Pagar',
-  },
-  {
-    path: '/cto',
-    name: 'CTO (Custos Operacionais)',
-    category: 'Financeiro — Contas a Pagar',
-  },
-  {
     path: '/liberacao-pagamento',
     name: 'Liberação de Pagamento',
-    category: 'Financeiro — Contas a Pagar',
-  },
-  {
-    path: '/pagamentos-fabricas',
-    name: 'Pagamentos Fábricas',
-    category: 'Financeiro — Contas a Pagar',
-  },
-  {
-    path: '/financeiro/whatsapp-contas-pagar',
-    name: 'WhatsApp Contas a Pagar',
     category: 'Financeiro — Contas a Pagar',
   },
 
@@ -337,11 +292,6 @@ const AVAILABLE_PAGES = [
   },
 
   // ─── Comercial ───────────────────────────────────────
-  {
-    path: '/painel-vendas',
-    name: 'Painel de Vendas',
-    category: 'Tecnologia',
-  },
   { path: '/crm-vendas', name: 'CRM de Vendas', category: 'Comercial' },
   {
     path: '/new-forecast',
@@ -685,33 +635,8 @@ const AVAILABLE_PAGES = [
     category: 'Expedição',
   },
   {
-    path: '/tecnologia/devolucao-rfid',
-    name: 'Devolução RFID',
-    category: 'Tecnologia',
-  },
-  {
     path: '/tecnologia/etiquetas-preco',
     name: 'Etiquetas de Preço',
-    category: 'Tecnologia',
-  },
-  {
-    path: '/tecnologia/cotacao-compras',
-    name: 'Cotação de Compras',
-    category: 'Tecnologia',
-  },
-  {
-    path: '/tecnologia/monitoramento-totvs',
-    name: 'Monitoramento TOTVS',
-    category: 'Tecnologia',
-  },
-  {
-    path: '/tecnologia/clientes-por-empresa',
-    name: 'Clientes por Filial',
-    category: 'Tecnologia',
-  },
-  {
-    path: '/tecnologia/criar-vouchers',
-    name: 'Criar Vouchers',
     category: 'Tecnologia',
   },
 
@@ -722,16 +647,8 @@ const AVAILABLE_PAGES = [
     name: 'Gerenciador de Acessos',
     category: 'Administração',
   },
-  {
-    path: '/gerenciador-avisos',
-    name: 'Gerenciador de Avisos',
-    category: 'Administração',
-  },
   { path: '/api-claude', name: 'API Claude', category: 'Administração' },
-  { path: '/crosby-manage', name: 'Crosby Manage', category: 'Administração' },
   { path: '/admin/fiscal-pdv', name: 'Fiscal PDV', category: 'Administração' },
-  { path: '/admin/integracao-erp', name: 'Integração ERP', category: 'Administração' },
-  { path: '/admin/conferencia-erp', name: 'Conferência ERP', category: 'Administração' },
 ];
 
 // Hierarquia espelhando o sidebar: estas categorias aparecem DENTRO do bloco

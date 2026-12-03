@@ -6,7 +6,6 @@ import {
   BracketsCurly,
   Knife,
   UserGear,
-  Plugs,
   ArrowsLeftRight,
   X,
   Money,
@@ -42,22 +41,17 @@ import {
   Shield,
   House,
   Bank,
-  Eye,
   ChartBar,
   Target,
   IdentificationCard,
   AddressBook,
   CurrencyDollar,
-  SquaresFour,
-  SpotifyLogo,
   Article,
   ClipboardText,
   Handshake,
   Wallet,
-  Clock,
   Package,
   Ticket,
-  WhatsappLogo,
   DeviceMobile,
   Cpu,
   ChartPieSlice,
@@ -65,12 +59,9 @@ import {
   Headset,
   Coins,
   ArrowCounterClockwise,
-  Briefcase,
-  IdentificationBadge,
   Gavel,
   Broadcast,
   Tag,
-  WifiHigh,
   Gear,
   Scales,
   Stethoscope,
@@ -136,21 +127,6 @@ const solicitacoesCrosby = [
   },
 ];
 
-const rh = [
-  {
-    name: 'Vagas & Banco de Talentos',
-    href: '/rh/vagas',
-    icon: Briefcase,
-    color: 'text-blue-600',
-  },
-  {
-    name: 'Admissão — Documentos',
-    href: '/rh/documentos',
-    icon: IdentificationBadge,
-    color: 'text-blue-600',
-  },
-];
-
 const financeiro = [
   {
     name: 'Contas a Pagar',
@@ -167,73 +143,10 @@ const financeiro = [
         roles: ['owner', 'admin', 'manager', 'user'],
       },
       {
-        name: 'Dashboard',
-        href: '/dash-contas-a-pagar',
-        icon: ChartBar,
-        color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Empréstimos',
-        href: '/emprestimos',
-        icon: Bank,
-        color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Controle de Filiais',
-        href: '/despesa-filial',
-        icon: Buildings,
-        color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Despesas Fixas',
-        href: '/despesas-fixas',
-        icon: Receipt,
-        color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Despesas de Indústria',
-        href: '/despesas-industria',
-        icon: Receipt,
-        color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Renegociações',
-        href: '/renegociacoes',
-        icon: Handshake,
-        color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'CTO',
-        href: '/cto',
-        icon: Storefront,
-        color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
         name: 'Liberação de Pagamento',
         href: '/liberacao-pagamento',
         icon: CheckCircle,
         color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Pagamentos Fábricas',
-        href: '/pagamentos-fabricas',
-        icon: Package,
-        color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'WhatsApp Contas a Pagar',
-        href: '/financeiro/whatsapp-contas-pagar',
-        icon: WhatsappLogo,
-        color: 'text-emerald-600',
         roles: ['owner', 'admin', 'manager', 'user'],
       },
     ],
@@ -295,45 +208,6 @@ const financeiro = [
         href: '/dr-ygor/extratos-bancarios',
         icon: Wallet,
         color: 'text-cyan-700',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-    ],
-  },
-  {
-    name: 'Fiscal',
-    href: '#',
-    icon: FileText,
-    color: 'text-amber-600',
-    roles: ['owner', 'admin', 'manager', 'user'],
-    children: [
-      {
-        name: 'Manifestação do Destinatário',
-        href: '#',
-        icon: ClipboardText,
-        color: 'text-amber-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-        children: [
-          {
-            name: 'Painel',
-            href: '/fiscal/escrituracao-por-empresa',
-            icon: ChartBar,
-            color: 'text-amber-600',
-            roles: ['owner', 'admin', 'manager', 'user'],
-          },
-          {
-            name: 'Pendentes',
-            href: '/manifestacao-destinatario',
-            icon: ClipboardText,
-            color: 'text-amber-600',
-            roles: ['owner', 'admin', 'manager', 'user'],
-          },
-        ],
-      },
-      {
-        name: 'Impostos',
-        href: '/fiscal/impostos',
-        icon: Scales,
-        color: 'text-amber-600',
         roles: ['owner', 'admin', 'manager', 'user'],
       },
     ],
@@ -490,85 +364,6 @@ const financeiro = [
       },
     ],
   },
-  {
-    name: 'DRE',
-    href: '#',
-    icon: ChartBar,
-    color: 'text-purple-600',
-    roles: ['owner', 'admin', 'manager', 'user'],
-    children: [
-      {
-        name: 'DRE Gerencial',
-        href: '/dre',
-        icon: ChartBar,
-        color: 'text-purple-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Visão Geral',
-        href: '/despesas-gerais/visao-geral',
-        icon: ChartPieSlice,
-        color: 'text-purple-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'DRE Analítica',
-        href: '/despesas-gerais/dre-analitica',
-        icon: FileText,
-        color: 'text-purple-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Análise Horizontal',
-        href: '/despesas-gerais/analise-horizontal',
-        icon: TrendUp,
-        color: 'text-purple-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Análise Vertical',
-        href: '/despesas-gerais/analise-vertical',
-        icon: ChartBar,
-        color: 'text-purple-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Correções DRE',
-        href: '/despesas-gerais/correcoes',
-        icon: ClipboardText,
-        color: 'text-amber-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Corte de Custo',
-        href: '/despesas-gerais/corte',
-        icon: Target,
-        color: 'text-red-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Auditoria',
-        href: '/despesas-gerais/auditoria',
-        icon: Scales,
-        color: 'text-emerald-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-    ],
-  },
-  {
-    name: 'Forecast',
-    href: '/forecast',
-    icon: ChartLineUp,
-    color: 'text-fuchsia-600',
-    roles: ['owner', 'admin', 'manager', 'user'],
-  },
-  {
-    name: 'Corte de custo',
-    href: '/forecast-corte',
-    icon: Knife,
-    color: 'text-red-600',
-    roles: ['owner', 'admin', 'manager', 'user'],
-  },
 ];
 
 const painelVendasItems = [
@@ -577,18 +372,6 @@ const painelVendasItems = [
     href: '/new-forecast',
     icon: ChartBar,
     color: 'text-fuchsia-600',
-  },
-  {
-    name: 'Mix de Canais',
-    href: '/mix-canais',
-    icon: ChartPieSlice,
-    color: 'text-violet-600',
-  },
-  {
-    name: 'Painel Competição',
-    href: '/crm/competicao',
-    icon: Trophy,
-    color: 'text-amber-500',
   },
 ];
 
@@ -891,51 +674,6 @@ const franquias = [
   },
 ];
 
-const confianca = [
-  {
-    name: 'Fatura',
-    href: '/faturas-clientes-antecipacao',
-    icon: Receipt,
-    color: 'text-amber-600',
-  },
-  {
-    name: 'Notas Fiscais',
-    href: '/nf-clientes-antecipacao',
-    icon: Article,
-    color: 'text-amber-600',
-  },
-  {
-    name: 'Comprovantes',
-    href: '/comprovantes-antecipacao',
-    icon: CheckCircle,
-    color: 'text-amber-600',
-  },
-  {
-    name: 'Clientes',
-    href: '/clientes-antecipacao',
-    icon: Users,
-    color: 'text-amber-600',
-  },
-  {
-    name: 'Licitação de Títulos',
-    href: '/licitacao-titulos',
-    icon: Wallet,
-    color: 'text-amber-600',
-  },
-  {
-    name: 'Solicitações de Remessa',
-    href: '/solicitacoes-remessa',
-    icon: Wallet,
-    color: 'text-amber-600',
-  },
-  {
-    name: 'Minhas Remessas',
-    href: '/minhas-remessas',
-    icon: Wallet,
-    color: 'text-amber-600',
-  },
-];
-
 const clientesItems = [
   {
     name: 'Cadastrar Cliente',
@@ -965,12 +703,6 @@ const clientesItems = [
 
 const tecnologiaItems = [
   {
-    name: 'Painel de Vendas',
-    href: '/painel-vendas',
-    icon: ShoppingCart,
-    color: 'text-blue-600',
-  },
-  {
     name: 'Controle de Chip',
     href: '/tecnologia/controle-chip',
     icon: DeviceMobile,
@@ -987,12 +719,6 @@ const tecnologiaItems = [
     href: '/tecnologia/orcamento-rfid',
     icon: Tag,
     color: 'text-purple-600',
-  },
-  {
-    name: 'Devolução RFID',
-    href: '/tecnologia/devolucao-rfid',
-    icon: ArrowUUpLeft,
-    color: 'text-rose-600',
   },
   {
     name: 'PDV Crosby',
@@ -1023,30 +749,6 @@ const tecnologiaItems = [
     color: 'text-fuchsia-600',
   },
   {
-    name: 'Cotação de Compras',
-    href: '/tecnologia/cotacao-compras',
-    icon: ShoppingCart,
-    color: 'text-amber-600',
-  },
-  {
-    name: 'Monitoramento TOTVS',
-    href: '/tecnologia/monitoramento-totvs',
-    icon: ChartLineUp,
-    color: 'text-emerald-600',
-  },
-  {
-    name: 'Clientes por Filial',
-    href: '/tecnologia/clientes-por-empresa',
-    icon: Buildings,
-    color: 'text-blue-600',
-  },
-  {
-    name: 'Criar Vouchers',
-    href: '/tecnologia/criar-vouchers',
-    icon: Ticket,
-    color: 'text-purple-600',
-  },
-  {
     // instalador do PDV Crosby (app de desktop): sempre a última versão
     // publicada por `npm run release` no pdv-electron (bucket pdv-updates)
     name: 'Baixar PDV Crosby (app)',
@@ -1073,40 +775,16 @@ const adminItems = [
     color: 'text-purple-600',
   },
   {
-    name: 'Gerenciador de Avisos',
-    href: '/gerenciador-avisos',
-    icon: Megaphone,
-    color: 'text-orange-600',
-  },
-  {
     name: 'API Claude',
     href: '/api-claude',
     icon: Article,
     color: 'text-indigo-600',
   },
   {
-    name: 'Crosby Manage',
-    href: '/crosby-manage',
-    icon: WhatsappLogo,
-    color: 'text-emerald-600',
-  },
-  {
     name: 'Fiscal PDV',
     href: '/admin/fiscal-pdv',
     icon: Barcode,
     color: 'text-blue-600',
-  },
-  {
-    name: 'Integração ERP',
-    href: '/admin/integracao-erp',
-    icon: Plugs,
-    color: 'text-teal-600',
-  },
-  {
-    name: 'Conferência ERP',
-    href: '/admin/conferencia-erp',
-    icon: ArrowsLeftRight,
-    color: 'text-cyan-600',
   },
 ];
 
@@ -1239,8 +917,39 @@ const headcoach = [
           { name: 'Registro Fiscal', href: '/headcoach/registro-fiscal', icon: FileText, color: 'text-indigo-600' },
           // Inutilização de numeração na SEFAZ (Nizi, 02/12/2026 — FISFP044): só owner e liberados (a API confere)
           { name: 'Inutilização', href: '/headcoach/inutilizacao', icon: Prohibit, color: 'text-indigo-600' },
+          // vieram do menu Financeiro antigo (Yago, 03/12/2026): Manifestação do Destinatário e Impostos
+          {
+            name: 'Manifestação do Destinatário',
+            href: '#',
+            icon: ClipboardText,
+            color: 'text-indigo-600',
+            children: [
+              { name: 'Painel', href: '/fiscal/escrituracao-por-empresa', icon: ChartBar, color: 'text-indigo-600' },
+              { name: 'Pendentes', href: '/manifestacao-destinatario', icon: ClipboardText, color: 'text-indigo-600' },
+            ],
+          },
+          { name: 'Impostos', href: '/fiscal/impostos', icon: Scales, color: 'text-indigo-600' },
         ],
       },
+      // DRE, Forecast e Corte de custo também vieram do menu Financeiro antigo (Yago, 03/12/2026)
+      {
+        name: 'DRE',
+        href: '#',
+        icon: ChartBar,
+        color: 'text-indigo-600',
+        children: [
+          { name: 'DRE Gerencial', href: '/dre', icon: ChartBar, color: 'text-indigo-600' },
+          { name: 'Visão Geral', href: '/despesas-gerais/visao-geral', icon: ChartPieSlice, color: 'text-indigo-600' },
+          { name: 'DRE Analítica', href: '/despesas-gerais/dre-analitica', icon: FileText, color: 'text-indigo-600' },
+          { name: 'Análise Horizontal', href: '/despesas-gerais/analise-horizontal', icon: TrendUp, color: 'text-indigo-600' },
+          { name: 'Análise Vertical', href: '/despesas-gerais/analise-vertical', icon: ChartBar, color: 'text-indigo-600' },
+          { name: 'Correções DRE', href: '/despesas-gerais/correcoes', icon: ClipboardText, color: 'text-indigo-600' },
+          { name: 'Corte de Custo', href: '/despesas-gerais/corte', icon: Target, color: 'text-indigo-600' },
+          { name: 'Auditoria', href: '/despesas-gerais/auditoria', icon: Scales, color: 'text-indigo-600' },
+        ],
+      },
+      { name: 'Forecast', href: '/forecast', icon: ChartLineUp, color: 'text-indigo-600' },
+      { name: 'Corte de custo', href: '/forecast-corte', icon: Knife, color: 'text-indigo-600' },
     ],
   },
   {
@@ -1298,15 +1007,6 @@ const headcoach = [
     href: '/headcoach/api',
     icon: BracketsCurly,
     color: 'text-indigo-600',
-  },
-];
-
-const recuperacaoCredito = [
-  {
-    name: 'Recuperação de Crédito',
-    href: '/recuperacao-credito',
-    icon: Handshake,
-    color: 'text-red-600',
   },
 ];
 
@@ -1677,17 +1377,6 @@ const Sidebar = ({ isOpen, onClose, onToggle }) => {
           color="text-orange-600"
         />
 
-        {/* Seção RH */}
-        <MenuSection
-          {...menuProps}
-          title="RH"
-          items={rh}
-          isOpen={openSection === 'rh'}
-          onToggle={() => handleSectionToggle('rh')}
-          icon={Briefcase}
-          color="text-blue-600"
-        />
-
         {/* Seção Clientes */}
         <MenuSection
           {...menuProps}
@@ -1732,17 +1421,6 @@ const Sidebar = ({ isOpen, onClose, onToggle }) => {
           color="text-pink-600"
         />
 
-        {/* Seção Recuperação de Crédito */}
-        <MenuSection
-          {...menuProps}
-          title="Recuperação de Crédito"
-          items={recuperacaoCredito}
-          isOpen={openSection === 'recuperacaoCredito'}
-          onToggle={() => handleSectionToggle('recuperacaoCredito')}
-          icon={ChartBar}
-          color="text-red-600"
-        />
-
         {/* Seção Expedição */}
         <MenuSection
           {...menuProps}
@@ -1752,17 +1430,6 @@ const Sidebar = ({ isOpen, onClose, onToggle }) => {
           onToggle={() => handleSectionToggle('expedicao')}
           icon={Truck}
           color="text-teal-600"
-        />
-
-        {/* Seção Antecipações */}
-        <MenuSection
-          {...menuProps}
-          title="Antecipações"
-          items={confianca}
-          isOpen={openSection === 'confianca'}
-          onToggle={() => handleSectionToggle('confianca')}
-          icon={Bank}
-          color="text-amber-600"
         />
 
         {/* Minha Franquia (pasta) */}

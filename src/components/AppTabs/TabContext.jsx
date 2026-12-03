@@ -58,48 +58,8 @@ const TABBED_PAGES = {
     group: 'Contas a Pagar',
     dot: 'bg-red-500',
   },
-  '/dash-contas-a-pagar': {
-    label: 'Dashboard (Pagar)',
-    group: 'Contas a Pagar',
-    dot: 'bg-red-500',
-  },
-  '/emprestimos': {
-    label: 'Empréstimos',
-    group: 'Contas a Pagar',
-    dot: 'bg-red-500',
-  },
-  '/despesa-filial': {
-    label: 'Controle de Filiais',
-    group: 'Contas a Pagar',
-    dot: 'bg-red-500',
-  },
-  '/despesas-fixas': {
-    label: 'Despesas Fixas',
-    group: 'Contas a Pagar',
-    dot: 'bg-red-500',
-  },
-  '/despesas-industria': {
-    label: 'Despesas de Indústria',
-    group: 'Contas a Pagar',
-    dot: 'bg-red-500',
-  },
-  '/renegociacoes': {
-    label: 'Renegociações',
-    group: 'Contas a Pagar',
-    dot: 'bg-red-500',
-  },
-  '/cto': {
-    label: 'CTO',
-    group: 'Contas a Pagar',
-    dot: 'bg-red-500',
-  },
   '/liberacao-pagamento': {
     label: 'Liberação de Pagamento',
-    group: 'Contas a Pagar',
-    dot: 'bg-red-500',
-  },
-  '/pagamentos-fabricas': {
-    label: 'Pagamentos Fábricas',
     group: 'Contas a Pagar',
     dot: 'bg-red-500',
   },
@@ -288,12 +248,7 @@ const TABBED_PAGES = {
     dot: 'bg-teal-500',
   },
 
-  // ---- Painel de Vendas ----
-  '/painel-vendas': {
-    label: 'Painel de Vendas',
-    group: 'Comercial',
-    dot: 'bg-sky-500',
-  },
+  // ---- Comercial ----
   '/crm-vendas': {
     label: 'CRM de Vendas',
     group: 'Comercial',
@@ -571,26 +526,6 @@ const TABBED_PAGES = {
     group: 'Tecnologia',
     dot: 'bg-cyan-500',
   },
-  '/tecnologia/cotacao-compras': {
-    label: 'Cotação de Compras',
-    group: 'Tecnologia',
-    dot: 'bg-cyan-500',
-  },
-  '/tecnologia/monitoramento-totvs': {
-    label: 'Monitoramento TOTVS',
-    group: 'Tecnologia',
-    dot: 'bg-cyan-500',
-  },
-  '/tecnologia/clientes-por-empresa': {
-    label: 'Clientes por Filial',
-    group: 'Tecnologia',
-    dot: 'bg-cyan-500',
-  },
-  '/tecnologia/criar-vouchers': {
-    label: 'Criar Vouchers',
-    group: 'Tecnologia',
-    dot: 'bg-cyan-500',
-  },
 
   // ---- Administração ----
   '/painel-admin': {
@@ -603,18 +538,8 @@ const TABBED_PAGES = {
     group: 'Administração',
     dot: 'bg-red-500',
   },
-  '/gerenciador-avisos': {
-    label: 'Gerenciador de Avisos',
-    group: 'Administração',
-    dot: 'bg-red-500',
-  },
   '/api-claude': {
     label: 'API Claude',
-    group: 'Administração',
-    dot: 'bg-red-500',
-  },
-  '/crosby-manage': {
-    label: 'Crosby Manage',
     group: 'Administração',
     dot: 'bg-red-500',
   },

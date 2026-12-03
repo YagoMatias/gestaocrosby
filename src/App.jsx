@@ -21,12 +21,6 @@ import TabContainer from './components/AppTabs/TabContainer';
 // Lazy loading de todas as páginas para otimizar bundle
 const Home = lazy(() => import('./pages/Home'));
 const ContasAPagar = lazy(() => import('./pages/ContasAPagar'));
-const Emprestimos = lazy(() => import('./pages/Emprestimos'));
-const DespesaFilial = lazy(() => import('./pages/DespesaFilial'));
-const DespesasFixas = lazy(() => import('./pages/DespesasFixas'));
-const DespesasIndustria = lazy(() => import('./pages/DespesasIndustria'));
-const Renegociacoes = lazy(() => import('./pages/Renegociacoes'));
-const CTO = lazy(() => import('./pages/CTO'));
 const ContasFixasLojas = lazy(() => import('./pages/ContasFixasLojas'));
 const LiberacaoPagamento = lazy(() => import('./pages/LiberacaoPagamento'));
 const ContasAReceber = lazy(() => import('./pages/ContasAReceber'));
@@ -78,7 +72,6 @@ const ExtratosBancos = lazy(() => import('./pages/ExtratosBancos'));
 const AuthTest = lazy(() => import('./components/AuthTest'));
 const DashContasAReceber = lazy(() => import('./pages/DashContasAReceber'));
 const FluxoCaixa = lazy(() => import('./pages/FluxoCaixa'));
-const DashContasAPagar = lazy(() => import('./pages/DashContasAPagar'));
 const DashInadimplencia = lazy(() => import('./pages/DashInadimplencia'));
 const PrevisaoRecebimento = lazy(() => import('./pages/PrevisaoRecebimento'));
 const MetasInadimplencia = lazy(() => import('./pages/MetasInadimplencia'));
@@ -99,7 +92,6 @@ const DespesasGerais = lazy(
   () => import('./pages/despesasgerais/DespesasGerais'),
 );
 const GerenciadorAcessos = lazy(() => import('./pages/GerenciadorAcessos'));
-const GerenciadorAvisos = lazy(() => import('./pages/GerenciadorAvisos'));
 const ConsultaCliente = lazy(() => import('./pages/ConsultaCliente'));
 const ClientesTotvs = lazy(() => import('./pages/ClientesTotvs'));
 const SolicitacaoBaixa = lazy(() => import('./pages/SolicitacaoBaixa'));
@@ -145,10 +137,8 @@ const ForecastCanal = lazy(() => import('./pages/ForecastCanal'));
 const MixCanais = lazy(() => import('./pages/MixCanais'));
 const ControleChips = lazy(() => import('./pages/ControleChips'));
 const ChamadosDryland = lazy(() => import('./pages/ChamadosDryland'));
-const MonitoramentoTotvs = lazy(() => import('./pages/MonitoramentoTotvs'));
 const InventarioPatrimonio = lazy(() => import('./pages/InventarioPatrimonio'));
 const OrcamentoRFID = lazy(() => import('./pages/OrcamentoRFID'));
-const DevolucaoRFID = lazy(() => import('./pages/DevolucaoRFID'));
 const DevolucoesMercadoria = lazy(() => import('./pages/DevolucoesMercadoria'));
 const TransferenciasMercadoria = lazy(() => import('./pages/TransferenciasMercadoria'));
 const DevolucaoPublica = lazy(() => import('./pages/DevolucaoPublica'));
@@ -160,16 +150,9 @@ const VendasPDV = lazy(() => import('./pages/VendasPDV'));
 const RecebimentoMercadoria = lazy(() => import('./pages/RecebimentoMercadoria'));
 const TransferenciaVarejo = lazy(() => import('./pages/TransferenciaVarejo'));
 const FiscalPDV = lazy(() => import('./pages/FiscalPDV'));
-const IntegracaoERP = lazy(() => import('./pages/IntegracaoERP'));
-const WhatsAppContasPagar = lazy(() => import('./pages/WhatsAppContasPagar'));
 const ImpostosFiscal = lazy(() => import('./pages/ImpostosFiscal'));
-const ConferenciaERP = lazy(() => import('./pages/ConferenciaERP'));
 const EtiquetasPreco = lazy(() => import('./pages/EtiquetasPreco'));
-const CotacaoCompras = lazy(() => import('./pages/CotacaoCompras'));
-const ClientesPorEmpresa = lazy(() => import('./pages/ClientesPorEmpresa'));
-const CriarVouchers = lazy(() => import('./pages/CriarVouchers'));
 const ApiClaude = lazy(() => import('./pages/ApiClaude'));
-const PainelVendas = lazy(() => import('./pages/PainelVendas'));
 const CRMVendas = lazy(() => import('./pages/CRMVendas'));
 const FaturamentoCanal = lazy(() => import('./pages/FaturamentoCanal'));
 const PainelCompeticao = lazy(() => import('./pages/PainelCompeticao'));
@@ -177,7 +160,6 @@ const VoucherUsage = lazy(() => import('./pages/VoucherUsage'));
 const VoucherVarejo = lazy(() => import('./pages/VoucherVarejo'));
 const Promocoes = lazy(() => import('./pages/Promocoes'));
 const PromocaoValores = lazy(() => import('./pages/PromocaoValores'));
-const CrosbyManage = lazy(() => import('./pages/CrosbyManage'));
 const TopClientes = lazy(() => import('./pages/TopClientes'));
 const DocumentoBluecred = lazy(() => import('./pages/DocumentoBluecred'));
 const ClientesBluecred = lazy(() => import('./pages/ClientesBluecred'));
@@ -221,7 +203,6 @@ const HcCaixaContagem = (props) => <HcCaixa {...props} etapa="contagem" />;
 const HcCaixaFechamento = (props) => <HcCaixa {...props} etapa="fechamento" />;
 const BrejinhoPedidos = lazy(() => import('./pages/BrejinhoPedidos'));
 const FaturamentoBrejinho = (props) => <FaturamentoPedido {...props} origem="brejinho" />;
-const PagamentosFabricas = lazy(() => import('./pages/PagamentosFabricas'));
 const ConciliacaoStone = lazy(() => import('./pages/ConciliacaoStone'));
 const Conciliacao = lazy(() => import('./pages/Conciliacao'));
 const ProLabore = lazy(() => import('./pages/ProLabore'));
@@ -256,13 +237,11 @@ const protectedRoutes = [
   { path: '/crosby-bot', component: CrosbyBot },
   { path: '/tecnologia/controle-chip', component: ControleChips },
   { path: '/tecnologia/chamados-dryland', component: ChamadosDryland },
-  { path: '/tecnologia/monitoramento-totvs', component: MonitoramentoTotvs },
   {
     path: '/tecnologia/inventario-patrimonio',
     component: InventarioPatrimonio,
   },
   { path: '/tecnologia/orcamento-rfid', component: OrcamentoRFID },
-  { path: '/tecnologia/devolucao-rfid', component: DevolucaoRFID },
   { path: '/devolucoes-mercadoria', component: DevolucoesMercadoria },
   { path: '/transferencias-mercadoria', component: TransferenciasMercadoria },
   { path: '/tecnologia/pdv-crosby', component: PDVCrosby },
@@ -272,14 +251,8 @@ const protectedRoutes = [
   { path: '/varejo/recebimento-mercadoria', component: RecebimentoMercadoria },
   { path: '/varejo/transferencia-lojas', component: TransferenciaVarejo },
   { path: '/admin/fiscal-pdv', component: FiscalPDV },
-  { path: '/admin/integracao-erp', component: IntegracaoERP },
-  { path: '/financeiro/whatsapp-contas-pagar', component: WhatsAppContasPagar },
   { path: '/fiscal/impostos', component: ImpostosFiscal },
-  { path: '/admin/conferencia-erp', component: ConferenciaERP },
   { path: '/tecnologia/etiquetas-preco', component: EtiquetasPreco },
-  { path: '/tecnologia/cotacao-compras', component: CotacaoCompras },
-  { path: '/tecnologia/clientes-por-empresa', component: ClientesPorEmpresa },
-  { path: '/tecnologia/criar-vouchers', component: CriarVouchers },
 
   { path: '/dash-contas-a-receber', component: DashContasAReceber },
   { path: '/fluxo-caixa', component: FluxoCaixa },
@@ -290,20 +263,12 @@ const protectedRoutes = [
   { path: '/esteira-protesto', component: EsteiraProtesto },
   { path: '/home', component: Home },
   { path: '/contas-a-pagar', component: ContasAPagar },
-  { path: '/dash-contas-a-pagar', component: DashContasAPagar },
-  { path: '/pagamentos-fabricas', component: PagamentosFabricas },
   { path: '/conciliacao', component: Conciliacao },
   { path: '/pro-labore', component: ProLabore },
   { path: '/conciliacao-stone', component: ConciliacaoStone },
   { path: '/fluxo-caixa-ext', component: FluxoCaixaExt },
   { path: '/new-extrato-bancario', component: NewExtratoBancario },
   { path: '/dr-ygor/extratos-bancarios', component: DrYgorExtratosBancarios },
-  { path: '/emprestimos', component: Emprestimos },
-  { path: '/despesa-filial', component: DespesaFilial },
-  { path: '/despesas-fixas', component: DespesasFixas },
-  { path: '/despesas-industria', component: DespesasIndustria },
-  { path: '/renegociacoes', component: Renegociacoes },
-  { path: '/cto', component: CTO },
   { path: '/headcoach/contas-fixas-lojas', component: ContasFixasLojas },
   { path: '/liberacao-pagamento', component: LiberacaoPagamento },
   { path: '/contas-a-receber', component: ContasAReceber },
@@ -350,7 +315,6 @@ const protectedRoutes = [
   { path: '/dashboard-varejo', component: DashboardVarejo },
   { path: '/painel-admin', component: PainelAdmin },
   { path: '/gerenciador-acessos', component: GerenciadorAcessos },
-  { path: '/gerenciador-avisos', component: GerenciadorAvisos },
   { path: '/user-panel', component: UserPanel },
   { path: '/auth-test', component: AuthTest },
   { path: '/consulta-cliente', component: ConsultaCliente },
@@ -384,7 +348,6 @@ const protectedRoutes = [
   { path: '/clientes-mtm', component: ClientesMTM },
   { path: '/analise-credito-mtm', component: AnaliseCreditoMultimarcas },
   { path: '/api-claude', component: ApiClaude },
-  { path: '/painel-vendas', component: PainelVendas },
   { path: '/crm-vendas', component: CRMVendas },
   { path: '/new-forecast', component: NewForecast },
   { path: '/forecast', component: Forecast },
@@ -396,7 +359,6 @@ const protectedRoutes = [
   { path: '/voucher-varejo', component: VoucherVarejo },
   { path: '/promocoes', component: Promocoes },
   { path: '/promocoes/valores', component: PromocaoValores },
-  { path: '/crosby-manage', component: CrosbyManage },
   { path: '/solicitacoes-crosby', component: SolicitacoesCrosby },
   {
     path: '/solicitacoes-crosby/compras-manutencao',
