@@ -53,7 +53,6 @@ const TABBED_PAGES = {
   '/headcoach/estoque-dryland': { label: 'Estoque Dryland', ...HC },
   '/headcoach/api': { label: 'API HeadCoach', ...HC },
 
-
   // ---- Financeiro › Contas a Pagar ----
   '/contas-a-pagar': {
     label: 'Consulta (Pagar)',
@@ -210,11 +209,6 @@ const TABBED_PAGES = {
   },
 
   // ---- RH ----
-  '/rh/vagas': {
-    label: 'Vagas & Banco de Talentos',
-    group: 'RH',
-    dot: 'bg-blue-500',
-  },
 
   // ---- Showroom ----
   '/showroom': {
@@ -226,11 +220,6 @@ const TABBED_PAGES = {
   // ---- Clientes ----
   '/creditos-clientes': {
     label: 'Créditos Clientes',
-    group: 'Clientes',
-    dot: 'bg-teal-500',
-  },
-  '/top-clientes': {
-    label: 'Top Clientes',
     group: 'Clientes',
     dot: 'bg-teal-500',
   },
@@ -451,43 +440,6 @@ const TABBED_PAGES = {
     label: 'Duplicata de Vendas',
     group: 'Expedição',
     dot: 'bg-teal-500',
-  },
-
-  // ---- Antecipações ----
-  '/faturas-clientes-antecipacao': {
-    label: 'Faturas Antecipação',
-    group: 'Antecipações',
-    dot: 'bg-amber-500',
-  },
-  '/nf-clientes-antecipacao': {
-    label: 'NFs Antecipação',
-    group: 'Antecipações',
-    dot: 'bg-amber-500',
-  },
-  '/comprovantes-antecipacao': {
-    label: 'Comprovantes Antecipação',
-    group: 'Antecipações',
-    dot: 'bg-amber-500',
-  },
-  '/clientes-antecipacao': {
-    label: 'Clientes Antecipação',
-    group: 'Antecipações',
-    dot: 'bg-amber-500',
-  },
-  '/licitacao-titulos': {
-    label: 'Licitação de Títulos',
-    group: 'Antecipações',
-    dot: 'bg-amber-500',
-  },
-  '/solicitacoes-remessa': {
-    label: 'Solicitações de Remessa',
-    group: 'Antecipações',
-    dot: 'bg-amber-500',
-  },
-  '/minhas-remessas': {
-    label: 'Minhas Remessas',
-    group: 'Antecipações',
-    dot: 'bg-amber-500',
   },
 
   // ---- Recuperação de Crédito ----

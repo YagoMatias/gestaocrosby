@@ -1,80 +1,31 @@
 // ============================================================================
-// Modelos de acesso por perfil/setor (Yago, 13/11/2026) — páginas que cada
-// perfil recebe já configuradas. Usado no Gerenciador de Acessos (botões
-// "Modelo") e no script da API scripts/aplicar-modelos-setores.mjs (mesma
-// lista: se mudar aqui, mude lá).
-// As empresas que cada um enxerga nas páginas do HeadCoach vêm da regra única
-// da API (utils/empresasUsuario.js): REVENDA, MULTIMARCAS e EXPEDIÇÃO = 99 e
-// 990; VAREJO = a loja vinculada no Painel Admin.
+// ACESSOS POR SETOR (Yago, 04/12/2026) — regra fixa, calculada no login.
+// Vale para todos os usuários, inclusive os que forem criados depois, e as
+// páginas de cada área vêm do próprio menu (config/menuSidebar.js): página
+// nova numa área entra sozinha no acesso de quem tem aquela área.
+//
+//   • ACESSO TOTAL (todas as páginas, todas as empresas, sempre):
+//       perfil owner, admin ou financeiro (role 'user'), ou setor FINANCEIRO / RH
+//   • VAREJO .......... HeadCoach › Varejo, Caixa, Transações, Clientes, Estoque
+//                       + Comercial › Varejo (empresa: a loja de cadastro)
+//   • EXPEDIÇÃO ....... HeadCoach › Caixa, Transações, Clientes, Expedição, Estoque
+//   • MULTIMARCAS / REVENDA: toda a aba Comercial (menos New Forecast),
+//                       Transações, Clientes
+//   • FRANQUIAS (perfil franquias): Minha Franquia + Ranking Faturamento
+//   • DEMAIS .......... Solicitações Crosby, Minhas Solicitações, Marketing,
+//                       Transações, Ranking Faturamento, Minha Franquia
+//   • Todos: Home e Painel do Usuário.
+// Quem está em mais de um setor soma as páginas. O que for liberado a mais
+// no Gerenciador de Acessos (user_page_permissions) SOMA com a regra.
+// As empresas seguem a regra da API (utils/empresasUsuario.js).
 // ============================================================================
-
-const BASE = ['/home', '/user-panel', '/headcoach/transacoes'];
-const CAIXA = ['/headcoach/caixa/abertura', '/headcoach/caixa/contagem', '/headcoach/caixa/fechamento'];
-
-export const MODELOS_ACESSO = [
-  {
-    id: 'revenda_multimarcas',
-    nome: 'Revenda / Multimarcas / Franquia',
-    setores: ['REVENDA', 'MULTIMARCAS'],
-    paginas: [
-      ...BASE,
-      '/headcoach/saldos-clientes',
-      // aba Multimarcas completa
-      '/forecast-canal/multimarcas',
-      '/crm-vendas',
-      '/inadimplentes-multimarcas',
-      '/minhas-solicitacoes-baixa',
-      '/titulos-clientes',
-      '/clientes-mtm',
-      '/analise-credito-mtm',
-      // aba Revenda completa
-      '/forecast-canal/revenda',
-      '/inadimplentes-revenda',
-      // aba Franquias completa
-      '/forecast-canal/franquias',
-      '/ranking-compras-franquias',
-      '/inadimplentes-franquias',
-      '/estoque/expedicao-showroom',
-    ],
-  },
-  {
-    id: 'varejo',
-    nome: 'Varejo',
-    setores: ['VAREJO'],
-    paginas: [
-      ...BASE,
-      ...CAIXA,
-      // HeadCoach › Estoque (Transferência entre Lojas, Recebimento de Transferência, Balanço RFID, Estoque)
-      '/varejo/transferencia-lojas',
-      '/varejo/recebimento-mercadoria',
-      '/balanco-rfid/arquivos',
-      '/headcoach/estoque',
-      // HeadCoach › Varejo
-      '/tecnologia/pdv-crosby',
-      '/ranking-faturamento',
-      // HeadCoach › Financeiro › Cancelamento de Transação (Yago, 26/11/2026): a loja cancela a própria
-      // transação; venda atendida acima de R$ 1.000 continua pedindo a senha do financeiro
-      '/headcoach/cancelamento-transacao',
-    ],
-  },
-  {
-    id: 'expedicao',
-    nome: 'Expedição',
-    setores: ['EXPEDICAO'],
-    paginas: [
-      ...BASE,
-      '/headcoach/saldos-clientes',
-      ...CAIXA,
-      // HeadCoach › Expedição
-      '/expedicao/pedidos-venda',
-      '/expedicao/faturamento',
-      '/transferencias-mercadoria',
-      // Expedição Brejinho
-      '/expedicao/brejinho/pedidos',
-      '/expedicao/brejinho/faturamento',
-    ],
-  },
-].map((m) => ({ ...m, paginas: [...new Set(m.paginas)] }));
+import {
+  headcoach,
+  comercialItems,
+  solicitacoesCrosby,
+  marketing,
+  minhaFranquiaItem,
+} from './menuSidebar';
 
 const normSetor = (n) =>
   String(n || '')
@@ -83,8 +34,99 @@ const normSetor = (n) =>
     .trim()
     .toUpperCase();
 
-/** Modelos que combinam com os setores do usuário (nomes dos setores). */
-export function modelosDosSetores(nomesSetores = []) {
+/** Todas as páginas (href sem a query) de uma lista de itens do menu, com os filhos. */
+const paginasDe = (itens) => {
+  const out = [];
+  const andar = (lista) => {
+    for (const it of lista || []) {
+      const href = it.permissao || it.href;
+      if (href && href !== '#') out.push(String(href).split('?')[0]);
+      if (Array.isArray(it.children)) andar(it.children);
+    }
+  };
+  andar(Array.isArray(itens) ? itens : [itens]);
+  return out;
+};
+/** Páginas de uma área do menu HeadCoach (Caixa, Transações, Clientes…). */
+const hc = (nome) => paginasDe(headcoach.filter((i) => i.name === nome));
+const comercialVarejo = () => paginasDe(comercialItems.filter((i) => i.name === 'Varejo'));
+// Solicitações Crosby: a tela de solicitações, o formulário e as minhas solicitações
+const solicitacoes = () =>
+  paginasDe(solicitacoesCrosby).filter((p) => ['/solicitacoes-crosby', '/formulario-solicitacoes', '/minhas-solicitacoes'].includes(p));
+
+const BASE = ['/home', '/user-panel'];
+const RANKING = '/ranking-faturamento';
+
+export const PERFIS_TOTAL = ['owner', 'admin', 'user'];
+export const SETORES_TOTAL = ['FINANCEIRO', 'RH', 'DP-RH'];
+
+export const MODELOS_ACESSO = [
+  {
+    id: 'varejo',
+    nome: 'Varejo',
+    setores: ['VAREJO'],
+    paginas: [
+      ...BASE,
+      ...hc('Varejo'),
+      ...hc('Caixa'),
+      ...hc('Transações'),
+      ...hc('Clientes'),
+      ...hc('Estoque'),
+      ...comercialVarejo(),
+      RANKING,
+      // a loja cancela a própria transação (Yago, 26/11/2026); acima de R$ 1.000 pede a senha do financeiro
+      '/headcoach/cancelamento-transacao',
+    ],
+  },
+  {
+    id: 'expedicao',
+    nome: 'Expedição',
+    setores: ['EXPEDICAO'],
+    paginas: [...BASE, ...hc('Caixa'), ...hc('Transações'), ...hc('Clientes'), ...hc('Expedição'), ...hc('Estoque')],
+  },
+  {
+    id: 'revenda_multimarcas',
+    nome: 'Multimarcas / Revenda',
+    setores: ['MULTIMARCAS', 'REVENDA'],
+    paginas: [...BASE, ...paginasDe(comercialItems).filter((p) => p !== '/new-forecast'), ...hc('Transações'), ...hc('Clientes')],
+  },
+  {
+    id: 'franquias',
+    nome: 'Franquias',
+    setores: [],
+    paginas: [...BASE, ...paginasDe(minhaFranquiaItem), RANKING],
+  },
+  {
+    id: 'demais',
+    nome: 'Demais usuários',
+    setores: [],
+    paginas: [...BASE, ...solicitacoes(), ...paginasDe(marketing), ...hc('Transações'), RANKING, ...paginasDe(minhaFranquiaItem)],
+  },
+].map((m) => ({ ...m, paginas: [...new Set(m.paginas)] }));
+
+const porId = Object.fromEntries(MODELOS_ACESSO.map((m) => [m.id, m]));
+
+/** O usuário tem acesso a tudo (todas as páginas e empresas)? */
+export function acessoTotal(role, nomesSetores = []) {
+  if (PERFIS_TOTAL.includes(role)) return true;
+  return nomesSetores.map(normSetor).some((s) => SETORES_TOTAL.includes(s));
+}
+
+/** Modelos que valem para o usuário: os dos setores; sem setor de modelo, franquias ou demais. */
+export function modelosDoUsuario(role, nomesSetores = []) {
   const s = new Set(nomesSetores.map(normSetor));
-  return MODELOS_ACESSO.filter((m) => m.setores.some((x) => s.has(x)));
+  const pelosSetores = MODELOS_ACESSO.filter((m) => m.setores.some((x) => s.has(x)));
+  if (pelosSetores.length) return pelosSetores;
+  return [role === 'franquias' ? porId.franquias : porId.demais];
+}
+
+/** Modelos sugeridos pelos setores (botões do Gerenciador de Acessos). */
+export function modelosDosSetores(nomesSetores = [], role = null) {
+  return modelosDoUsuario(role, nomesSetores);
+}
+
+/** Páginas da regra para o usuário: '*' (tudo) ou a lista. */
+export function paginasDaRegra(role, nomesSetores = []) {
+  if (acessoTotal(role, nomesSetores)) return '*';
+  return [...new Set(modelosDoUsuario(role, nomesSetores).flatMap((m) => m.paginas))];
 }

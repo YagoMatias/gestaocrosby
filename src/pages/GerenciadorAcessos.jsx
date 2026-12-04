@@ -71,26 +71,6 @@ const AVAILABLE_PAGES = [
     category: 'Solicitações Crosby',
   },
 
-  // ─── RH ─────────────────────────────────
-  {
-    path: '/rh/vagas',
-    name: 'Vagas & Banco de Talentos',
-    category: 'RH',
-  },
-  {
-    path: '/rh/inscricoes',
-    name: 'Inscrições da Vaga (candidatos e currículos)',
-    category: 'RH',
-  },
-  {
-    path: '/rh/documentos',
-    name: 'Admissão — Documentos (dados sensíveis)',
-    category: 'RH',
-  },
-
-  // ─── Clientes ───────────────────────────────────────────────
-  { path: '/top-clientes', name: 'Top Clientes', category: 'Clientes' },
-
   // ─── Showroom ───────────────────────────────────────────────
   {
     path: '/showroom',
@@ -285,20 +265,9 @@ const AVAILABLE_PAGES = [
   },
 
   // ─── Comercial ───────────────────────────────────────
-  { path: '/crm-vendas', name: 'CRM de Vendas', category: 'Comercial' },
   {
     path: '/new-forecast',
     name: 'New Forecast',
-    category: 'Comercial',
-  },
-  {
-    path: '/mix-canais',
-    name: 'Mix de Canais',
-    category: 'Comercial',
-  },
-  {
-    path: '/crm/competicao',
-    name: 'Painel Competição',
     category: 'Comercial',
   },
   {
@@ -517,43 +486,6 @@ const AVAILABLE_PAGES = [
     path: '/duplicata-vendas',
     name: 'Duplicata de Vendas',
     category: 'Expedição',
-  },
-
-  // ─── Antecipações ───────────────────────────────────────────
-  {
-    path: '/faturas-clientes-antecipacao',
-    name: 'Faturas Clientes',
-    category: 'Antecipações',
-  },
-  {
-    path: '/nf-clientes-antecipacao',
-    name: 'Notas Fiscais Clientes',
-    category: 'Antecipações',
-  },
-  {
-    path: '/comprovantes-antecipacao',
-    name: 'Comprovantes',
-    category: 'Antecipações',
-  },
-  {
-    path: '/clientes-antecipacao',
-    name: 'Clientes (Perfil)',
-    category: 'Antecipações',
-  },
-  {
-    path: '/licitacao-titulos',
-    name: 'Licitação de Títulos',
-    category: 'Antecipações',
-  },
-  {
-    path: '/solicitacoes-remessa',
-    name: 'Solicitações de Remessa',
-    category: 'Antecipações',
-  },
-  {
-    path: '/minhas-remessas',
-    name: 'Minhas Remessas',
-    category: 'Antecipações',
   },
 
   // ─── Minha Franquia ─────────────────────────────────────────

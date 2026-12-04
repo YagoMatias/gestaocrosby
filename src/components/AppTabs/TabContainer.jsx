@@ -47,7 +47,6 @@ const PAGE_COMPONENTS = {
   '/headcoach/estoque-dryland': lazy(() => import('../../pages/EstoqueDryland')),
   '/headcoach/api': lazy(() => import('../../pages/HcApiDocs')),
 
-
   // ---- Financeiro › Contas a Pagar ----
   '/contas-a-pagar': lazy(() => import('../../pages/ContasAPagar')),
   '/liberacao-pagamento': lazy(() => import('../../pages/LiberacaoPagamento')),
@@ -99,14 +98,12 @@ const PAGE_COMPONENTS = {
   ),
 
   // ---- RH ----
-  '/rh/vagas': lazy(() => import('../../pages/rh/Vagas')),
 
   // ---- Showroom ----
   '/showroom': lazy(() => import('../../pages/Showroom')),
 
   // ---- Clientes ----
   '/creditos-clientes': lazy(() => import('../../pages/CreditosClientes')),
-  '/top-clientes': lazy(() => import('../../pages/TopClientes')),
 
   // ---- Comercial ----
   '/crm-vendas': lazy(() => import('../../pages/CRMVendas')),
@@ -189,23 +186,6 @@ const PAGE_COMPONENTS = {
 
   // ---- Expedição ----
   '/duplicata-vendas': lazy(() => import('../../pages/DuplicataVendas')),
-
-  // ---- Antecipações ----
-  '/faturas-clientes-antecipacao': lazy(
-    () => import('../../pages/FaturasClientesConfianca'),
-  ),
-  '/nf-clientes-antecipacao': lazy(
-    () => import('../../pages/NotasFiscaisClientesConfianca'),
-  ),
-  '/comprovantes-antecipacao': lazy(
-    () => import('../../pages/ComprovantesConfianca'),
-  ),
-  '/clientes-antecipacao': lazy(() => import('../../pages/ClientesConfianca')),
-  '/licitacao-titulos': lazy(() => import('../../pages/LicitacaoTitulos')),
-  '/solicitacoes-remessa': lazy(
-    () => import('../../pages/SolicitacoesRemessa'),
-  ),
-  '/minhas-remessas': lazy(() => import('../../pages/MinhasRemessas')),
 
   // ---- Recuperação de Crédito ----
   '/recuperacao-credito': lazy(() => import('../../pages/RecuperacaoCredito')),

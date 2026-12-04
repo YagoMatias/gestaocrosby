@@ -99,19 +99,6 @@ const ReceitaFinanceira = lazy(() => import('./pages/ReceitaFinanceira'));
 const MinhasSolicitacoesBaixa = lazy(
   () => import('./pages/MinhasSolicitacoesBaixa'),
 );
-const FaturasClientesAntecipacao = lazy(
-  () => import('./pages/FaturasClientesConfianca'),
-);
-const NotasFiscaisClientesAntecipacao = lazy(
-  () => import('./pages/NotasFiscaisClientesConfianca'),
-);
-const ComprovantesAntecipacao = lazy(
-  () => import('./pages/ComprovantesConfianca'),
-);
-const ClientesAntecipacao = lazy(() => import('./pages/ClientesConfianca'));
-const LicitacaoTitulos = lazy(() => import('./pages/LicitacaoTitulos'));
-const SolicitacoesRemessa = lazy(() => import('./pages/SolicitacoesRemessa'));
-const MinhasRemessas = lazy(() => import('./pages/MinhasRemessas'));
 const ClientesMTM = lazy(() => import('./pages/ClientesMTM'));
 const AnaliseCreditoMultimarcas = lazy(
   () => import('./pages/AnaliseCreditoMultimarcas'),
@@ -158,7 +145,6 @@ const VoucherUsage = lazy(() => import('./pages/VoucherUsage'));
 const VoucherVarejo = lazy(() => import('./pages/VoucherVarejo'));
 const Promocoes = lazy(() => import('./pages/Promocoes'));
 const PromocaoValores = lazy(() => import('./pages/PromocaoValores'));
-const TopClientes = lazy(() => import('./pages/TopClientes'));
 const DocumentoBluecred = lazy(() => import('./pages/DocumentoBluecred'));
 const ClientesBluecred = lazy(() => import('./pages/ClientesBluecred'));
 const DashboardBluecred = lazy(() => import('./pages/DashboardBluecred'));
@@ -209,9 +195,7 @@ const FluxoCaixaExt = lazy(() => import('./pages/FluxoCaixaExt'));
 const NewExtratoBancario = lazy(() => import('./pages/NewExtratoBancario'));
 const DrYgorExtratosBancarios = lazy(() => import('./pages/DrYgorExtratosBancarios'));
 const CrosbyBot = lazy(() => import('./pages/CrosbyBot'));
-// RH — Banco de Talentos (vagas + inscrições) + LP pública
-const RhVagas = lazy(() => import('./pages/rh/Vagas'));
-const RhVagaInscricoes = lazy(() => import('./pages/rh/VagaInscricoes'));
+// RH — LP pública de vaga (a gestão de vagas saiu em 04/12/2026)
 const VagaPublica = lazy(() => import('./pages/rh/VagaPublica'));
 // TODO(RH Admissão — Yago): reativar quando DocumentosAdmissao.jsx e
 // DocumentosPublico.jsx forem commitados. Estavam quebrando o build do Vercel
@@ -317,7 +301,6 @@ const protectedRoutes = [
   { path: '/user-panel', component: UserPanel },
   { path: '/auth-test', component: AuthTest },
   { path: '/creditos-clientes', component: CreditosClientes },
-  { path: '/top-clientes', component: TopClientes },
   { path: '/documento-bluecred', component: DocumentoBluecred },
   { path: '/clientes-bluecred', component: ClientesBluecred },
   { path: '/dashboard-bluecred', component: DashboardBluecred },
@@ -329,19 +312,6 @@ const protectedRoutes = [
   { path: '/retorno-boleto', component: RetornoBoleto },
   { path: '/receita-financeira', component: ReceitaFinanceira },
   { path: '/minhas-solicitacoes-baixa', component: MinhasSolicitacoesBaixa },
-  {
-    path: '/faturas-clientes-antecipacao',
-    component: FaturasClientesAntecipacao,
-  },
-  {
-    path: '/nf-clientes-antecipacao',
-    component: NotasFiscaisClientesAntecipacao,
-  },
-  { path: '/comprovantes-antecipacao', component: ComprovantesAntecipacao },
-  { path: '/clientes-antecipacao', component: ClientesAntecipacao },
-  { path: '/licitacao-titulos', component: LicitacaoTitulos },
-  { path: '/solicitacoes-remessa', component: SolicitacoesRemessa },
-  { path: '/minhas-remessas', component: MinhasRemessas },
   { path: '/clientes-mtm', component: ClientesMTM },
   { path: '/analise-credito-mtm', component: AnaliseCreditoMultimarcas },
   { path: '/api-claude', component: ApiClaude },
@@ -390,8 +360,6 @@ const protectedRoutes = [
   { path: '/expedicao/brejinho/pedidos', component: BrejinhoPedidos },
   { path: '/expedicao/brejinho/faturamento', component: FaturamentoBrejinho },
   // RH — Banco de Talentos
-  { path: '/rh/vagas', component: RhVagas },
-  { path: '/rh/inscricoes', component: RhVagaInscricoes },
   // TODO(RH Admissão — Yago): reativar com o arquivo commitado
   // { path: '/rh/documentos', component: RhDocumentosAdmissao },
 ];

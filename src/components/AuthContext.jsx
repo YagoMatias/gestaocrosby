@@ -8,6 +8,8 @@ import React, {
 import { supabase, supabaseSession } from '../lib/supabase';
 import { getUserPermissions } from '../services/permissionsService';
 import { getUserCompanies } from '../services/userCompaniesService';
+import { getSetoresDoUsuario } from '../services/setoresService';
+import { paginasDaRegra, PERFIS_TOTAL } from '../config/modelosAcesso';
 import { TABS_STORAGE_KEY } from '../utils/appTabs';
 
 // Roles disponíveis no sistema (ordenados por hierarquia)
@@ -115,8 +117,8 @@ export const AuthProvider = ({ children }) => {
   // Função auxiliar para carregar permissões do banco
   const loadUserPermissions = async (userId, userRole, forceReload = false) => {
     try {
-      // Owner tem acesso a todas as páginas (não precisa carregar do banco)
-      if (userRole === 'owner') {
+      // Owner, admin e financeiro têm acesso a todas as páginas (não precisa carregar do banco)
+      if (PERFIS_TOTAL.includes(userRole)) {
         return '*'; // '*' significa acesso a todas as páginas
       }
 
@@ -170,7 +172,15 @@ export const AuthProvider = ({ children }) => {
         }, 15000),
       );
 
-      const permissionsPromise = getUserPermissions(userId);
+      // ACESSOS POR SETOR (Yago, 04/12/2026): a regra do setor/perfil (config/modelosAcesso.js)
+      // + o que foi liberado a mais no Gerenciador de Acessos. Setor FINANCEIRO ou RH = tudo.
+      const permissionsPromise = (async () => {
+        const [extras, setores] = await Promise.all([getUserPermissions(userId), getSetoresDoUsuario(userId)]);
+        if (extras.error) return extras;
+        const regra = paginasDaRegra(userRole, setores.data || []);
+        if (regra === '*') return { data: '*', error: null };
+        return { data: [...new Set([...regra, ...(extras.data || [])])], error: null };
+      })();
 
       try {
         const result = await Promise.race([permissionsPromise, timeoutPromise]);
