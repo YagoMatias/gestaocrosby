@@ -637,8 +637,6 @@ function Movimentos({ r, caixa, busy, acao, post, setConfirmar }) {
 function Abertura({ sit, r, caixa, busy, acao, post, setConfirmar, navigate }) {
   const [fundo, setFundo] = useState('');
   const [obs, setObs] = useState('');
-  const [pedirReabrir, setPedirReabrir] = useState(false);
-  const gestao = PERFIS_GESTAO.includes(user?.role);
   const [encerrarAnterior, setEncerrarAnterior] = useState(true);
   useEffect(() => {
     setFundo(sit.fundoSugerido != null ? String(sit.fundoSugerido).replace('.', ',') : '');
@@ -739,6 +737,8 @@ function Contagem({ sit, r, caixa, busy, acao, post, navigate, setConfirmar, use
   const [dinheiro, setDinheiro] = useState('');
   const [informado, setInformado] = useState({});
   const [obs, setObs] = useState('');
+  const [pedirReabrir, setPedirReabrir] = useState(false);
+  const gestao = PERFIS_GESTAO.includes(user?.role);
   const u = r?.ultimaContagem || null;
   // contagem salva fica travada (cadeado) até owner/admin/financeiro reabrir
   const travada = !!r?.contagemTravada;
