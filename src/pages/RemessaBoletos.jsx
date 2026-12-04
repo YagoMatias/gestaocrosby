@@ -335,7 +335,8 @@ export default function RemessaBoletos() {
       .then((j) => setLojasCaixa(j.data?.empresas || []))
       .catch(() => setLojasCaixa([]));
   }, []);
-  const codigosLojasCaixa = useMemo(() => (lojasCaixa || []).map((l) => String(l.code)), [lojasCaixa]);
+  // + franquias 100, 101 e 111 (têm boletos; João, 04/12/2026)
+  const codigosLojasCaixa = useMemo(() => (lojasCaixa ? [...new Set([...lojasCaixa.map((l) => String(l.code)), '100', '101', '111'])] : []), [lojasCaixa]);
   const [dataInicio, setDataInicio] = useState(isoHoje());
   const [dataFim, setDataFim] = useState(isoMais(30));
   const [busca, setBusca] = useState('');
