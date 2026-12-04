@@ -123,22 +123,25 @@ const SolicitacaoBaixa = () => {
     {
       id: 'confianca',
       label: 'Confiança',
+      oculta: true,
       paidType: 4,
       bank: { bankNumber: 422, agencyNumber: 1610, account: '005818984' },
     },
     {
       id: 'sicredi',
       label: 'Sicredi',
+      oculta: true,
       paidType: 4,
       bank: { bankNumber: 748, agencyNumber: 2207, account: '367338' },
     },
-    { id: 'adiantamento', label: 'Adiantamento (PIX TOTVS)', paidType: 3 },
+    { id: 'adiantamento', label: 'Adiantamento (PIX TOTVS)', paidType: 3, oculta: true },
     { id: 'cartao_credito', label: 'Cartão de Crédito', paidType: 1 },
     // João (22/10/2026): escolher "Cartão de Débito" já vem tudo preenchido como
     // PAGARME DEBITO — só a data real é informada (NSU/autorização = ddmmaaaa).
     {
       id: 'cartao_debito',
       label: 'Cartão de Débito (PAGARME DEBITO)',
+      oculta: true,
       // 23/10/2026: provado com sonda na API (fatura inexistente) que o tipo
       // (1/2) não muda nada e que a API só acha cartão com Bandeira preenchida
       // no cadastro (FCXFL002). O backend resolve operadora/bandeira lendo o
@@ -154,14 +157,18 @@ const SolicitacaoBaixa = () => {
       operadora: 'PAGARME',
       bandeira: '',
     },
-    { id: 'credev', label: 'CREDEV', paidType: 5 },
+    { id: 'credev', label: 'CREDEV', paidType: 5, oculta: true },
     // Pix pago dentro do app BlueCard, pela conta Pagar.me da Crosby. O dinheiro
     // cai na conta da Pagar.me, não num banco do TOTVS — por isso sem `bank`.
     // 23/10/2026 — ESCONDIDA do seletor (João): baixava em conta corrente
     // (banco fixo do backend), caminho errado. Tudo que entra pela Pagar.me
     // deve baixar como Cartão de Débito PAGARME. Mantida só pro rótulo das
     // solicitações antigas (forma_pagamento = 'pix_pagarme').
-    { id: 'pix_pagarme', label: 'Pix Pagar.me (BlueCard)', paidType: 4, oculta: true },
+    // 04/12/2026 (João): o contas a receber é SÓ do HeadCoach. No modal Processar
+    // Baixa ficam só "Pix Pagar.me" e "Cartão de Crédito" (as demais acima ficam
+    // ocultas, só para o rótulo das solicitações antigas). A forma escolhida vai
+    // gravada na baixa do HeadCoach ("Pix Pagar.me · FA MODA|FERREIRA").
+    { id: 'pix_pagarme', label: 'Pix Pagar.me', paidType: 4 },
     // Regra do João (Contas a Receber, 22/10/2026): tudo que é recebido pela
     // Pagar.me (Pix do BlueCard, boleto Stone) baixa no TOTVS como CARTÃO DE
     // DÉBITO, operadora PAGARME DEBITO, NSU e autorização = data do pagamento
@@ -185,6 +192,42 @@ const SolicitacaoBaixa = () => {
   const nsuExternoDe = (s) => {
     const m = /\[nsu-pagarme:(\d+)\]/.exec(String(s?.observacao || ''));
     return m ? m[1].slice(0, 20) : '';
+  };
+
+  // Conta Pagar.me onde o dinheiro caiu (João, 04/12/2026): 'fabio' = FA MODA,
+  // 'crosby' = FERREIRA. Coluna conta_pagarme; sem ela, pela observação/origem
+  // (mesma regra do servidor, utils/contaPagarme.js).
+  const contaPagarmeDe = (s) => {
+    const col = String(s?.conta_pagarme || '').toLowerCase();
+    if (col === 'fabio') return 'FA MODA';
+    if (col === 'crosby') return 'FERREIRA';
+    const o = String(s?.observacao || '');
+    if (/conta fabio|·\s*FA MODA/i.test(o)) return 'FA MODA';
+    if (/conta crosby|·\s*Crosby\b|FERREIRA/i.test(o)) return 'FERREIRA';
+    if (s?.origem === 'bluecard_pagarme') return 'FERREIRA';
+    return null;
+  };
+  const ehPagarme = (s) => /pagarme/i.test(String(s?.origem || '')) || /pagar\.me/i.test(String(s?.observacao || ''));
+  const resumoContas = (lista) => {
+    const c = {};
+    for (const s of lista) {
+      if (!ehPagarme(s)) continue;
+      const k = contaPagarmeDe(s) || 'não identificada';
+      c[k] = (c[k] || 0) + 1;
+    }
+    return Object.entries(c).map(([k, n]) => `${k} (${n})`).join(', ') || '—';
+  };
+  const SeloConta = ({ s }) => {
+    if (!ehPagarme(s)) return null;
+    const c = contaPagarmeDe(s);
+    return (
+      <span
+        title="Conta Pagar.me onde o dinheiro caiu"
+        className={`ml-1 inline-block rounded px-1 py-0.5 text-[9px] font-bold ${c === 'FA MODA' ? 'bg-purple-100 text-purple-800' : c === 'FERREIRA' ? 'bg-sky-100 text-sky-800' : 'bg-gray-100 text-gray-500'}`}
+      >
+        {c || 'conta ?'}
+      </span>
+    );
   };
 
   const FORMAS_PAGAMENTO_LABELS = {
@@ -822,20 +865,8 @@ const SolicitacaoBaixa = () => {
       return;
     }
 
-    if (
-      formaPagamentoProcessamento === 'cartao_credito' &&
-      (!dadosCartaoProcessamento.bandeira ||
-        !dadosCartaoProcessamento.operadora ||
-        !dadosCartaoProcessamento.autorizacao ||
-        !dadosCartaoProcessamento.nsu)
-    ) {
-      setNotification({
-        type: 'error',
-        message: 'Preencha todos os dados do cartão (bandeira, operadora, autorização e NSU).',
-      });
-      setTimeout(() => setNotification(null), 3000);
-      return;
-    }
+    // Cartão de crédito: bandeira/NSU/autorização são opcionais (só vão na
+    // observação da baixa do HeadCoach — não há mais TOTVS).
 
 
     const selecionadas = solicitacoesFiltradas.filter(
@@ -854,7 +885,7 @@ const SolicitacaoBaixa = () => {
     const qtdPagamentos = new Set(pendentes.map((s) => grupoDoPix(s) || s.id)).size;
     if (
       !window.confirm(
-        `Processar baixa de ${pendentes.length} fatura(s) no TOTVS?\n\nForma: ${formaLabel}\nValor total: ${valorTotalSelecionado.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}${qtdPagamentos !== pendentes.length ? `\nPagamentos no TOTVS: ${qtdPagamentos} (títulos do mesmo Pix em um pagamento só)` : ''}\n\nEssa ação não pode ser desfeita.`,
+        `Processar baixa de ${pendentes.length} fatura(s) no contas a receber do HeadCoach?\n\nForma: ${formaLabel}${formaPagamentoProcessamento === 'pix_pagarme' ? `\nConta Pagar.me: ${resumoContas(pendentes)}` : ''}\nValor total: ${valorTotalSelecionado.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}${qtdPagamentos !== pendentes.length ? `\nPagamentos: ${qtdPagamentos} (títulos do mesmo Pix em um pagamento só)` : ''}\n\nEssa ação não pode ser desfeita.`,
       )
     )
       return;
@@ -880,6 +911,8 @@ const SolicitacaoBaixa = () => {
           // mesmo Pix → um pagamento só no TOTVS (ver grupoDoPix)
           grupo: grupoDoPix(s) || undefined,
           settlementDate: dataBaixa,
+          // forma escolhida no modal → gravada na baixa do HeadCoach
+          formaRecebimento: formaPagamentoProcessamento,
           ...(formaSelecionada?.cardAuto
             ? {
                 card: {
@@ -1535,7 +1568,7 @@ const SolicitacaoBaixa = () => {
                           }}
                         >
                           <option value="">Selecione...</option>
-                          {Object.entries(FORMAS_PAGAMENTO_LABELS).map(
+                          {Object.entries(FORMAS_PAGAMENTO_LABELS).filter(([key]) => key === 'pix_pagarme' || key === 'cartao_credito').map(
                             ([key, label]) => (
                               <option key={key} value={key}>
                                 {label}
@@ -1593,6 +1626,7 @@ const SolicitacaoBaixa = () => {
                       ) : (
                         <span className="text-[10px] text-gray-400">--</span>
                       )}
+                      <SeloConta s={sol} />
                     </td>
                     <td className="px-3 py-2">
                       <span className="bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-medium text-[10px]">
@@ -1866,6 +1900,12 @@ const SolicitacaoBaixa = () => {
                     {formatarMoeda(modalComprovante.vl_fatura)}
                   </span>
                 </div>
+                {ehPagarme(modalComprovante) && (
+                  <div>
+                    <span className="text-gray-500">Conta Pagar.me:</span>{' '}
+                    <span className="font-bold">{contaPagarmeDe(modalComprovante) || 'não identificada'}</span>
+                  </div>
+                )}
                 <div>
                   <span className="text-gray-500">Portador:</span>{' '}
                   <span className="font-semibold">
@@ -2049,8 +2089,20 @@ const SolicitacaoBaixa = () => {
             </div>
             <div className="p-5 space-y-4">
               <p className="text-sm text-gray-600">
-                Selecione a forma de pagamento para processar a baixa no TOTVS:
+                Selecione a forma de pagamento. A baixa é feita só no contas a receber do HeadCoach:
               </p>
+
+              {/* Conta Pagar.me das selecionadas (João, 04/12/2026) */}
+              {(() => {
+                const sel = solicitacoesFiltradas.filter((x) => selectedItems.has(x.id) && ehPagarme(x));
+                if (!sel.length) return null;
+                return (
+                  <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                    <b>Conta Pagar.me onde o dinheiro caiu:</b> {resumoContas(sel)}
+                    <p className="mt-0.5 text-[10px] text-sky-700">Vai gravada na baixa do HeadCoach (ex.: “Pix Pagar.me · FERREIRA”).</p>
+                  </div>
+                );
+              })()}
 
               {/* Seleção da forma de pagamento */}
               <div>
@@ -2079,7 +2131,9 @@ const SolicitacaoBaixa = () => {
                   className="w-full border-2 rounded-lg px-3 py-2.5 text-sm font-semibold focus:ring-2 focus:ring-[#000638] focus:border-transparent"
                 >
                   <option value="">Selecione...</option>
-                  {FORMAS_PAGAMENTO.filter((f) => !f.oculta).map((fp) => (
+                  {FORMAS_PAGAMENTO.filter((f) => !f.oculta)
+                    .sort((a, b) => (a.id === 'pix_pagarme' ? -1 : b.id === 'pix_pagarme' ? 1 : 0))
+                    .map((fp) => (
                     <option key={fp.id} value={fp.id}>
                       {fp.label}
                     </option>
@@ -2170,7 +2224,7 @@ const SolicitacaoBaixa = () => {
                   </p>
                   <div>
                     <label className="block text-xs font-semibold text-gray-600 mb-0.5">
-                      Bandeira *
+                      Bandeira (opcional)
                     </label>
                     <input
                       type="text"
@@ -2187,7 +2241,7 @@ const SolicitacaoBaixa = () => {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-gray-600 mb-0.5">
-                      Operadora *
+                      Operadora (opcional)
                     </label>
                     <input
                       type="text"
@@ -2205,7 +2259,7 @@ const SolicitacaoBaixa = () => {
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-xs font-semibold text-gray-600 mb-0.5">
-                        Nº Autorização *
+                        Nº Autorização (opcional)
                       </label>
                       <input
                         type="text"
@@ -2222,7 +2276,7 @@ const SolicitacaoBaixa = () => {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-gray-600 mb-0.5">
-                        NSU *
+                        NSU (opcional)
                       </label>
                       <input
                         type="text"
@@ -2391,11 +2445,6 @@ const SolicitacaoBaixa = () => {
                   disabled={
                     !formaPagamentoProcessamento ||
                     // crédito: dados digitados; débito (PAGARME DEBITO): só data real + operadora
-                    (formaPagamentoProcessamento === 'cartao_credito' &&
-                      (!dadosCartaoProcessamento.bandeira ||
-                        !dadosCartaoProcessamento.operadora ||
-                        !dadosCartaoProcessamento.autorizacao ||
-                        !dadosCartaoProcessamento.nsu)) ||
                     false
                   }
                   className="flex items-center gap-2 px-4 py-2 text-sm font-bold text-white bg-[#000638] rounded-lg hover:bg-[#fe0000] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"

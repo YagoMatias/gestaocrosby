@@ -25,6 +25,8 @@ import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
 import { useAuth } from '../components/AuthContext';
 import { apiJson } from '../utils/apiAuth';
+import { API_BASE_URL } from '../config/constants';
+import { imprimirDanfe } from '../utils/danfeAcoes';
 
 const API = '/api/hc/contas-receber';
 const round2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
@@ -536,6 +538,80 @@ function CamposTotvs({ t }) {
   );
 }
 
+// Título PAGO: forma, conta, quem baixou, quando, data e valor — e os botões
+// "Baixar boleto" (Pagar.me) e "Nota" (DANFE/XML da NF emitida pelo HeadCoach).
+// João, 04/12/2026.
+const contaDaForma = (f) => {
+  const m = /·\s*(FA MODA|FERREIRA)/i.exec(String(f || ''));
+  return m ? m[1].toUpperCase() : null;
+};
+function PagamentoEDocumentos({ t, baixas, anexos }) {
+  const [erroDoc, setErroDoc] = useState('');
+  const ult = baixas.length ? baixas[baixas.length - 1] : null;
+  const pago = t.situacao === 'pago' || baixas.length > 0;
+  const boleto = anexos?.boleto || null;
+  const nota = anexos?.nota || null;
+  const forma = ult?.forma_recebimento || (t.origem === 'totvs' ? t.tipo_documento_nome || FORMAS[t.forma] || t.forma : FORMAS[t.forma] || t.forma);
+  const conta = ult?.conta || contaDaForma(ult?.forma_recebimento) || (t.origem === 'totvs' && t.portador ? `${t.portador_code ?? ''} ${t.portador}`.trim() : t.portador) || null;
+  const baixarXml = async () => {
+    setErroDoc('');
+    try {
+      const r = await fetch(`${API_BASE_URL}/api/pdv-crosby/notas/${nota.id}/xml`);
+      if (!r.ok) throw new Error('XML da nota não encontrado');
+      const blob = await r.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${nota.chave || `nf-${nota.serie}-${nota.numero}`}.xml`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (e) {
+      setErroDoc(e.message);
+    }
+  };
+  const semNotaDica = t.origem === 'totvs' ? 'Título importado do TOTVS: a nota não foi emitida pelo HeadCoach' : 'Este título não tem nota emitida pelo HeadCoach';
+  return (
+    <div className="rounded-xl bg-white p-3 ring-1 ring-gray-200">
+      {pago && (
+        <div className="mb-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+          <Campo rotulo="Forma de pagamento">{forma || null}</Campo>
+          <Campo rotulo="Conta / banco">{conta}</Campo>
+          <Campo rotulo="Quem baixou">{ult?.por || t.baixado_por || (t.origem === 'totvs' && !ult ? 'TOTVS' : null)}</Campo>
+          <Campo rotulo="Baixado em">{ult?.em ? fmtDataHora(ult.em) : t.baixado_em ? fmtDataHora(t.baixado_em) : null}</Campo>
+          <Campo rotulo="Data do pagamento">{fmtData(ult?.data_pagamento || t.data_pagamento)}</Campo>
+          <Campo rotulo="Valor pago">{fmtBRL(baixas.length ? baixas.reduce((a, b) => a + Number(b.valor_recebido || 0), 0) : t.valor_pago)}</Campo>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {boleto?.url ? (
+          <a href={boleto.url} target="_blank" rel="noreferrer" className={btnSec} title={`Boleto Pagar.me${boleto.conta_nome ? ` · conta ${boleto.conta_nome}` : ''}${boleto.linha_digitavel ? ` · ${boleto.linha_digitavel}` : ''}`}>
+            Baixar boleto{boleto.conta_nome ? ` (${boleto.conta_nome})` : ''}
+          </a>
+        ) : (
+          <button type="button" disabled className={btnSec} title="Nenhum boleto Pagar.me emitido para este título">
+            Baixar boleto
+          </button>
+        )}
+        {nota ? (
+          <>
+            <button type="button" className={btnSec} onClick={() => imprimirDanfe(nota.id, { cancelada: nota.status === 'cancelada' }).catch((e) => setErroDoc(e.message))} title={`DANFE da ${Number(nota.modelo) === 65 ? 'NFC-e' : 'NF-e'} ${nota.serie}/${nota.numero}`}>
+              Nota (DANFE)
+            </button>
+            <button type="button" className={btnSec} onClick={baixarXml} title="XML da nota">
+              XML
+            </button>
+          </>
+        ) : (
+          <button type="button" disabled className={btnSec} title={semNotaDica}>
+            Nota
+          </button>
+        )}
+        {!nota && <span className="text-[10.5px] text-gray-400">{semNotaDica}</span>}
+      </div>
+      {erroDoc && <p className="mt-1 text-xs text-rose-600">{erroDoc}</p>}
+    </div>
+  );
+}
+
 function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
   const [d, setD] = useState(null);
   const [erro, setErro] = useState('');
@@ -660,6 +736,8 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
               {t.situacao === 'cancelado' && <Campo rotulo="Cancelado">{`${fmtDataHora(t.cancelado_em)} · ${t.cancelado_motivo || ''}`}</Campo>}
             </div>
             )}
+
+            <PagamentoEDocumentos t={t} baixas={d.baixas || []} anexos={d.anexos} />
 
             {d.parcelas.length > 1 && (
               <div>
