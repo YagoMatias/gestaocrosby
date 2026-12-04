@@ -554,7 +554,12 @@ const PDVCrosby = () => {
   const [clienteInfo, setClienteInfo] = useState(null);
   const [saldos, setSaldos] = useState(null);
   // limite do cliente no BlueCard (crediário): aparece junto dos saldos quando o cliente tem CPF
-  const [limiteBluecard, setLimiteBluecard] = useState(null); // null = sem consulta · { carregando } · { pode, disponivel, motivo } · { erro }
+  const [limiteBluecard, setLimiteBluecard] = useState(null);
+  // VOUCHER (HeadCoach › Financeiro › Vouchers, 04/12/2026): R$ do cliente que vira desconto na venda
+  const [voucher, setVoucher] = useState(null); // null = carregando · { total, vouchers: [...] }
+  const [voucherUsar, setVoucherUsar] = useState(false);
+  const [perguntaVoucher, setPerguntaVoucher] = useState(false);
+  const voucherPerguntadoRef = useRef(null); // cliente já perguntado neste atendimento // null = sem consulta · { carregando } · { pode, disponivel, motivo } · { erro }
   // Ranking de vendedores da empresa no dia (painel de vendas do TOTVS)
   const [ranking, setRanking] = useState(null);
   const [rankingLoading, setRankingLoading] = useState(false);
@@ -788,6 +793,45 @@ const PDVCrosby = () => {
       vivo = false;
     };
   }, [customer, cashback?.cpf]);
+
+  // Vouchers do cliente que valem NESTA loja: ao identificar o cliente, pergunta se quer usar
+  useEffect(() => {
+    setVoucher(null);
+    if (!customer || !branch) {
+      setVoucherUsar(false);
+      voucherPerguntadoRef.current = null;
+      return undefined;
+    }
+    let vivo = true;
+    fetch(`${API_BASE_URL}/api/pdv-crosby/vouchers-cliente/${customer.code}?empresa=${branch}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (!vivo) return;
+        const v = j?.success ? j.data : { total: 0, vouchers: [], erro: j?.message || true };
+        setVoucher(v);
+        const rec = restaurarRef.current;
+        if (rec?.voucher && String(rec.clienteCode) === String(customer.code)) {
+          // venda em andamento recuperada: o voucher volta como estava
+          setVoucherUsar(!!rec.voucher.usar && v.total > 0);
+          voucherPerguntadoRef.current = String(customer.code);
+          rec.voucher = null;
+          return;
+        }
+        if (!(v.total > 0)) {
+          setVoucherUsar(false);
+          return;
+        }
+        if (voucherPerguntadoRef.current !== String(customer.code)) {
+          voucherPerguntadoRef.current = String(customer.code);
+          setVoucherUsar(false);
+          setPerguntaVoucher(true);
+        }
+      })
+      .catch(() => vivo && setVoucher({ total: 0, vouchers: [], erro: true }));
+    return () => {
+      vivo = false;
+    };
+  }, [customer?.code, branch]);
 
   // Saldos do cliente NESTA loja: CREDEV e adiantamento do HeadCoach (a troca gera
   // CREDEV; os dois são formas de pagamento). Relê depois de cada venda ou troca.
@@ -1189,7 +1233,10 @@ const PDVCrosby = () => {
       cashbackUsar && cashbackDisponivel > 0 && pedido > 0 ? r2(Math.min(pedido, cashbackDisponivel)) : 0;
     // frete: só existe com peças de venda; não entra em desconto nem em cashback
     const freteValor = itensVenda.length > 0 ? r2(frete?.valor || 0) : 0;
-    const total = base - cashbackAplicado + freteValor;
+    // VOUCHER: desconto até o que sobra da venda depois do cashback (o resto fica no voucher)
+    const voucherDisponivel = r2(Math.max(0, Math.min(Number(voucher?.total) || 0, base - cashbackAplicado)));
+    const voucherAplicado = voucherUsar && itensVenda.length > 0 ? voucherDisponivel : 0;
+    const total = base - cashbackAplicado - voucherAplicado + freteValor;
     return {
       qty,
       frete: freteValor,
@@ -1197,12 +1244,14 @@ const PDVCrosby = () => {
       discounts,
       cashbackDisponivel,
       cashbackAplicado,
+      voucherDisponivel,
+      voucherAplicado,
       total,
       troca,
       aPagar: r2(Math.max(0, total - troca)),
       sobra: r2(Math.max(0, troca - total)),
     };
-  }, [items, itensVenda, itensTroca, cashback, cashbackUsar, cashbackValor, precoDe, frete]);
+  }, [items, itensVenda, itensTroca, cashback, cashbackUsar, cashbackValor, precoDe, frete, voucher, voucherUsar]);
 
   const novaVenda = useCallback(() => {
     setItems([]);
@@ -1218,6 +1267,10 @@ const PDVCrosby = () => {
     setCashbackUsar(false);
     setCashbackValor('');
     setCashbackRecusado(false);
+    setVoucher(null);
+    setVoucherUsar(false);
+    setPerguntaVoucher(false);
+    voucherPerguntadoRef.current = null;
     setDescontoLiberado(null);
     setGlobalDiscount('');
     setTrocaBrinde(false);
@@ -1253,16 +1306,17 @@ const PDVCrosby = () => {
             descModo,
             descontoLiberado,
             cashback: { usar: cashbackUsar, valor: cashbackValor },
+            voucher: { usar: voucherUsar },
             cupomTroca,
             trocaBrinde,
             trocaFeita,
             frete,
             pagamentos: pagamentoOpen ? pagRascunho : null,
           },
-    [items, branch, seller, tipoVenda, customer, cashback?.cpf, globalDiscount, descModo, descontoLiberado, cashbackUsar, cashbackValor, cupomTroca, trocaBrinde, trocaFeita, frete, pagamentoOpen, pagRascunho],
+    [items, branch, seller, tipoVenda, customer, cashback?.cpf, globalDiscount, descModo, descontoLiberado, cashbackUsar, cashbackValor, voucherUsar, cupomTroca, trocaBrinde, trocaFeita, frete, pagamentoOpen, pagRascunho],
   );
   const aplicarAtendimento = useCallback((est) => {
-    restaurarRef.current = { clienteCode: est.customer?.code ?? null, cashback: est.cashback || null, trocaFeita: est.trocaFeita || null, pagamentos: est.pagamentos || null };
+    restaurarRef.current = { clienteCode: est.customer?.code ?? null, cashback: est.cashback || null, voucher: est.voucher || null, trocaFeita: est.trocaFeita || null, pagamentos: est.pagamentos || null };
     if (est.branch && String(est.branch) !== String(branchRef.current)) setBranch(String(est.branch));
     if (est.seller) setSeller(String(est.seller));
     if (est.tipoVenda) setTipoVenda(est.tipoVenda);
@@ -1519,16 +1573,17 @@ const PDVCrosby = () => {
   // Registra UMA transação no HeadCoach (troca ou venda). Devolve a venda gravada
   // ou null (o aviso já foi mostrado).
   const registrar = useCallback(
-    async ({ tipo, lista, pagamentos = [], cb = 0, baseVenda = 0, trocaVendaId = null }) => {
+    async ({ tipo, lista, pagamentos = [], cb = 0, vc = 0, baseVenda = 0, trocaVendaId = null }) => {
       const empresaSel = branches.find((b) => String(b.cd_empresa) === String(branch));
       const vendedorSel = sellers.find((s) => String(s.code) === String(seller));
-      // Cashback usado entra como desconto proporcional nos itens (igual ao TOTVS)
+      // Cashback e voucher usados entram como desconto proporcional nos itens (igual ao TOTVS)
+      const abat = r2((cb || 0) + (vc || 0));
       const itens = lista.map((i) => {
         const q = qtyOf(i);
         const pr = precoDe(i);
         const itemTotal = q * (pr.unit - pr.discount);
         const extraUnit =
-          cb > 0 && baseVenda > 0 ? Number((((itemTotal / baseVenda) * cb) / q).toFixed(2)) : 0;
+          abat > 0 && baseVenda > 0 ? Number((((itemTotal / baseVenda) * abat) / q).toFixed(2)) : 0;
         return {
           productCode: i.productCode,
           sku: i.sku,
@@ -1553,6 +1608,7 @@ const PDVCrosby = () => {
         itens,
         pagamentos,
         cashbackUsado: cb,
+        voucherUsado: vc || 0,
         // frete da venda: soma no total e vai para a nota com a transportadora
         ...(tipo !== 'troca' && frete?.valor > 0 ? { frete: { valor: r2(frete.valor), transportadora: frete.transportadora } } : {}),
         // venda feita junto com uma troca (VENDA | TROCA): amarra uma na outra
@@ -1680,6 +1736,7 @@ const PDVCrosby = () => {
         lista: itensVenda,
         pagamentos,
         cb,
+        vc: totals.voucherAplicado,
         baseVenda: totals.subtotal - totals.discounts,
         trocaVendaId: troca?.venda?.id || null,
       });
@@ -1945,11 +2002,12 @@ const PDVCrosby = () => {
                     </span>
                   )}
                 </p>
-                <div className={`mt-2 grid gap-1.5 ${limiteBluecard ? 'grid-cols-2' : 'grid-cols-3'}`} data-saldos-cliente>
+                <div className={`mt-2 grid gap-1.5 ${limiteBluecard ? 'grid-cols-3' : 'grid-cols-4'}`} data-saldos-cliente>
                   {[
                     { label: 'Cashback', valor: cashback?.balance, carregando: !cashback, cor: 'text-emerald-700' },
                     { label: 'Credev', valor: saldos?.credev, carregando: !saldos, cor: 'text-blue-700' },
                     { label: 'Adiantamento', valor: saldos?.adiantamento, carregando: !saldos, cor: 'text-purple-700' },
+    { label: 'Voucher', valor: voucher?.total, carregando: !voucher, cor: 'text-amber-700', nota: voucher?.erro ? 'indisponível' : null },
                     // crediário BlueCard: quanto o cliente ainda pode comprar (não aparece para quem não tem CPF)
                     ...(limiteBluecard
                       ? [{ label: 'Limite BlueCard', valor: limiteBluecard.disponivel, carregando: !!limiteBluecard.carregando, cor: 'text-sky-700', nota: limiteBluecard.erro ? 'indisponível' : limiteBluecard.pode === false && limiteBluecard.motivo ? limiteBluecard.motivo : null }]
@@ -1964,6 +2022,23 @@ const PDVCrosby = () => {
                     </div>
                   ))}
                 </div>
+                {voucher?.total > 0 && (
+                  <label className="mt-2 flex items-start gap-1.5 text-[11px] text-amber-800 select-none cursor-pointer" data-voucher-usar>
+                    <input
+                      type="checkbox"
+                      checked={voucherUsar}
+                      onChange={(e) => setVoucherUsar(e.target.checked)}
+                      className="accent-amber-600 w-4 h-4 p-0 mb-0 shrink-0"
+                    />
+                    <span>
+                      <b>Usar voucher</b>
+                      {totals.voucherAplicado > 0 ? ` (−${fmtBRL(totals.voucherAplicado)})` : ''}
+                      {voucherUsar && totals.voucherAplicado > 0 && totals.voucherAplicado < voucher.total - 0.004
+                        ? ` — sobram ${fmtBRL(voucher.total - totals.voucherAplicado)} no voucher para a próxima compra`
+                        : ''}
+                    </span>
+                  </label>
+                )}
                 {cashback && cashback.balance > 0 && (
                   <label className="mt-2 flex items-start gap-1.5 text-[11px] text-emerald-800 select-none cursor-pointer">
                     <input
@@ -2583,6 +2658,12 @@ const PDVCrosby = () => {
                     <span className="tabular-nums">− {fmtBRL(totals.cashbackAplicado)}</span>
                   </div>
                 )}
+                {totals.voucherAplicado > 0 && (
+                  <div className="flex justify-between text-amber-700 font-medium" data-voucher-resumo>
+                    <span>Voucher</span>
+                    <span className="tabular-nums">− {fmtBRL(totals.voucherAplicado)}</span>
+                  </div>
+                )}
                 {totals.frete > 0 && (
                   <div className="flex justify-between text-sky-700 font-medium" data-frete-resumo>
                     <span>Frete ({nomeDaTransportadora(frete?.transportadora)})</span>
@@ -2693,6 +2774,42 @@ const PDVCrosby = () => {
               showToast('ok', `Desconto liberado por ${aut.nome}`);
             }}
           />
+        )}
+
+        {/* Cliente com voucher: pergunta ao identificar o cliente */}
+        {perguntaVoucher && voucher?.total > 0 && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" data-pergunta-voucher>
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 text-center">
+              <Ticket size={44} weight="fill" className="mx-auto mb-2 text-amber-500" />
+              <h3 className="text-lg font-bold text-[#000638] uppercase">
+                Cliente contém um voucher de {fmtBRL(voucher.total)}. Deseja usar?
+              </h3>
+              <p className="mt-2 text-sm text-gray-600">
+                O valor entra como desconto na venda. Se a compra for menor, o que sobrar continua no voucher.
+              </p>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => {
+                    setPerguntaVoucher(false);
+                    setVoucherUsar(false);
+                  }}
+                  className="h-11 rounded-lg ring-1 ring-gray-300 text-sm font-semibold text-gray-600 hover:bg-gray-50"
+                >
+                  Não
+                </button>
+                <button
+                  autoFocus
+                  onClick={() => {
+                    setPerguntaVoucher(false);
+                    setVoucherUsar(true);
+                  }}
+                  className="h-11 rounded-lg bg-amber-500 text-white text-sm font-bold hover:bg-amber-600"
+                >
+                  Sim
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Cliente com cashback que não foi usado */}
