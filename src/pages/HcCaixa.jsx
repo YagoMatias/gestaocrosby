@@ -37,6 +37,7 @@ import {
 import PageTitle from '../components/ui/PageTitle';
 import { useAuth } from '../components/AuthContext';
 import { apiJson } from '../utils/apiAuth';
+import PedirAutorizacao from '../components/autorizacoes/PedirAutorizacao';
 
 const API = '/api/hc/caixa';
 const round2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
@@ -58,6 +59,12 @@ const NOME_FORMA = { dinheiro: 'Dinheiro', pix: 'Pix', credito: 'Cartão de cré
 const nomeForma = (f) => NOME_FORMA[f] || f;
 // owner, admin e financeiro (perfil "user") reabrem a contagem e voltam a data de caixa
 const PERFIS_GESTAO = ['owner', 'admin', 'user'];
+// AUTORIZAÇÕES FINANCEIRO (Yago, 04/12/2026): quem não é owner/admin/financeiro não digita
+// mais a senha de ninguém — pede em HeadCoach › Financeiro › Autorizações e a tela segue sozinha.
+const exigir = (j) => {
+  if (!j) throw new Error('Aprovado, mas a ação não foi concluída — veja o aviso na tela');
+  return j;
+};
 const MOV = {
   suprimento: { label: 'Suprimento', cls: 'text-emerald-700', sinal: '+' },
   retirada: { label: 'Retirada', cls: 'text-rose-700', sinal: '−' },
@@ -174,7 +181,8 @@ function Confirmar({ titulo, texto, pedirMotivo, motivoOpcional, pedirSenha = tr
 }
 
 // voltar a data de caixa (owner, admin ou financeiro) — encerrou para a data errada
-function VoltarData({ sit, busy, onConfirmar, onCancelar }) {
+function VoltarData({ sit, busy, onConfirmar, onCancelar, gestao = true }) {
+  const [pedir, setPedir] = useState(null); // vendedor: { novaData, motivo } a pedir ao financeiro
   const minima = sit.voltarDataMinima || '';
   const maxima = maisDias(sit.dataCaixa, -1);
   const sugerida = (() => {
@@ -196,7 +204,8 @@ function VoltarData({ sit, busy, onConfirmar, onCancelar }) {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onConfirmar({ novaData: data, motivo: motivo.trim(), senha });
+          if (gestao) onConfirmar({ novaData: data, motivo: motivo.trim(), senha });
+          else setPedir({ novaData: data, motivo: motivo.trim() });
         }}
         className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
       >
@@ -219,10 +228,14 @@ function VoltarData({ sit, busy, onConfirmar, onCancelar }) {
               <label className={labelCls}>Motivo</label>
               <input autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="ex.: encerrado para a data errada" className={inputCls} />
             </div>
-            <div className="mt-3">
-              <label className={labelCls}>Sua senha do HeadCoach</label>
-              <input type="password" autoComplete="off" value={senha} onChange={(e) => setSenha(e.target.value)} className={inputCls} />
-            </div>
+            {gestao ? (
+              <div className="mt-3">
+                <label className={labelCls}>Sua senha do HeadCoach</label>
+                <input type="password" autoComplete="off" value={senha} onChange={(e) => setSenha(e.target.value)} className={inputCls} />
+              </div>
+            ) : (
+              <p className="mt-3 rounded-lg bg-indigo-50 px-2.5 py-2 text-[11px] text-indigo-900 ring-1 ring-indigo-200">O pedido vai para o financeiro aprovar. Quando aprovarem, a data volta sozinha.</p>
+            )}
           </>
         )}
         <div className="mt-4 flex gap-2">
@@ -230,12 +243,28 @@ function VoltarData({ sit, busy, onConfirmar, onCancelar }) {
             Voltar
           </button>
           {!bloqueio && (
-            <button type="submit" disabled={busy || !dataOk || motivo.trim().length < 3 || !senha} className={`${btnPri} flex-1`}>
-              {busy ? <Spinner size={15} className="animate-spin" /> : <ArrowCounterClockwise size={15} weight="bold" />} VOLTAR DATA
+            <button type="submit" disabled={busy || !dataOk || motivo.trim().length < 3 || (gestao && !senha)} className={`${btnPri} flex-1`}>
+              {busy ? <Spinner size={15} className="animate-spin" /> : <ArrowCounterClockwise size={15} weight="bold" />} {gestao ? 'VOLTAR DATA' : 'PEDIR AO FINANCEIRO'}
             </button>
           )}
         </div>
       </form>
+      {pedir && (
+        <PedirAutorizacao
+          tipo="voltar_data"
+          titulo={`Voltar a data de caixa de ${fmtData(sit.dataCaixa)} para ${fmtData(pedir.novaData)}`}
+          empresa={sit.empresa.code}
+          empresaNome={sit.empresa.nome || sit.empresa.name || null}
+          detalhes={{ dataAtual: sit.dataCaixa, novaData: pedir.novaData }}
+          referencia={`data:${sit.empresa.code}:${pedir.novaData}`}
+          motivoInicial={pedir.motivo}
+          enviarDireto
+          onFechar={() => setPedir(null)}
+          onAprovada={async (a) => {
+            exigir(await onConfirmar({ novaData: pedir.novaData, motivo: pedir.motivo, autorizacaoId: a.id }));
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -398,11 +427,11 @@ export default function HcCaixa({ etapa = 'abertura' }) {
                 {sit.dataAtrasada ? ` · hoje é ${fmtData(sit.hoje)}` : ''}
               </span>
               {statusChip}
-              {PERFIS_GESTAO.includes(user?.role) && (
+              {sit.empresa?.code && (
                 <button
                   onClick={() => setVoltandoData(true)}
                   disabled={busy}
-                  title="Owner, admin ou financeiro: volta a data de caixa quando o dia foi encerrado para a data errada"
+                  title="Volta a data de caixa quando o dia foi encerrado para a data errada (vendedor pede ao financeiro)"
                   className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 font-bold text-gray-600 ring-1 ring-gray-300 hover:bg-gray-50"
                 >
                   <ArrowCounterClockwise size={12} weight="bold" /> Voltar data
@@ -463,10 +492,12 @@ export default function HcCaixa({ etapa = 'abertura' }) {
         <VoltarData
           sit={sit}
           busy={busy}
+          gestao={PERFIS_GESTAO.includes(user?.role)}
           onCancelar={() => setVoltandoData(false)}
           onConfirmar={(b) =>
             acao(() => post('/voltar-data', { empresa: sit.empresa.code, ...b }), 'Data de caixa voltou').then((j) => {
               if (j) setVoltandoData(false);
+              return j;
             })
           }
         />
@@ -606,6 +637,8 @@ function Movimentos({ r, caixa, busy, acao, post, setConfirmar }) {
 function Abertura({ sit, r, caixa, busy, acao, post, setConfirmar, navigate }) {
   const [fundo, setFundo] = useState('');
   const [obs, setObs] = useState('');
+  const [pedirReabrir, setPedirReabrir] = useState(false);
+  const gestao = PERFIS_GESTAO.includes(user?.role);
   const [encerrarAnterior, setEncerrarAnterior] = useState(true);
   useEffect(() => {
     setFundo(sit.fundoSugerido != null ? String(sit.fundoSugerido).replace('.', ',') : '');
@@ -736,7 +769,8 @@ function Contagem({ sit, r, caixa, busy, acao, post, navigate, setConfirmar, use
   const valorInformado = (f) => (informado[f] === undefined || informado[f] === '' ? round2(r.formas[f] || 0) : num(informado[f]));
   const difOutras = round2(formas.reduce((s, f) => s + (valorInformado(f) - round2(r.formas[f] || 0)), 0));
   const reabrir = () =>
-    setConfirmar({
+    gestao
+      ? setConfirmar({
       titulo: 'Reabrir a contagem',
       texto: 'Só owner, admin ou financeiro reabre a contagem. Fica registrado quem autorizou.',
       pedirAutorizador: true,
@@ -744,7 +778,8 @@ function Contagem({ sit, r, caixa, busy, acao, post, navigate, setConfirmar, use
       pedirMotivo: true,
       motivoOpcional: true,
       acao: ({ email, senha, motivo }) => acao(() => post(`/${caixa.id}/contagem/reabrir`, { autorizador: { email, senha }, motivo }), 'Contagem reaberta'),
-    });
+        })
+      : setPedirReabrir(true);
   const salvar = () =>
     acao(
       () =>
@@ -757,6 +792,21 @@ function Contagem({ sit, r, caixa, busy, acao, post, navigate, setConfirmar, use
     );
   return (
     <div className="space-y-3">
+      {pedirReabrir && (
+        <PedirAutorizacao
+          tipo="reabrir_contagem"
+          titulo={`Reabrir a contagem do caixa #${caixa.id}`}
+          empresa={sit.empresa.code}
+          empresaNome={sit.empresa.nome || sit.empresa.name || null}
+          detalhes={{ caixa: caixa.id, dataCaixa: sit.dataCaixa }}
+          referencia={`caixa:${caixa.id}`}
+          onFechar={() => setPedirReabrir(false)}
+          onAprovada={async (a) => {
+            exigir(await acao(() => post(`/${caixa.id}/contagem/reabrir`, { autorizacaoId: a.id, motivo: a.motivo }), 'Contagem reaberta'));
+            setPedirReabrir(false);
+          }}
+        />
+      )}
       {r.contagemDesatualizada && (
         <p className="flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 ring-1 ring-amber-300">
           <Warning size={14} weight="fill" /> Houve venda ou movimento depois da última contagem: conte de novo.
@@ -1002,7 +1052,7 @@ function Fechamento({ sit, r, caixa, busy, acao, post, setConfirmar, navigate, u
       ) : (
         <UltimoFechado sit={sit} user={user} busy={busy} acao={acao} post={post} setConfirmar={setConfirmar} avisar={avisar} />
       )}
-      <Encerramento sit={sit} busy={busy} acao={acao} post={post} carregar={carregar} />
+      <Encerramento sit={sit} busy={busy} acao={acao} post={post} carregar={carregar} user={user} />
     </div>
   );
 }
@@ -1051,12 +1101,14 @@ function UltimoFechado({ sit, user, busy, acao, post, setConfirmar, avisar }) {
   );
 }
 
-function Encerramento({ sit, busy, acao, post, carregar }) {
+function Encerramento({ sit, busy, acao, post, carregar, user }) {
   const [v, setV] = useState(null);
   const [erro, setErro] = useState('');
   const [proxima, setProxima] = useState('');
   const [autEmail, setAutEmail] = useState('');
   const [autSenha, setAutSenha] = useState('');
+  const [pedirAvancar, setPedirAvancar] = useState(false);
+  const gestao = PERFIS_GESTAO.includes(user?.role);
   const verificar = useCallback(async () => {
     setErro('');
     try {
@@ -1083,14 +1135,22 @@ function Encerramento({ sit, busy, acao, post, carregar }) {
   // mesma conta do servidor: com a data de caixa já adiantada, avançar de novo sempre pede senha
   const limiteLivre = v.dataCaixa < v.hoje ? v.hoje : v.dataCaixa > v.hoje ? maisDias(v.hoje, 1) : maisDias(v.dataCaixa, 1);
   const pedeAut = proxima > limiteLivre;
-  const encerrar = () =>
-    acao(() => post('/encerrar', { empresa: v.empresa.code, proximaData: proxima, ...(pedeAut ? { autorizador: { email: autEmail, senha: autSenha } } : {}) }), 'Dia encerrado').then((j) => {
+  const encerrar = (autorizacaoId = null) => {
+    // vendedor: avançar além do limite vira pedido ao financeiro
+    if (pedeAut && !gestao && !autorizacaoId) {
+      setPedirAvancar(true);
+      return Promise.resolve(null);
+    }
+    const aut = autorizacaoId ? { autorizacaoId } : pedeAut ? { autorizador: { email: autEmail, senha: autSenha } } : {};
+    return acao(() => post('/encerrar', { empresa: v.empresa.code, proximaData: proxima, ...aut }), 'Dia encerrado').then((j) => {
       if (j) {
         setAutSenha('');
         verificar();
         carregar();
       }
+      return j;
     });
+  };
   return (
     <Bloco titulo={`Encerramento do dia · empresa ${v.empresa.code}`} icone={CalendarCheck}>
       <div className="grid gap-3 sm:grid-cols-[1fr_260px]">
@@ -1121,12 +1181,33 @@ function Encerramento({ sit, busy, acao, post, carregar }) {
           </div>
           {pedeAut && (
             <div className="space-y-1.5 rounded-lg bg-amber-50 p-2 ring-1 ring-amber-300">
-              <p className="text-[10.5px] font-semibold text-amber-900">Avançar para depois de {fmtData(limiteLivre)} pede owner, admin ou financeiro.</p>
-              <input value={autEmail} onChange={(e) => setAutEmail(e.target.value)} placeholder="e-mail de quem autoriza" className={inputCls} />
-              <input type="password" autoComplete="off" value={autSenha} onChange={(e) => setAutSenha(e.target.value)} placeholder="senha" className={inputCls} />
+              <p className="text-[10.5px] font-semibold text-amber-900">
+                Avançar para depois de {fmtData(limiteLivre)} pede owner, admin ou financeiro.{!gestao && ' Ao encerrar, o pedido vai para o financeiro aprovar.'}
+              </p>
+              {gestao && (
+                <>
+                  <input value={autEmail} onChange={(e) => setAutEmail(e.target.value)} placeholder="e-mail de quem autoriza" className={inputCls} />
+                  <input type="password" autoComplete="off" value={autSenha} onChange={(e) => setAutSenha(e.target.value)} placeholder="senha" className={inputCls} />
+                </>
+              )}
             </div>
           )}
-          <button onClick={encerrar} disabled={busy || !v.podeEncerrar || !proxima || (pedeAut && (!autEmail || !autSenha))} className={`${btnPri} w-full`}>
+          {pedirAvancar && (
+            <PedirAutorizacao
+              tipo="avancar_data"
+              titulo={`Encerrar ${fmtData(v.dataCaixa)} e avançar a data de caixa para ${fmtData(proxima)}`}
+              empresa={v.empresa.code}
+              empresaNome={v.empresa.nome || v.empresa.name || null}
+              detalhes={{ dataAtual: v.dataCaixa, novaData: proxima, hoje: v.hoje }}
+              referencia={`data:${v.empresa.code}:${proxima}`}
+              onFechar={() => setPedirAvancar(false)}
+              onAprovada={async (a) => {
+                exigir(await encerrar(a.id));
+                setPedirAvancar(false);
+              }}
+            />
+          )}
+          <button onClick={() => encerrar()} disabled={busy || !v.podeEncerrar || !proxima || (pedeAut && gestao && (!autEmail || !autSenha))} className={`${btnPri} w-full`}>
             <CalendarCheck size={15} weight="bold" /> ENCERRAR {fmtData(v.dataCaixa)}
           </button>
         </div>

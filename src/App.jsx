@@ -12,6 +12,7 @@ import LoadingSpinner from './components/LoadingSpinner';
 import ErrorBoundary from './components/ui/ErrorBoundary';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
+import AvisoAutorizacoes from './components/autorizacoes/AvisoAutorizacoes';
 import {
   TabProvider,
   useTabContext,
@@ -176,6 +177,7 @@ const HcRegistroFiscal = lazy(() => import('./pages/HcRegistroFiscal'));
 const HcInutilizacao = lazy(() => import('./pages/HcInutilizacao'));
 const HcLimiteClientes = lazy(() => import('./pages/HcLimiteClientes'));
 const HcVouchers = lazy(() => import('./pages/HcVouchers'));
+const HcAutorizacoes = lazy(() => import('./pages/HcAutorizacoes'));
 const HcCaixaHistorico = lazy(() => import('./pages/HcCaixaHistorico'));
 const CancelamentoTransacao = lazy(() => import('./pages/CancelamentoTransacao'));
 const LiberacaoDesconto = lazy(() => import('./pages/LiberacaoDesconto'));
@@ -352,6 +354,7 @@ const protectedRoutes = [
   { path: '/headcoach/inutilizacao', component: HcInutilizacao },
   { path: '/headcoach/limite-clientes', component: HcLimiteClientes },
   { path: '/headcoach/vouchers', component: HcVouchers },
+  { path: '/headcoach/autorizacoes', component: HcAutorizacoes },
   { path: '/headcoach/estoque', component: HcEstoque },
   { path: '/headcoach/kardex', component: HcKardex },
   { path: '/headcoach/mapa-rfid', component: HcMapaRfid },
@@ -391,6 +394,8 @@ const ProtectedLayoutInner = () => {
           sidebarOpen={sidebarOpen}
           onToggleSidebar={handleToggleSidebar}
         />
+        {/* Pedidos de autorização das lojas (owner/admin/financeiro) — balão no canto */}
+        <AvisoAutorizacoes />
         <div
           className={`transition-all duration-300 ease-in-out ${
             sidebarOpen ? 'lg:pl-64' : 'lg:pl-0'

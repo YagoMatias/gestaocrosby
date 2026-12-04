@@ -76,6 +76,7 @@ import PageTitle from '../components/ui/PageTitle';
 import { API_BASE_URL } from '../config/constants';
 import { useAuth } from '../components/AuthContext';
 import { apiJson } from '../utils/apiAuth';
+import PedirAutorizacao from '../components/autorizacoes/PedirAutorizacao';
 import { ClientePicker } from './DevolucaoRFID';
 import { portalConnect, portalDisconnect, portalTags, portalClear } from '../utils/portalApi';
 import PortalPotenciaModal from '../components/PortalPotenciaModal';
@@ -1863,78 +1864,38 @@ function BlocoCredito({ v, credito, nota, onAcao, busy }) {
   );
 }
 
-// ─── Senha de owner/admin/financeiro (desconto acima do limite / troca de cliente) ─
-function SenhaDescontoModal({ pct, pedido, por, onLiberado, onCancelar, titulo, texto, rota = 'autorizar-desconto', corpo = {}, botao = 'Liberar' }) {
-  const [email, setEmail] = useState('');
-  const [senha, setSenha] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [erro, setErro] = useState(null);
-  const liberar = async () => {
-    if (!email.trim() || !senha || busy) return;
-    setBusy(true);
-    setErro(null);
-    try {
-      const r = await fetch(`${API}/${rota}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), senha, pct, pedido, por, ...corpo }),
-      });
-      const j = await r.json();
-      if (!r.ok || !j.success) throw new Error(j?.message || 'Não autorizado');
-      onLiberado({ ...j.data, pct });
-    } catch (e) {
-      setErro(e.message);
-      setSenha('');
-    } finally {
-      setBusy(false);
-    }
-  };
+// ─── Autorização do financeiro (desconto acima do limite / troca de cliente) ─
+// AUTORIZAÇÕES FINANCEIRO (Yago, 04/12/2026): no lugar do e-mail + senha digitados aqui,
+// vira um pedido em HeadCoach › Financeiro › Autorizações; aprovado, a tela segue sozinha.
+function SenhaDescontoModal({ pct, pedido, por, onLiberado, onCancelar, titulo, texto, rota = 'autorizar-desconto', corpo = {} }) {
+  const troca = rota === 'autorizar-troca-cliente';
+  const pctTxt = Number(pct || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
-        <div className="flex items-center gap-2">
-          <LockKey size={26} weight="fill" className="text-amber-500" />
-          <h3 className="text-lg font-bold text-[#000638]">{titulo || 'Liberar desconto'}</h3>
-        </div>
-        <p className="mt-1 text-sm text-gray-600">
-          {texto || (
-            <>
-              Desconto de <b>{Number(pct || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%</b> passa do limite de {LIMITE_DESCONTO_LIVRE}%.
-            </>
-          )}{' '}
-          Um <b>owner</b>, <b>admin</b> ou alguém do <b>financeiro</b> precisa digitar o e-mail e a senha do HeadCoach.
-        </p>
-        <div className="mt-3 space-y-2">
-          <input
-            autoFocus
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="E-mail de quem autoriza"
-            autoComplete="off"
-            className="mb-0 h-10 w-full rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30"
-          />
-          <input
-            type="password"
-            value={senha}
-            onChange={(e) => setSenha(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && liberar()}
-            placeholder="Senha"
-            autoComplete="new-password"
-            className="mb-0 h-10 w-full rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30"
-          />
-        </div>
-        {erro && <p className="mt-2 rounded-lg bg-rose-50 p-2 text-xs text-rose-700 ring-1 ring-rose-200">{erro}</p>}
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <button onClick={onCancelar} disabled={busy} className="h-10 rounded-lg text-sm font-semibold text-gray-600 ring-1 ring-gray-300 hover:bg-gray-50">
-            Cancelar
-          </button>
-          <button onClick={liberar} disabled={busy || !email.trim() || !senha} className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#000638] text-sm font-bold text-white disabled:opacity-40">
-            {busy ? <Spinner size={14} className="animate-spin" /> : <LockKey size={14} weight="bold" />} {botao}
-          </button>
-        </div>
-      </div>
-    </div>
+    <PedirAutorizacao
+      tipo={troca ? 'troca_cliente_faturamento' : 'desconto_faturamento'}
+      titulo={troca ? `Trocar o cliente do pedido ${pedido || ''}` : `Desconto de ${pctTxt}% no pedido ${pedido || ''} (limite ${LIMITE_DESCONTO_LIVRE}%)`}
+      descricao={
+        texto || (
+          <>
+            Desconto de <b>{pctTxt}%</b> passa do limite de {LIMITE_DESCONTO_LIVRE}%.
+          </>
+        )
+      }
+      empresa={EMPRESA}
+      detalhes={{ pedido: pedido || null, ...(troca ? { clienteDoPedido: corpo.de ?? null } : { pct: Number(pct) || 0 }), vendedor: por }}
+      referencia={`pedido:${pedido ?? ''}`}
+      onFechar={onCancelar}
+      onAprovada={async (a) => {
+        const r = await fetch(`${API}/${rota}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ autorizacaoId: a.id, pct, pedido, por, ...corpo }),
+        });
+        const j = await r.json();
+        if (!r.ok || !j.success) throw new Error(j?.message || 'Não autorizado');
+        onLiberado({ ...j.data, pct });
+      }}
+    />
   );
 }
 

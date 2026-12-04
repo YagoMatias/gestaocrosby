@@ -465,6 +465,7 @@ const PAGINAS_CADASTRADAS = [
   { path: '/headcoach/cancelamento-transacao', name: 'Cancelamento de Transação — nota, transação e contas a receber (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/liberacao-desconto', name: 'Liberação de Desconto — limite de desconto do PDV por vendedor (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/limite-clientes', name: 'Limite de Clientes — limite de compra em boleto das franquias, travado no Faturamento e no Faturamento Brejinho (HeadCoach)', category: 'HeadCoach' },
+  { path: '/headcoach/autorizacoes', name: 'Autorizações — aprovar ou negar os pedidos das lojas (desconto, cancelamento, caixa, faturamento) (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/vouchers', name: 'Vouchers — criar voucher em R$ para o cliente usar como desconto no PDV Crosby (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/registro-fiscal', name: 'Registro Fiscal — notas fiscais por loja (autorizadas, canceladas e com erro), XML em .zip e autorizar nota com erro (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/inutilizacao', name: 'Inutilização — inutiliza na SEFAZ a numeração de NF-e/NFC-e que não vai ser usada (HeadCoach; a API só libera owner e liberados)', category: 'HeadCoach' },

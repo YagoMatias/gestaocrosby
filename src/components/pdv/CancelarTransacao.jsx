@@ -21,6 +21,7 @@ import { X, Spinner, ArrowsClockwise, Prohibit, MagnifyingGlass, CheckCircle, XC
 import { API_BASE_URL } from '../../config/constants';
 import { fetchSefaz } from '../../utils/fetchSefaz';
 import { apiJson } from '../../utils/apiAuth';
+import PedirAutorizacao from '../autorizacoes/PedirAutorizacao';
 
 const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const hoje = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Recife', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -74,7 +75,8 @@ export default function CancelarTransacao({ empresa, empresaNome, por, onClose, 
   const [confirmando, setConfirmando] = useState(false);
   const [busy, setBusy] = useState(false);
   const [resultado, setResultado] = useState(null); // { ok, mensagem, passos }
-  const [aut, setAut] = useState({ email: '', senha: '' }); // financeiro que autoriza (venda > R$ 1.000)
+  // venda > R$ 1.000: pede autorização ao financeiro (HeadCoach › Financeiro › Autorizações) — Yago, 04/12/2026
+  const [pedirAut, setPedirAut] = useState(false);
   const pagina = variante === 'pagina';
   // na página: todos os tipos; no PDV (modal): só o PDV Crosby
   const [grupo, setGrupo] = useState(pagina ? 'todas' : 'pdv');
@@ -129,7 +131,6 @@ export default function CancelarTransacao({ empresa, empresaNome, por, onClose, 
       setJust('');
       setConfirmando(false);
       setResultado(null);
-      setAut({ email: '', senha: '' });
       setPreviaLoading(true);
       try {
         const r = await fetch(`${API_BASE_URL}/api/pdv-crosby/vendas/${id}/cancelamento`);
@@ -169,18 +170,22 @@ export default function CancelarTransacao({ empresa, empresaNome, por, onClose, 
   }, [empresa, grupo]);
 
   const precisaAut = !!previa?.precisaAutorizacao;
-  const autOk = !precisaAut || (aut.email.trim().length > 3 && aut.senha.length > 0);
   // no PDV só se cancela o que está em andamento; o resto é na página do Financeiro
   const foraDoPdv = somenteAndamento && previa && !EM_ANDAMENTO(previa.venda) && previa.venda.status !== 'cancelada';
 
-  const cancelar = async () => {
-    if (!previa?.podeCancelar || foraDoPdv || just.trim().length < JUST_MIN || !autOk) return;
+  const cancelar = async (autorizacaoId = null) => {
+    if (!previa?.podeCancelar || foraDoPdv || just.trim().length < JUST_MIN) return;
+    // venda acima do limite: primeiro o financeiro aprova; aprovado, volta aqui com o autorizacaoId
+    if (precisaAut && !autorizacaoId) {
+      setPedirAut(true);
+      return;
+    }
     setBusy(true);
     try {
       const { r, j } = await fetchSefaz(`${API_BASE_URL}/api/pdv-crosby/vendas/${previa.venda.id}/cancelar-transacao`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ justificativa: just.trim(), por: por || null, ...(precisaAut ? { autorizador: { email: aut.email.trim(), senha: aut.senha } } : {}) }),
+        body: JSON.stringify({ justificativa: just.trim(), por: por || null, ...(autorizacaoId ? { autorizacaoId } : {}) }),
       });
       if (!r.ok || !j?.success) {
         setResultado({ ok: false, mensagem: j?.message || 'Não foi possível cancelar', passos: j?.details?.passos || [] });
@@ -188,7 +193,6 @@ export default function CancelarTransacao({ empresa, empresaNome, por, onClose, 
         return;
       }
       setResultado({ ok: true, mensagem: j.message || 'Transação cancelada', passos: j.data?.passos || [] });
-      setAut({ email: '', senha: '' });
       showToast?.('ok', `Transação nº ${previa.venda.id} cancelada`);
       onCancelada?.(previa.venda.id);
       carregar();
@@ -595,33 +599,36 @@ export default function CancelarTransacao({ empresa, empresaNome, por, onClose, 
                           <LockKey size={14} weight="fill" /> Autorização do financeiro
                         </p>
                         <p className="mt-0.5 text-[11px] text-indigo-900/80">
-                          Venda atendida acima de {fmtBRL(previa.limiteSemAutorizacao || 1000)}: alguém do financeiro (ou admin/owner) digita o e-mail e a senha do HeadCoach para liberar.
+                          Venda atendida acima de {fmtBRL(previa.limiteSemAutorizacao || 1000)}: ao confirmar, o pedido vai para o financeiro (com o motivo acima). Quando aprovarem, o cancelamento segue sozinho.
                         </p>
-                        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <input
-                            type="email"
-                            value={aut.email}
-                            onChange={(e) => setAut((a) => ({ ...a, email: e.target.value }))}
-                            placeholder="E-mail do financeiro"
-                            autoComplete="off"
-                            className="h-10 w-full mb-0 rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
+                        {pedirAut && (
+                          <PedirAutorizacao
+                            tipo="cancelar_transacao"
+                            titulo={`Cancelar a transação nº ${v.id} de ${fmtBRL(v.total)}`}
+                            descricao={<>Venda acima de {fmtBRL(previa.limiteSemAutorizacao || 1000)}.</>}
+                            empresa={v.empresa ?? v.cd_empresa ?? empresa}
+                            empresaNome={empresaNome}
+                            detalhes={{ venda: v.id, valor: Number(v.total) || 0, cliente: v.cliente_nome || null, vendedor: v.vendedor_nome || null, nota: nota?.numero || null }}
+                            referencia={`venda:${v.id}`}
+                            motivoInicial={just.trim()}
+                            enviarDireto
+                            onFechar={() => {
+                              setPedirAut(false);
+                              setConfirmando(false);
+                            }}
+                            onAprovada={async (a) => {
+                              setPedirAut(false);
+                              await cancelar(a.id);
+                            }}
                           />
-                          <input
-                            type="password"
-                            value={aut.senha}
-                            onChange={(e) => setAut((a) => ({ ...a, senha: e.target.value }))}
-                            placeholder="Senha"
-                            autoComplete="new-password"
-                            className="h-10 w-full mb-0 rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                          />
-                        </div>
+                        )}
                       </div>
                     )}
 
                     {!confirmando ? (
                       <button
                         onClick={() => setConfirmando(true)}
-                        disabled={busy || just.trim().length < JUST_MIN || !autOk}
+                        disabled={busy || just.trim().length < JUST_MIN}
                         className="w-full h-12 rounded-xl bg-rose-600 text-white text-sm font-bold hover:bg-rose-700 disabled:opacity-40 inline-flex items-center justify-center gap-1.5"
                       >
                         <Prohibit size={16} weight="bold" /> CANCELAR TRANSAÇÃO
@@ -633,7 +640,7 @@ export default function CancelarTransacao({ empresa, empresaNome, por, onClose, 
                           <button onClick={() => setConfirmando(false)} disabled={busy} className="h-11 rounded-lg ring-1 ring-gray-300 text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-40">
                             Voltar
                           </button>
-                          <button onClick={cancelar} disabled={busy} className="h-11 rounded-lg bg-rose-600 text-white text-sm font-bold hover:bg-rose-700 disabled:opacity-60 inline-flex items-center justify-center gap-1.5">
+                          <button onClick={() => cancelar()} disabled={busy} className="h-11 rounded-lg bg-rose-600 text-white text-sm font-bold hover:bg-rose-700 disabled:opacity-60 inline-flex items-center justify-center gap-1.5">
                             {busy ? (
                               <>
                                 <Spinner size={15} className="animate-spin" /> Cancelando…

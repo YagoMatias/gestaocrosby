@@ -39,6 +39,7 @@ const TABBED_PAGES = {
   '/headcoach/inutilizacao': { label: 'Inutilização', ...HC },
   '/headcoach/limite-clientes': { label: 'Limite de Clientes', ...HC },
   '/headcoach/vouchers': { label: 'Vouchers', ...HC },
+  '/headcoach/autorizacoes': { label: 'Autorizações', ...HC },
   '/expedicao/pedidos-venda': { label: 'Pedido de Venda', ...HC },
   '/expedicao/faturamento': { label: 'Faturamento', ...HC, guardaUrl: true, naoDescartar: true },
   '/transferencias-mercadoria': { label: 'Transferências', ...HC },

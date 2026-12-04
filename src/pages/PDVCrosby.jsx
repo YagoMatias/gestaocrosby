@@ -80,6 +80,7 @@ import CadastroClienteModal from '../components/pdv/CadastroClienteModal';
 import MovimentoDiaModal from '../components/pdv/MovimentoDiaModal';
 import { getUserCompanies } from '../services/userCompaniesService';
 import { apiJson } from '../utils/apiAuth';
+import PedirAutorizacao from '../components/autorizacoes/PedirAutorizacao';
 import { BLUECARD_APROVACAO_PELO_APP } from '../config/bluecard';
 
 // ─── Config do PDV Varejo (ajustável) ────────────────────────────────────────
@@ -411,74 +412,30 @@ const limiteDescontoItem = (i, pct) => {
 
 // ─── Senha de quem tem o desconto liberado (outro vendedor com limite maior,
 // gerente, admin ou owner) para desconto acima do limite de quem está vendendo ──
-function SenhaDescontoModal({ pct, limite, empresa, por, onLiberado, onCancelar }) {
-  const [email, setEmail] = useState('');
-  const [senha, setSenha] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [erro, setErro] = useState(null);
-
-  const liberar = async () => {
-    if (!email.trim() || !senha || busy) return;
-    setBusy(true);
-    setErro(null);
-    try {
-      // quem autoriza libera até o limite DELE (o servidor confere a senha e o limite)
-      const j = await apiJson('/api/pdv-crosby/descontos/autorizar', { method: 'POST', body: { email: email.trim(), senha, pct: Number(pct.toFixed(2)), empresa, por } });
-      onLiberado(j.data);
-    } catch (e) {
-      setErro(e.message);
-      setSenha('');
-    } finally {
-      setBusy(false);
-    }
-  };
-
+// AUTORIZAÇÕES FINANCEIRO (Yago, 04/12/2026): no lugar do e-mail + senha digitados
+// na máquina da loja, o desconto acima do limite vira um pedido para owner/admin/
+// financeiro (HeadCoach › Financeiro › Autorizações). Aprovou, o PDV segue sozinho.
+function SenhaDescontoModal({ pct, limite, empresa, empresaNome, por, onLiberado, onCancelar }) {
+  const pctTxt = pct.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  const limiteTxt = String(limite ?? PDV_VAREJO_CONFIG.maxDescontoPct).replace('.', ',');
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5">
-        <div className="flex items-center gap-2">
-          <LockKey size={26} weight="fill" className="text-amber-500" />
-          <h3 className="text-lg font-bold text-[#000638]">Liberar desconto</h3>
-        </div>
-        <p className="mt-1 text-sm text-gray-600">
-          Desconto de <b>{pct.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%</b> passa do limite de{' '}
-          {String(limite ?? PDV_VAREJO_CONFIG.maxDescontoPct).replace('.', ',')}%. Quem tem esse desconto liberado (gerente, admin, owner ou outro usuário com limite maior) digita o e-mail e a senha do HeadCoach.
-        </p>
-        <div className="mt-3 space-y-2">
-          <input
-            autoFocus
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="E-mail de quem autoriza"
-            autoComplete="off"
-            className="w-full h-10 px-3 mb-0 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30"
-          />
-          <input
-            type="password"
-            value={senha}
-            onChange={(e) => setSenha(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && liberar()}
-            placeholder="Senha"
-            autoComplete="new-password"
-            className="w-full h-10 px-3 mb-0 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30"
-          />
-        </div>
-        {erro && <p className="mt-2 text-xs text-rose-700 bg-rose-50 rounded-lg p-2 ring-1 ring-rose-200">{erro}</p>}
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <button onClick={onCancelar} disabled={busy} className="h-10 rounded-lg ring-1 ring-gray-300 text-sm font-semibold text-gray-600 hover:bg-gray-50">
-            Cancelar
-          </button>
-          <button
-            onClick={liberar}
-            disabled={busy || !email.trim() || !senha}
-            className="h-10 rounded-lg bg-[#000638] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40"
-          >
-            {busy ? <Spinner size={14} className="animate-spin" /> : <LockKey size={14} weight="bold" />} Liberar
-          </button>
-        </div>
-      </div>
-    </div>
+    <PedirAutorizacao
+      tipo="desconto_pdv"
+      titulo={`Desconto de ${pctTxt}% no PDV (limite ${limiteTxt}%)`}
+      descricao={
+        <>
+          Desconto de <b>{pctTxt}%</b> passa do limite de {limiteTxt}%. O pedido vai para o financeiro aprovar.
+        </>
+      }
+      empresa={empresa}
+      empresaNome={empresaNome}
+      detalhes={{ pct: Number(pct.toFixed(2)), limite: Number(limite ?? PDV_VAREJO_CONFIG.maxDescontoPct), vendedor: por }}
+      onFechar={onCancelar}
+      onAprovada={async (a) => {
+        const j = await apiJson('/api/pdv-crosby/descontos/autorizar', { method: 'POST', body: { autorizacaoId: a.id, pct: Number(pct.toFixed(2)), empresa, por } });
+        onLiberado(j.data);
+      }}
+    />
   );
 }
 
@@ -2765,6 +2722,7 @@ const PDVCrosby = () => {
             pct={senhaDesconto.pct}
             limite={maxDescPct}
             empresa={branch ? parseInt(branch, 10) : null}
+            empresaNome={branches.find((b) => String(b.cd_empresa) === String(branch))?.nm_grupoempresa || null}
             por={user?.email || user?.name || null}
             onCancelar={() => setSenhaDesconto(null)}
             onLiberado={(aut) => {
