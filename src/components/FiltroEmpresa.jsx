@@ -10,6 +10,7 @@ const FiltroEmpresa = ({
   autoSelectAll = false, // pré-seleciona todas as visíveis uma vez (usado com restrictCodes)
   presets = [], // atalhos extras: [{ nome: 'Crosby', codigos: [1, 99, 100, 101], cor?: 'bg-... hover:bg-...' }]
   presetInicial = null, // nome de um preset para pré-selecionar UMA vez após carregar a lista
+  semAtalhos = false, // esconde os atalhos coloridos (Filial/Franquias/presets); fica só Selecionar Todas/Limpar neutros
 }) => {
   const autoSelecionadoRef = useRef(false);
   const presetInicialRef = useRef(false);
@@ -257,6 +258,7 @@ const FiltroEmpresa = ({
             >
               Selecionar Todas
             </button>
+            {!semAtalhos && (<>
             <button
               type="button"
               onClick={() => {
@@ -306,12 +308,13 @@ const FiltroEmpresa = ({
                 {p.nome}
               </button>
             ))}
+            </>)}
             <button
               type="button"
               onClick={() => {
                 if (onSelectEmpresas) onSelectEmpresas([]);
               }}
-              className="text-xs px-2 py-1 bg-gray-500 text-white rounded hover:bg-gray-600 transition-colors"
+              className={semAtalhos ? 'text-xs px-2 py-1 bg-[#000638] text-white rounded hover:bg-[#000638]/80 transition-colors' : "text-xs px-2 py-1 bg-gray-500 text-white rounded hover:bg-gray-600 transition-colors"}
             >
               Limpar
             </button>

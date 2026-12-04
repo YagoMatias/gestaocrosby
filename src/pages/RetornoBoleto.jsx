@@ -5,7 +5,7 @@
 // "Baixa em massa na Pagar.me" cancela boletos pendentes lá (cliente pagou por
 // outro meio, renegociou...): cola uma lista de clientes ou faturas, confere o
 // que seria cancelado e confirma. O título no TOTVS não muda.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Barcode,
   MagnifyingGlass,
@@ -27,6 +27,7 @@ import { TotvsURL } from '../config/constants';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
 import { useAuth } from '../components/AuthContext';
+import { apiJson } from '../utils/apiAuth';
 
 const iso = (dias) => new Date(Date.now() + dias * 86400000).toISOString().slice(0, 10);
 
@@ -61,14 +62,13 @@ const contaDe = (id) => CONTAS[id] || { label: id || '—', nome: id || '—', c
 const SEM_CONTA = { label: '—', nome: 'Cancelado (sem conta)', cls: 'bg-gray-100 text-gray-500 border-gray-200', row: '' };
 const contaDoBoleto = (b) =>
   b.situacao === 'cancelado' || b.situacao === 'falhou' || b.status === 'canceled' || b.status === 'failed' ? SEM_CONTA : contaDe(b.conta);
-// quem pode ser marcado: pendente (p/ baixar na Pagar.me) ou cancelado/não emitido (p/ reemitir)
+// quem pode ser marcado: só pendente (p/ cancelar na Pagar.me); reemitir é no Envio de Remessa (João, 04/12/2026)
 const PODE_BAIXAR = (b) => b.situacao === 'aberto' || b.situacao === 'vencido';
 // Título já renegociado/baixado/cancelado no TOTVS (conferido pela sincronização): não reemitir
 const TITULO_FECHADO_TOTVS = (b) => !!b.totvs_situacao && b.totvs_situacao !== 'aberto' && b.totvs_situacao !== 'nao_encontrado';
 const CANCELADO_OU_FALHOU = (b) => b.situacao === 'cancelado' || b.situacao === 'falhou';
 // Yago/João (27/10/2026): só reemite se o título continua aberto no TOTVS
 const PODE_REEMITIR = (b) => CANCELADO_OU_FALHOU(b) && !TITULO_FECHADO_TOTVS(b);
-const LOTE_REMESSA = 25;
 
 // Situação do título no TOTVS (conferida a cada "Atualizar retorno" / job)
 const TOTVS_SIT = {
@@ -98,6 +98,14 @@ const btnSec = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg p
 
 export default function RetornoBoleto() {
   const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]);
+  // mesmas empresas da tela Caixa › Histórico (HeadCoach): só as lojas próprias que o usuário opera (João, 04/12/2026)
+  const [lojasCaixa, setLojasCaixa] = useState(null);
+  useEffect(() => {
+    apiJson('/api/hc/caixa/empresas')
+      .then((j) => setLojasCaixa(j.data?.empresas || []))
+      .catch(() => setLojasCaixa([]));
+  }, []);
+  const codigosLojasCaixa = useMemo(() => (lojasCaixa || []).map((l) => String(l.code)), [lojasCaixa]);
   const [modo, setModo] = useState('vencimento');
   const [dataInicio, setDataInicio] = useState(iso(-30));
   const [dataFim, setDataFim] = useState(iso(60));
@@ -134,9 +142,6 @@ export default function RetornoBoleto() {
   const [baixaErro, setBaixaErro] = useState('');
   const [baixaCarregando, setBaixaCarregando] = useState(false);
   const [selecionados, setSelecionados] = useState(() => new Set());
-  const [reemitindo, setReemitindo] = useState(false);
-  const [reemitProgresso, setReemitProgresso] = useState('');
-  const [reemitResultado, setReemitResultado] = useState(null);
   // na conferência: quais títulos entram na baixa (todos marcados por padrão)
   const [confSelecionados, setConfSelecionados] = useState(() => new Set());
   const [confOrdem, setConfOrdem] = useState({ campo: 'cliente', dir: 'asc' });
@@ -177,61 +182,12 @@ export default function RetornoBoleto() {
   };
 
   const selPendentes = useMemo(() => boletos.filter((b) => selecionados.has(b.id) && PODE_BAIXAR(b)), [boletos, selecionados]);
-  const selReemitir = useMemo(() => boletos.filter((b) => selecionados.has(b.id) && PODE_REEMITIR(b)), [boletos, selecionados]);
-  const naoReemitir = useMemo(() => boletos.filter((b) => CANCELADO_OU_FALHOU(b) && TITULO_FECHADO_TOTVS(b)).length, [boletos]);
 
   const criterio = () => {
     if (selPendentes.length) return { ids: selPendentes.map((b) => b.id) };
     return listaParseada;
   };
 
-  // Reemite (na conta de emissão atual, ex.: FA MODA) as faturas dos boletos cancelados / não emitidos marcados.
-  const reemitir = async () => {
-    const lista = selReemitir;
-    if (!lista.length) return;
-    const contaNome = contasPagarme ? contaDe(contasPagarme.emissao).nome : 'conta de emissão';
-    const valor = lista.reduce((t, b) => t + Number(b.vl_fatura || 0), 0);
-    if (
-      !window.confirm(
-        `Reemitir ${lista.length} boleto(s) na Pagar.me ${contaNome}?\n\nValor: ${fmtBRL(valor)}\n` +
-          'Cada fatura é relida no TOTVS: só emite se ainda estiver em aberto, a vencer e no portador da remessa. Os boletos são emitidos de verdade.',
-      )
-    )
-      return;
-    setReemitindo(true);
-    setReemitResultado(null);
-    setErro('');
-    const remessaId = `R${Date.now()}`;
-    const todos = [];
-    try {
-      for (let i = 0; i < lista.length; i += LOTE_REMESSA) {
-        const lote = lista.slice(i, i + LOTE_REMESSA);
-        setReemitProgresso(`${Math.min(i + lote.length, lista.length)}/${lista.length}`);
-        const resp = await fetch(`${TotvsURL}remessa-boletos/gerar`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            remessaId,
-            usuario: user?.email || user?.name || null,
-            faturas: lote.map((b) => ({ cd_empresa: b.cd_empresa, cd_cliente: b.cd_cliente, nr_fatura: b.nr_fatura, nr_parcela: b.nr_parcela })),
-          }),
-        });
-        const json = await resp.json();
-        if (!resp.ok || json.success === false) throw new Error(json.message || `HTTP ${resp.status}`);
-        todos.push(...(json.data?.resultados || []));
-      }
-    } catch (e) {
-      setErro(`Reemissão interrompida: ${e.message}`);
-    } finally {
-      const ok = todos.filter((r) => r.ok).length;
-      setReemitResultado({ emitidos: ok, falhas: todos.filter((r) => !r.ok) });
-      setAviso(`${ok} boleto(s) reemitido(s) na Pagar.me ${contaNome}${todos.length - ok ? `, ${todos.length - ok} não emitido(s) (veja os motivos)` : ''}.`);
-      setSelecionados(new Set());
-      setReemitindo(false);
-      setReemitProgresso('');
-      await carregar();
-    }
-  };
 
   const conferirBaixa = async () => {
     setBaixaErro('');
@@ -510,7 +466,7 @@ export default function RetornoBoleto() {
   const pagosPorFora = boletos.filter((b) => PODE_BAIXAR(b) && TITULO_FECHADO_TOTVS(b));
   const nFechadosTotvs = boletos.filter(FECHADO_TOTVS).length;
   const nomeEmissao = contasPagarme ? contaDe(contasPagarme.emissao).label : 'Pagar.me';
-  const selecionaveis = visiveis.filter((b) => PODE_BAIXAR(b) || PODE_REEMITIR(b));
+  const selecionaveis = visiveis.filter((b) => PODE_BAIXAR(b));
   const todosMarcados = selecionaveis.length > 0 && selecionaveis.every((b) => selecionados.has(b.id));
   const marcarTodos = (marcar) =>
     setSelecionados((prev) => {
@@ -544,11 +500,20 @@ export default function RetornoBoleto() {
           className="grid grid-cols-2 gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:grid-cols-4 lg:grid-cols-8"
         >
           <div className="col-span-2" data-filtro-empresa>
-            <FiltroEmpresa
-              empresasSelecionadas={empresasSelecionadas}
-              onSelectEmpresas={setEmpresasSelecionadas}
-              presets={[{ nome: 'Crosby', codigos: [1, 99, 100, 101] }]}
-            />
+            {lojasCaixa && lojasCaixa.length > 0 ? (
+              <FiltroEmpresa
+                empresasSelecionadas={empresasSelecionadas}
+                onSelectEmpresas={setEmpresasSelecionadas}
+                restrictCodes={codigosLojasCaixa}
+                autoSelectAll
+                semAtalhos
+              />
+            ) : (
+              <>
+                <label className="block text-xs font-semibold mb-0.5 text-[#000638]">Empresas</label>
+                <div className="rounded-lg border border-[#000638]/30 bg-[#f8f9fb] px-2 py-1.5 text-xs text-gray-400">{lojasCaixa ? 'Nenhuma empresa disponível' : 'Carregando empresas...'}</div>
+              </>
+            )}
           </div>
           <div>
             <label className={labelCls}>Período por</label>
@@ -601,18 +566,6 @@ export default function RetornoBoleto() {
           <p className="flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800 ring-1 ring-emerald-200">
             <CheckCircle size={15} weight="fill" /> {aviso}
           </p>
-        )}
-        {reemitResultado?.falhas?.length > 0 && (
-          <div className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700 ring-1 ring-rose-200">
-            <div className="mb-1 font-semibold">Não reemitidos ({reemitResultado.falhas.length}):</div>
-            <ul className="list-disc pl-5">
-              {reemitResultado.falhas.map((f) => (
-                <li key={f.chave}>
-                  {f.chave}: {f.descricao || f.motivo}
-                </li>
-              ))}
-            </ul>
-          </div>
         )}
         {tabelaAusente && (
           <p className="flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
@@ -709,11 +662,6 @@ export default function RetornoBoleto() {
                 <input type="checkbox" checked={verSubstituidos} onChange={(e) => setVerSubstituidos(e.target.checked)} />
                 Mostrar cancelados substituídos{substituidos.size ? ` (${substituidos.size})` : ''}
               </label>
-              {naoReemitir > 0 && (
-                <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 ring-1 ring-gray-300" title="Cancelados cujo título já foi renegociado/baixado no TOTVS — ficam fora da reemissão">
-                  {naoReemitir} não reemitir (título fechado no TOTVS)
-                </span>
-              )}
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 {contasPagarme && (
                   <span
@@ -757,16 +705,9 @@ export default function RetornoBoleto() {
                 >
                   <Prohibit size={14} weight="bold" /> Cancelar na Pagar.me ({selPendentes.length})
                 </button>
-                <button
-                  type="button"
-                  onClick={reemitir}
-                  disabled={reemitindo || selReemitir.length === 0}
-                  title="Reemite na Pagar.me (conta de emissão atual) as faturas dos boletos cancelados / não emitidos marcados"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#000638] px-3 text-xs font-bold text-white hover:bg-[#000638]/90 disabled:opacity-40"
-                >
-                  {reemitindo ? <Spinner size={14} className="animate-spin" /> : <ArrowsClockwise size={14} weight="bold" />}
-                  {reemitindo ? `Reemitindo ${reemitProgresso}...` : `Reemitir na ${nomeEmissao} (${selReemitir.length})`}
-                </button>
+                <span className="text-[11px] text-gray-600" title="A reemissão saiu desta tela (João, 04/12/2026)">
+                  Para emitir de novo: Envio de Remessa (sai pela {nomeEmissao})
+                </span>
               </div>
             </div>
 
@@ -1005,7 +946,7 @@ export default function RetornoBoleto() {
               <table className="w-full min-w-[1100px] text-xs">
                 <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
                   <tr>
-                    <th className="w-8 px-2 py-2 text-center" title="Marcar todos os boletos do filtro (pendentes p/ cancelar, cancelados p/ reemitir)">
+                    <th className="w-8 px-2 py-2 text-center" title="Marcar todos os boletos do filtro (pendentes, para cancelar na Pagar.me)">
                       <input type="checkbox" aria-label="Marcar todos do filtro" checked={todosMarcados} disabled={!selecionaveis.length} onChange={(e) => marcarTodos(e.target.checked)} />
                     </th>
                     {[
@@ -1043,7 +984,7 @@ export default function RetornoBoleto() {
                     const sit = SITUACOES[b.situacao] || { label: b.status, cls: 'bg-gray-100 text-gray-700' };
                     const bx = BAIXAS[b.baixa_status];
                     const conta = contaDoBoleto(b);
-                    const marcavel = PODE_BAIXAR(b) || PODE_REEMITIR(b);
+                    const marcavel = PODE_BAIXAR(b);
                     return (
                       <tr
                         key={b.id}
@@ -1054,8 +995,8 @@ export default function RetornoBoleto() {
                           {marcavel && (
                             <input
                               type="checkbox"
-                              aria-label={PODE_BAIXAR(b) ? 'Marcar para cancelar na Pagar.me' : 'Marcar para reemitir'}
-                              title={PODE_BAIXAR(b) ? 'Pendente: marque para cancelar na Pagar.me' : 'Cancelado / não emitido: marque para reemitir'}
+                              aria-label="Marcar para cancelar na Pagar.me"
+                              title="Pendente: marque para cancelar na Pagar.me"
                               checked={selecionados.has(b.id)}
                               onChange={() => alternarSelecao(b.id)}
                             />
@@ -1092,9 +1033,9 @@ export default function RetornoBoleto() {
                           {CANCELADO_OU_FALHOU(b) && TITULO_FECHADO_TOTVS(b) && (
                             <span
                               className="ml-1 rounded bg-gray-800 px-1 py-px text-[9px] font-bold text-white"
-                              title={`Título ${(TOTVS_SIT[b.totvs_situacao] || TOTVS_SIT.nao_encontrado).label.toLowerCase()} no TOTVS${b.totvs_baixa_em ? ` em ${fmtData(b.totvs_baixa_em)}` : ''} — não reemitir (as parcelas novas aparecem na Remessa)`}
+                              title={`Título ${(TOTVS_SIT[b.totvs_situacao] || TOTVS_SIT.nao_encontrado).label.toLowerCase()} no TOTVS${b.totvs_baixa_em ? ` em ${fmtData(b.totvs_baixa_em)}` : ''} (as parcelas novas aparecem na Remessa)`}
                             >
-                              não reemitir
+                              título fechado
                             </span>
                           )}
                           {b.totvs_situacao && b.situacao !== 'pago' && b.situacao !== 'cancelado' && b.situacao !== 'falhou' && b.totvs_situacao !== 'aberto' && (

@@ -28,6 +28,7 @@ import { TotvsURL } from '../config/constants';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
 import { useAuth } from '../components/AuthContext';
+import { apiJson } from '../utils/apiAuth';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 
@@ -327,6 +328,14 @@ export default function RemessaBoletos() {
   const [progresso, setProgresso] = useState('');
   const [resultado, setResultado] = useState(null);
   const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]);
+  // mesmas empresas da tela Caixa › Histórico (HeadCoach): só as lojas próprias que o usuário opera (João, 04/12/2026)
+  const [lojasCaixa, setLojasCaixa] = useState(null);
+  useEffect(() => {
+    apiJson('/api/hc/caixa/empresas')
+      .then((j) => setLojasCaixa(j.data?.empresas || []))
+      .catch(() => setLojasCaixa([]));
+  }, []);
+  const codigosLojasCaixa = useMemo(() => (lojasCaixa || []).map((l) => String(l.code)), [lojasCaixa]);
   const [dataInicio, setDataInicio] = useState(isoHoje());
   const [dataFim, setDataFim] = useState(isoMais(30));
   const [busca, setBusca] = useState('');
@@ -606,15 +615,20 @@ export default function RemessaBoletos() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 items-end">
           {/* h-8 no botão do FiltroEmpresa: mesma altura dos campos de data e do Buscar */}
           <div className="lg:col-span-2 [&>div>button]:h-8">
-            <FiltroEmpresa
-              empresasSelecionadas={empresasSelecionadas}
-              onSelectEmpresas={setEmpresasSelecionadas}
-              presets={[
-                { nome: 'Crosby', codigos: [1, 99, 100, 101] },
-                // Banco próprio do HeadCoach (contas a receber do HeadCoach = empresa 99)
-                { nome: 'HeadCoach', codigos: [99] },
-              ]}
-            />
+            {lojasCaixa && lojasCaixa.length > 0 ? (
+              <FiltroEmpresa
+                empresasSelecionadas={empresasSelecionadas}
+                onSelectEmpresas={setEmpresasSelecionadas}
+                restrictCodes={codigosLojasCaixa}
+                autoSelectAll
+                semAtalhos
+              />
+            ) : (
+              <>
+                <label className="block text-xs font-semibold mb-0.5 text-[#000638]">Empresas</label>
+                <div className="rounded-lg border border-[#000638]/30 bg-[#f8f9fb] px-2 py-1.5 text-xs text-gray-400">{lojasCaixa ? 'Nenhuma empresa disponível' : 'Carregando empresas...'}</div>
+              </>
+            )}
           </div>
           <div>
             <label className="block text-xs font-semibold mb-0.5 text-[#000638]">
@@ -934,7 +948,7 @@ export default function RemessaBoletos() {
                     className={`ml-2 inline-block font-semibold rounded border px-1.5 py-0.5 ${contaPm(contasPagarme.emissao).cls}`}
                     title={contasPagarme.contas.map((c) => `${c.nome}: ${c.configurada ? 'conectada' : 'sem chave'}`).join(' · ')}
                   >
-                    emissão pela {contaPm(contasPagarme.emissao).label}
+                    emissão pela {contaPm(contasPagarme.emissao).nome}
                   </span>
                 )}
               </span>
@@ -1128,6 +1142,13 @@ export default function RemessaBoletos() {
                                 <ArrowCounterClockwise size={12} weight="bold" /> Reenviar
                               </button>
                             </div>
+                          ) : f.boleto_cancelado ? (
+                            <span
+                              className="inline-block rounded border border-gray-300 bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-700"
+                              title={`O boleto anterior desta fatura foi cancelado na Pagar.me ${contaPm(f.boleto_cancelado.conta).nome}${f.boleto_cancelado.quando ? ` em ${fmtData(f.boleto_cancelado.quando)}` : ''}. Pode gerar de novo: sai pela conta de emissão atual.`}
+                            >
+                              boleto anterior cancelado ({contaPm(f.boleto_cancelado.conta).label})
+                            </span>
                           ) : (
                             <span className="text-gray-400">—</span>
                           )}
