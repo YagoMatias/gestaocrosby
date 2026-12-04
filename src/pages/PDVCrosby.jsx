@@ -1552,6 +1552,26 @@ const PDVCrosby = () => {
           epcs: i.epcs,
         };
       });
+      // cada peça arredonda o seu pedaço do cashback/voucher: os centavos que sobram ou faltam
+      // vão nas peças de quantidade 1, para a venda fechar exatamente no valor cobrado (04/12/2026)
+      if (abat > 0 && baseVenda > 0) {
+        const devido = Math.round(lista.reduce((s, i) => s + qtyOf(i) * (precoDe(i).unit - precoDe(i).discount), 0) * 100) - Math.round(abat * 100);
+        let difC = Math.round(itens.reduce((s, it) => s + it.quantidade * (it.valorUnit - it.descontoUnit), 0) * 100) - devido;
+        const unidades = itens.filter((it) => it.quantidade === 1);
+        let mexeu = true;
+        while (difC !== 0 && mexeu) {
+          mexeu = false;
+          for (const it of unidades) {
+            if (difC === 0) break;
+            const passo = difC > 0 ? 0.01 : -0.01; // sobrou valor: mais desconto; faltou: menos
+            const novo = Number((it.descontoUnit + passo).toFixed(2));
+            if (novo < 0 || novo >= it.valorUnit) continue;
+            it.descontoUnit = novo;
+            difC += difC > 0 ? -1 : 1;
+            mexeu = true;
+          }
+        }
+      }
       const payload = {
         empresa: parseInt(branch, 10),
         empresaCnpj: empresaSel?.cnpj || null,
