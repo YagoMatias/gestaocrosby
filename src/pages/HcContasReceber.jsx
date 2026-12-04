@@ -65,8 +65,10 @@ const CAMPOS_DATA = [
 const ALTURA_MINIMA = 'max(600px, calc(100vh - 130px))';
 
 // juros e multa de um título em aberto (mesma conta do servidor)
+// saldo em aberto (baixa parcial, 04/12/2026)
+const saldoDe = (t) => round2(Number(t.valor || 0) - Number(t.valor_pago || 0) - Number(t.abatimento || 0));
 function atualizado(t, cfg, ate = hojeIso()) {
-  const valor = round2(t.valor);
+  const valor = t.situacao === 'aberto' ? saldoDe(t) : round2(t.valor);
   if (t.situacao !== 'aberto' || !cfg || String(t.vencimento) >= ate) return { diasAtraso: 0, juros: 0, multa: 0, total: valor };
   const dias = diasEntre(String(t.vencimento).slice(0, 10), ate);
   const multa = round2((valor * cfg.multa_pct) / 100);
@@ -459,7 +461,10 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
                       <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{fmtBRL(t.valor)}</td>
                       <td className={`px-2 py-1.5 text-right tabular-nums ${jm > 0 ? 'text-rose-700' : 'text-gray-400'}`}>{jm > 0 ? fmtBRL(jm) : '—'}</td>
                       <td className="px-2 py-1.5 text-right tabular-nums text-gray-500">{t.boleto_emitido ? (<span className="text-green-600 font-semibold" title="Boleto emitido na Pagar.me — tarifa de emissão (2,99)">{fmtBRL(t.taxa_boleto)}</span>) : Number(t.taxa_valor) > 0 ? fmtBRL(t.taxa_valor) : '—'}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{t.situacao === 'pago' ? fmtBRL(t.valor_pago) : '—'}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums" title={t.situacao === 'aberto' && Number(t.valor_pago) > 0 ? `Pago em parte · falta ${fmtBRL(saldoDe(t))}` : undefined}>
+                        {t.situacao === 'pago' || Number(t.valor_pago) > 0 ? fmtBRL(t.valor_pago) : '—'}
+                        {t.situacao === 'aberto' && Number(t.valor_pago) > 0 && <span className="ml-1 rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800">PARCIAL</span>}
+                      </td>
                       <td className="px-2 py-1.5 tabular-nums">{fmtData(t.data_pagamento)}</td>
                       <td className="px-2 py-1.5 tabular-nums">{fmtData(t.data_liquidacao)}</td>
                       <td className="whitespace-nowrap px-2 py-1.5">
@@ -550,21 +555,26 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
   const t = d?.titulo;
   const abrirBaixa = () => {
     const a = atualizado(t, d.config, hojeIso());
-    setBaixa({ data: hojeIso(), juros: String(a.juros).replace('.', ','), multa: String(a.multa).replace('.', ','), desconto: '', forma: 'Pix', conta: '', obs: '', senha: '' });
+    setBaixa({ data: hojeIso(), juros: String(a.juros).replace('.', ','), multa: String(a.multa).replace('.', ','), desconto: '', parcial: '', forma: 'Pix', conta: '', obs: '', senha: '' });
   };
   // mudou a data do pagamento: recalcula juros e multa
   const mudarData = (data) => {
     const a = atualizado(t, d.config, data || hojeIso());
     setBaixa((b) => ({ ...b, data, juros: String(a.juros).replace('.', ','), multa: String(a.multa).replace('.', ',') }));
   };
-  const recebido = baixa ? round2(Number(t.valor) + num(baixa.juros) + num(baixa.multa) - num(baixa.desconto)) : 0;
+  const saldo = t ? saldoDe(t) : 0;
+  // valor recebido menor que o saldo = baixa PARCIAL (sem juros/multa/desconto; o título segue em aberto)
+  const valorParcial = baixa && String(baixa.parcial || '').trim() ? round2(num(baixa.parcial)) : null;
+  const ehParcial = valorParcial !== null && valorParcial > 0 && valorParcial < saldo - 0.01;
+  const parcialInvalido = valorParcial !== null && !(valorParcial > 0 && valorParcial <= saldo + 0.01);
+  const recebido = baixa ? (ehParcial ? valorParcial : round2(saldo + num(baixa.juros) + num(baixa.multa) - num(baixa.desconto))) : 0;
   const confirmarBaixa = async () => {
     setBusy(true);
     setErro('');
     try {
       const j = await apiJson(`${API}/titulos/${t.id}/baixar`, {
         method: 'POST',
-        body: { dataPagamento: baixa.data, juros: num(baixa.juros), multa: num(baixa.multa), desconto: num(baixa.desconto), formaRecebimento: baixa.forma, conta: baixa.conta, observacao: baixa.obs, senha: baixa.senha },
+        body: { dataPagamento: baixa.data, valorRecebido: ehParcial ? valorParcial : undefined, juros: num(baixa.juros), multa: num(baixa.multa), desconto: num(baixa.desconto), formaRecebimento: baixa.forma, conta: baixa.conta, observacao: baixa.obs, senha: baixa.senha },
       });
       setBaixa(null);
       await carregar();
@@ -636,6 +646,7 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
                 {t.situacao === 'aberto' ? `${fmtBRL(t.atualizado.juros)} / ${fmtBRL(t.atualizado.multa)}` : `${fmtBRL(t.juros)} / ${fmtBRL(t.multa)}`}
               </Campo>
               <Campo rotulo="Desconto">{fmtBRL(t.desconto)}</Campo>
+              {t.situacao === 'aberto' && Number(t.valor_pago) > 0 && <Campo rotulo="Já recebido / saldo">{`${fmtBRL(t.valor_pago)} / ${fmtBRL(saldo)}`}</Campo>}
               <Campo rotulo={t.situacao === 'aberto' ? 'Valor atualizado' : 'Valor pago'}>{t.situacao === 'aberto' ? fmtBRL(t.atualizado.total) : fmtBRL(t.valor_pago)}</Campo>
               <Campo rotulo="Taxa">
                 {fmtBRL(t.taxa_valor)}
@@ -665,10 +676,12 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
 
             {d.baixas.length > 0 && (
               <div>
-                <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wide text-gray-500">Baixa</p>
+                <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wide text-gray-500">{d.baixas.length > 1 ? `Baixas (${d.baixas.length})` : 'Baixa'}</p>
                 {d.baixas.map((b) => (
                   <p key={b.id} className="text-xs text-gray-700">
-                    {fmtData(b.data_pagamento)} · recebido <b>{fmtBRL(b.valor_recebido)}</b> (título {fmtBRL(b.valor_titulo)} + juros {fmtBRL(b.juros)} + multa {fmtBRL(b.multa)} − desconto {fmtBRL(b.desconto)}) · {b.forma_recebimento || '—'}
+                    {fmtData(b.data_pagamento)} · recebido <b>{fmtBRL(b.valor_recebido)}</b>
+                    {Number(b.valor_recebido) - Number(b.juros || 0) - Number(b.multa || 0) + Number(b.desconto || 0) < Number(b.valor_titulo) - 0.01 && <span className="mx-1 rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800">PARCIAL</span>}
+                    (saldo antes {fmtBRL(b.valor_titulo)} + juros {fmtBRL(b.juros)} + multa {fmtBRL(b.multa)} − desconto {fmtBRL(b.desconto)}) · {b.forma_recebimento || '—'}
                     {b.conta ? ` · ${b.conta}` : ''} · {b.por} em {fmtDataHora(b.em)}
                     {b.observacao ? ` · ${b.observacao}` : ''}
                   </p>
@@ -690,6 +703,12 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
                   <div>
                     <label className={labelCls}>Data do pagamento</label>
                     <input type="date" value={baixa.data} max={hojeIso()} onChange={(e) => mudarData(e.target.value)} className={inputCls} />
+                  </div>
+                  <div className="col-span-2 sm:col-span-4">
+                    <label className={labelCls}>Valor recebido agora (deixe vazio para receber o saldo todo de {fmtBRL(saldo)})</label>
+                    <input inputMode="decimal" value={baixa.parcial} onChange={(e) => setBaixa((b) => ({ ...b, parcial: e.target.value }))} placeholder={`baixa parcial: valor menor que ${fmtBRL(saldo)}`} className={inputCls} />
+                    {ehParcial && <p className="mt-0.5 text-[10.5px] font-semibold text-amber-800">Baixa PARCIAL: o título continua em aberto com saldo de {fmtBRL(round2(saldo - valorParcial))}. Juros, multa e desconto só entram na baixa que quitar.</p>}
+                    {parcialInvalido && <p className="mt-0.5 text-[10.5px] font-semibold text-rose-700">O valor tem que ser maior que zero e no máximo o saldo ({fmtBRL(saldo)}).</p>}
                   </div>
                   <div>
                     <label className={labelCls}>Juros</label>
@@ -735,7 +754,7 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
                   <button onClick={() => setBaixa(null)} disabled={busy} className={`${btnSec} h-10`}>
                     Voltar
                   </button>
-                  <button onClick={confirmarBaixa} disabled={busy || !baixa.senha || recebido < 0} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-40">
+                  <button onClick={confirmarBaixa} disabled={busy || !baixa.senha || recebido < 0 || parcialInvalido} className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-40">
                     {busy ? <Spinner size={15} className="animate-spin" /> : <CheckCircle size={15} weight="bold" />} CONFIRMAR BAIXA
                   </button>
                 </div>
