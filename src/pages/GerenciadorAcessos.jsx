@@ -5,6 +5,16 @@ import { getSetoresComMembros } from '../services/setoresService';
 import { USER_ROLE_LABELS } from '../config/constants';
 import { MODELOS_ACESSO, modelosDosSetores } from '../config/modelosAcesso';
 import {
+  headcoach,
+  solicitacoesCrosby,
+  financeiro,
+  comercialItems,
+  marketing,
+  minhaFranquiaItem,
+  tecnologiaItems,
+  adminItems,
+} from '../config/menuSidebar';
+import {
   Card,
   CardContent,
   CardHeader,
@@ -25,11 +35,13 @@ import {
   User,
   Check,
   Info,
+  CaretRight,
+  CaretDown,
 } from '@phosphor-icons/react';
 
 // Lista de todas as páginas do sistema, organizada com as mesmas seções da
 // Sidebar (mesma ordem, mesmos agrupamentos) para facilitar a conferência.
-const AVAILABLE_PAGES = [
+const PAGINAS_CADASTRADAS = [
   // ─── Principal ──────────────────────────────────────────────
   { path: '/home', name: 'Home', category: 'Principal' },
   { path: '/user-panel', name: 'Painel do Usuário', category: 'Principal' },
@@ -579,16 +591,62 @@ const AVAILABLE_PAGES = [
   { path: '/admin/fiscal-pdv', name: 'Fiscal PDV', category: 'Administração' },
 ];
 
-// Hierarquia espelhando o sidebar: estas categorias aparecem DENTRO do bloco
-// da categoria-pai. Marcar a categoria-pai marca também as subcategorias.
-const SUBCATEGORIAS = {
-  Comercial: ['Varejo', 'Varejo — BlueCred', 'Multimarcas', 'Franquias', 'Revenda'],
+// ÁRVORE DE PÁGINAS = MENU LATERAL (Yago, 04/12/2026): mesmas seções, mesma
+// ordem e mesmos nomes do Sidebar, lidos de config/menuSidebar.js — página nova
+// no menu aparece aqui sozinha. O que tem rota mas não está no menu fica em
+// "Outras páginas (fora do menu)", vindo da lista PAGINAS_CADASTRADAS acima.
+const caminhoDoItem = (it) => {
+  const h = it.permissao || it.href;
+  return h && h !== '#' ? String(h).split('?')[0] : null;
 };
-const CATEGORIA_PAI = Object.fromEntries(
-  Object.entries(SUBCATEGORIAS).flatMap(([pai, filhas]) =>
-    filhas.map((filha) => [filha, pai]),
-  ),
-);
+const montarNo = (it, chave) => {
+  const filhos = (it.children || []).map((c, i) => montarNo(c, `${chave}/${i}`));
+  const path = caminhoDoItem(it);
+  // pasta que também é página: a página entra como primeiro item da pasta
+  if (path && filhos.length) return { chave, nome: it.name, path: null, filhos: [{ chave: `${chave}/p`, nome: it.name, path, filhos: [] }, ...filhos] };
+  return { chave, nome: it.name, path, filhos };
+};
+const pathsDoNo = (no) => (no.path ? [no.path] : [...new Set(no.filhos.flatMap(pathsDoNo))]);
+
+const SECOES_MENU = [
+  { name: 'Principal', children: [{ name: 'Home', href: '/home' }, { name: 'Painel do Usuário', href: '/user-panel' }] },
+  { name: 'HeadCoach', children: headcoach },
+  { name: 'Solicitações Crosby', children: solicitacoesCrosby },
+  { name: 'Financeiro', children: financeiro },
+  { name: 'Comercial', children: comercialItems },
+  { name: 'Marketing', children: marketing },
+  { name: minhaFranquiaItem.name, children: [minhaFranquiaItem] },
+  { name: 'Ranking Faturamento', children: [{ name: 'Ranking Faturamento', href: '/ranking-faturamento' }] },
+  { name: 'Tecnologia', children: tecnologiaItems },
+  { name: 'Administração', children: adminItems },
+].map((sec, i) => montarNo(sec, `s${i}`));
+// Minha Franquia: a seção é a própria pasta (sem um nível repetido)
+SECOES_MENU.forEach((no) => {
+  if (no.filhos.length === 1 && !no.filhos[0].path && no.filhos[0].nome === no.nome) no.filhos = no.filhos[0].filhos;
+});
+
+const PATHS_DO_MENU = new Set(SECOES_MENU.flatMap(pathsDoNo));
+const FORA_DO_MENU = PAGINAS_CADASTRADAS.filter((p, i, a) => !PATHS_DO_MENU.has(p.path) && a.findIndex((x) => x.path === p.path) === i);
+const ARVORE_PAGINAS = [
+  ...SECOES_MENU,
+  ...(FORA_DO_MENU.length
+    ? [{ chave: 'fora', nome: 'Outras páginas (fora do menu)', path: null, filhos: FORA_DO_MENU.map((p) => ({ chave: `fora${p.path}`, nome: p.name, path: p.path, filhos: [] })) }]
+    : []),
+];
+
+// Lista plana (Marcar Todas, modelos): nome do menu com o caminho de pastas
+const AVAILABLE_PAGES = (() => {
+  const out = new Map();
+  const andar = (no, trilha) => {
+    if (no.path) {
+      if (!out.has(no.path)) out.set(no.path, { path: no.path, name: [...trilha, no.nome].join(' › ') });
+      return;
+    }
+    no.filhos.forEach((f) => andar(f, [...trilha, no.nome]));
+  };
+  ARVORE_PAGINAS.forEach((sec) => sec.filhos.forEach((f) => andar(f, [sec.nome])));
+  return [...out.values()];
+})();
 
 const GerenciadorAcessos = () => {
   const { user } = useAuth();
@@ -614,6 +672,7 @@ const GerenciadorAcessos = () => {
   const [saving, setSaving] = useState(false);
   const [copyFromUser, setCopyFromUser] = useState('');
   const [toasts, setToasts] = useState([]);
+  const [secoesAbertas, setSecoesAbertas] = useState({});
 
   // Função para adicionar toast
   const addToast = (message, type = 'success') => {
@@ -702,18 +761,6 @@ const GerenciadorAcessos = () => {
     return filtered;
   }, [users, searchUser, filterRole, filterSetor, setoresPorUsuario]);
 
-  // Agrupar páginas por categoria
-  const pagesByCategory = useMemo(() => {
-    const grouped = {};
-    AVAILABLE_PAGES.forEach((page) => {
-      if (!grouped[page.category]) {
-        grouped[page.category] = [];
-      }
-      grouped[page.category].push(page);
-    });
-    return grouped;
-  }, []);
-
   // Quando seleciona um usuário no modo individual
   const handleSelectUser = (userId) => {
     if (mode === 'individual') {
@@ -739,28 +786,12 @@ const GerenciadorAcessos = () => {
     );
   };
 
-  // Selecionar todas as páginas de uma categoria
-  // Páginas da categoria + das subcategorias (ex.: Comercial > Varejo)
-  const paginasDaCategoria = (category) => [
-    ...(pagesByCategory[category] || []),
-    ...(SUBCATEGORIAS[category] || []).flatMap(
-      (sub) => pagesByCategory[sub] || [],
-    ),
-  ];
-
-  const handleSelectCategory = (category) => {
-    const pagesInCategory = paginasDaCategoria(category).map((p) => p.path);
-    const allSelected = pagesInCategory.every((p) => selectedPages.includes(p));
-
-    if (allSelected) {
-      // Desmarcar todas da categoria
-      setSelectedPages((prev) =>
-        prev.filter((p) => !pagesInCategory.includes(p)),
-      );
-    } else {
-      // Marcar todas da categoria
-      setSelectedPages((prev) => [...new Set([...prev, ...pagesInCategory])]);
-    }
+  // Marcar/desmarcar todas as páginas de uma seção ou pasta do menu
+  const handleSelectNo = (no) => {
+    const doNo = pathsDoNo(no);
+    const allSelected = doNo.every((p) => selectedPages.includes(p));
+    if (allSelected) setSelectedPages((prev) => prev.filter((p) => !doNo.includes(p)));
+    else setSelectedPages((prev) => [...new Set([...prev, ...doNo])]);
   };
 
   // Selecionar todos os usuários filtrados
@@ -801,94 +832,77 @@ const GerenciadorAcessos = () => {
     return new Set(modelosDosSetores(nomes).map((m) => m.id));
   }, [selectedUsers, setoresPorUsuario]);
 
-  // Bloco de uma categoria no seletor de páginas. Categoria-pai (Comercial)
-  // mostra as próprias páginas e, dentro, as subcategorias.
-  const renderCategoria = (category, nivel = 0) => {
-    const pages = pagesByCategory[category] || [];
-    const todas = paginasDaCategoria(category);
-    const subs = (SUBCATEGORIAS[category] || []).filter(
-      (s) => pagesByCategory[s],
-    );
-    const allSelected =
-      todas.length > 0 && todas.every((p) => selectedPages.includes(p.path));
-    const someSelected = todas.some((p) => selectedPages.includes(p.path));
-
-    return (
-      <div
-        key={category}
-        className={
-          nivel === 0
-            ? 'bg-white border border-gray-200 rounded-lg p-2'
-            : 'border-l-2 border-purple-200 pl-2 mt-2'
-        }
-      >
-        {/* Header da categoria */}
+  // Seção / pasta / página do seletor, na mesma hierarquia do menu lateral.
+  // Seção (nível 0) abre e fecha como no Sidebar; a caixinha marca tudo dentro.
+  const renderNo = (no, nivel = 0) => {
+    if (no.path) {
+      const isSelected = selectedPages.includes(no.path);
+      return (
         <button
-          onClick={() => handleSelectCategory(category)}
-          className="w-full flex items-center gap-2 mb-2 hover:bg-gray-50 rounded p-1.5 transition-colors"
+          key={no.chave}
+          onClick={() => handleTogglePage(no.path)}
+          title={no.path}
+          className={`w-full flex items-center gap-2 px-1.5 py-1 rounded text-left transition-colors ${
+            isSelected ? 'bg-purple-50 hover:bg-purple-100' : 'hover:bg-gray-50'
+          }`}
         >
           <div
-            className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 ${
-              allSelected
-                ? 'bg-purple-600 border-purple-600'
-                : someSelected
-                  ? 'bg-purple-300 border-purple-300'
-                  : 'border-gray-300'
+            className={`w-3.5 h-3.5 rounded border-2 flex items-center justify-center flex-shrink-0 ${
+              isSelected ? 'bg-purple-600 border-purple-600' : 'border-gray-300'
             }`}
           >
-            {allSelected && <Check size={12} className="text-white" />}
-            {someSelected && !allSelected && (
-              <div className="w-2 h-2 bg-white rounded-sm" />
-            )}
+            {isSelected && <Check size={10} className="text-white" />}
           </div>
-          <span
-            className={`text-xs font-bold ${nivel === 0 ? 'text-gray-700' : 'text-gray-600'}`}
-          >
-            {category}
-          </span>
-          <span className="text-[10px] text-gray-500 ml-auto">
-            {todas.length} páginas
-            {subs.length > 0 && ` · ${subs.length} subcanais`}
-          </span>
+          <span className={`text-xs ${isSelected ? 'font-semibold text-purple-900' : 'text-gray-700'}`}>{no.nome}</span>
         </button>
-
-        {/* Lista de páginas */}
-        <div className="space-y-1 ml-6">
-          {pages.map((page) => {
-            const isSelected = selectedPages.includes(page.path);
-            return (
-              <button
-                key={page.path}
-                onClick={() => handleTogglePage(page.path)}
-                className={`w-full flex items-center gap-2 p-1.5 rounded text-left transition-colors ${
-                  isSelected
-                    ? 'bg-purple-50 hover:bg-purple-100'
-                    : 'hover:bg-gray-50'
-                }`}
-              >
-                <div
-                  className={`w-3.5 h-3.5 rounded border-2 flex items-center justify-center flex-shrink-0 ${
-                    isSelected
-                      ? 'bg-purple-600 border-purple-600'
-                      : 'border-gray-300'
-                  }`}
-                >
-                  {isSelected && <Check size={10} className="text-white" />}
-                </div>
-                <span
-                  className={`text-xs ${
-                    isSelected ? 'font-semibold text-purple-900' : 'text-gray-700'
-                  }`}
-                >
-                  {page.name}
-                </span>
-              </button>
-            );
-          })}
-
-          {/* Subcategorias (ex.: Comercial > Varejo, Multimarcas...) */}
-          {subs.map((sub) => renderCategoria(sub, nivel + 1))}
+      );
+    }
+    const todas = pathsDoNo(no);
+    if (!todas.length) return null;
+    const marcadas = todas.filter((p) => selectedPages.includes(p)).length;
+    const allSelected = marcadas === todas.length;
+    const someSelected = marcadas > 0;
+    const aberta = nivel > 0 || !!secoesAbertas[no.chave];
+    const caixa = (
+      <div
+        className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 ${
+          allSelected ? 'bg-purple-600 border-purple-600' : someSelected ? 'bg-purple-300 border-purple-300' : 'border-gray-300'
+        }`}
+      >
+        {allSelected && <Check size={12} className="text-white" />}
+        {someSelected && !allSelected && <div className="w-2 h-2 bg-white rounded-sm" />}
+      </div>
+    );
+    return (
+      <div
+        key={no.chave}
+        className={nivel === 0 ? 'bg-white border border-gray-200 rounded-lg' : 'mt-1 border-l-2 border-purple-100 pl-2'}
+      >
+        <div className={`flex items-center gap-1 ${nivel === 0 ? 'p-1.5' : 'py-0.5'}`}>
+          {nivel === 0 && (
+            <button
+              type="button"
+              onClick={() => setSecoesAbertas((prev) => ({ ...prev, [no.chave]: !prev[no.chave] }))}
+              className="p-1 rounded hover:bg-gray-100 text-gray-500"
+              title={aberta ? 'Fechar' : 'Abrir'}
+            >
+              {aberta ? <CaretDown size={12} weight="bold" /> : <CaretRight size={12} weight="bold" />}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => handleSelectNo(no)}
+            className="flex-1 flex items-center gap-2 rounded p-1 hover:bg-gray-50 text-left"
+            title="Marcar/desmarcar tudo"
+          >
+            {caixa}
+            <span className={`${nivel === 0 ? 'text-xs font-bold text-gray-800' : 'text-xs font-semibold text-gray-600'}`}>{no.nome}</span>
+            <span className={`ml-auto text-[10px] ${someSelected ? 'font-semibold text-purple-700' : 'text-gray-400'}`}>
+              {marcadas}/{todas.length}
+            </span>
+          </button>
         </div>
+        {aberta && <div className={nivel === 0 ? 'pb-2 pr-2 pl-8 space-y-0.5' : 'ml-4 space-y-0.5'}>{no.filhos.map((f) => renderNo(f, nivel + 1))}</div>}
       </div>
     );
   };
@@ -1327,9 +1341,15 @@ const GerenciadorAcessos = () => {
 
               {/* Páginas por categoria */}
               <div className="space-y-2 max-h-[550px] overflow-y-auto pr-2">
-                {Object.keys(pagesByCategory)
-                  .filter((category) => !CATEGORIA_PAI[category])
-                  .map((category) => renderCategoria(category))}
+                <div className="flex justify-end gap-3 text-[11px] font-semibold text-purple-700">
+                  <button type="button" onClick={() => setSecoesAbertas(Object.fromEntries(ARVORE_PAGINAS.map((n) => [n.chave, true])))} className="hover:underline">
+                    Abrir todas
+                  </button>
+                  <button type="button" onClick={() => setSecoesAbertas({})} className="hover:underline">
+                    Fechar todas
+                  </button>
+                </div>
+                {ARVORE_PAGINAS.map((no) => renderNo(no))}
               </div>
 
               {/* Botões de ação */}
