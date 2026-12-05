@@ -6,6 +6,7 @@
 // ============================================================================
 import {
   ShieldCheck,
+  LinkSimple,
   BracketsCurly,
   Knife,
   UserGear,
@@ -639,6 +640,8 @@ export const headcoach = [
       { name: 'Cancelamento de Transação', href: '/headcoach/cancelamento-transacao', icon: Prohibit, color: 'text-rose-600' },
       // Vouchers (Yago, 04/12/2026): voucher em R$ para o cliente, usado como desconto no PDV Crosby
       { name: 'Vouchers', href: '/headcoach/vouchers', icon: Ticket, color: 'text-amber-600' },
+      // Link de Pagamento (Yago, 05/12/2026): vendedor gera link Pagar.me (FERREIRA) PIX ou cartão até 6x e acompanha o pagamento
+      { name: 'Link de Pagamento', href: '/headcoach/link-pagamento', icon: LinkSimple, color: 'text-emerald-600' },
       // Autorizações (Yago, 04/12/2026): pedidos das lojas (desconto, cancelamento, caixa, faturamento) no lugar da senha via AnyDesk
       { name: 'Autorizações', href: '/headcoach/autorizacoes', icon: ShieldCheck, color: 'text-indigo-600' },
       // Fiscal (Yago, 01/12/2026): todas as notas do HeadCoach por loja, XML em .zip e autorizar a nota que deu erro

@@ -15,6 +15,8 @@
 //   • DEMAIS .......... Solicitações Crosby, Minhas Solicitações, Marketing,
 //                       Transações, Ranking Faturamento, Minha Franquia
 //   • Todos: Home e Painel do Usuário.
+//   • Página que vem junto de outra (PAGINAS_JUNTAS): quem tem o PDV Crosby,
+//     pela regra ou pelo Gerenciador, ganha o Link de Pagamento (Yago, 05/12/2026).
 // Quem está em mais de um setor soma as páginas. O que for liberado a mais
 // no Gerenciador de Acessos (user_page_permissions) SOMA com a regra.
 // As empresas seguem a regra da API (utils/empresasUsuario.js).
@@ -123,6 +125,19 @@ export function modelosDoUsuario(role, nomesSetores = []) {
 /** Modelos sugeridos pelos setores (botões do Gerenciador de Acessos). */
 export function modelosDosSetores(nomesSetores = [], role = null) {
   return modelosDoUsuario(role, nomesSetores);
+}
+
+// Quem tem a página da chave ganha também as da lista (Yago, 05/12/2026: todo usuário
+// com o PDV Crosby liberado vê o Link de Pagamento).
+export const PAGINAS_JUNTAS = {
+  '/tecnologia/pdv-crosby': ['/headcoach/link-pagamento'],
+};
+
+/** Soma as páginas que vêm junto (PAGINAS_JUNTAS) a uma lista de páginas liberadas. */
+export function comPaginasJuntas(paginas = []) {
+  const out = new Set(paginas);
+  for (const [chave, extras] of Object.entries(PAGINAS_JUNTAS)) if (out.has(chave)) extras.forEach((p) => out.add(p));
+  return [...out];
 }
 
 /** Páginas da regra para o usuário: '*' (tudo) ou a lista. */

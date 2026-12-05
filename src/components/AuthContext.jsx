@@ -9,7 +9,7 @@ import { supabase, supabaseSession } from '../lib/supabase';
 import { getUserPermissions } from '../services/permissionsService';
 import { getUserCompanies } from '../services/userCompaniesService';
 import { getSetoresDoUsuario } from '../services/setoresService';
-import { paginasDaRegra, PERFIS_TOTAL } from '../config/modelosAcesso';
+import { paginasDaRegra, comPaginasJuntas, PERFIS_TOTAL } from '../config/modelosAcesso';
 import { TABS_STORAGE_KEY } from '../utils/appTabs';
 
 // Roles disponíveis no sistema (ordenados por hierarquia)
@@ -179,7 +179,8 @@ export const AuthProvider = ({ children }) => {
         if (extras.error) return extras;
         const regra = paginasDaRegra(userRole, setores.data || []);
         if (regra === '*') return { data: '*', error: null };
-        return { data: [...new Set([...regra, ...(extras.data || [])])], error: null };
+        // + páginas que vêm junto de outra (quem tem o PDV Crosby ganha o Link de Pagamento)
+        return { data: comPaginasJuntas([...regra, ...(extras.data || [])]), error: null };
       })();
 
       try {

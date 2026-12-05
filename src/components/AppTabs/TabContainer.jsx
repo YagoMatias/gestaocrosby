@@ -33,6 +33,7 @@ const PAGE_COMPONENTS = {
   '/headcoach/inutilizacao': lazy(() => import('../../pages/HcInutilizacao')),
   '/headcoach/limite-clientes': lazy(() => import('../../pages/HcLimiteClientes')),
   '/headcoach/vouchers': lazy(() => import('../../pages/HcVouchers')),
+  '/headcoach/link-pagamento': lazy(() => import('../../pages/HcLinksPagamento')),
   '/headcoach/autorizacoes': lazy(() => import('../../pages/HcAutorizacoes')),
   '/expedicao/pedidos-venda': lazy(() => import('../../pages/PedidosVenda')),
   '/expedicao/faturamento': FaturamentoPedido,
