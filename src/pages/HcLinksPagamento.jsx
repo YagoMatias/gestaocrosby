@@ -335,15 +335,15 @@ function GerarLink({ lojas, onClose, onGerado }) {
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className={labelCls}>Nome do cliente</label>
+            <label className={labelCls}>Nome do cliente <span className="text-rose-600">*</span></label>
             <input value={cliente.nome} onChange={campo('nome')} className={inputCls} placeholder="Nome completo" data-nome />
           </div>
           <div>
-            <label className={labelCls}>CPF/CNPJ</label>
+            <label className={labelCls}>CPF/CNPJ (opcional)</label>
             <input value={cliente.documento} onChange={campo('documento')} onBlur={() => setCliente((c) => ({ ...c, documento: fmtDoc(c.documento) }))} className={inputCls} placeholder="000.000.000-00" data-documento />
           </div>
           <div>
-            <label className={labelCls}>Telefone (WhatsApp)</label>
+            <label className={labelCls}>Telefone / WhatsApp (opcional)</label>
             <input value={cliente.telefone} onChange={campo('telefone')} onBlur={() => setCliente((c) => ({ ...c, telefone: fmtFone(c.telefone) }))} className={inputCls} placeholder="(81) 99999-9999" data-telefone />
           </div>
           <div className="sm:col-span-2">
