@@ -20,6 +20,15 @@ const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency'
 const fmtDataHora = (d) => (d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 const hoje = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Recife' }).format(new Date());
 const so = (v) => String(v || '').replace(/\D/g, '');
+// Valor digitado → número. Com vírgula, a vírgula é o decimal e os pontos são
+// milhar ("1.650,10"); sem vírgula, o ponto é o decimal ("650.10").
+const lerValor = (v) => {
+  let s = String(v ?? '').replace(/[R$\s]/g, '');
+  if (!s) return 0;
+  s = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s;
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
+};
 const fmtDoc = (d) => {
   const s = so(d);
   if (s.length === 11) return s.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
@@ -277,7 +286,7 @@ function GerarLink({ lojas, onClose, onGerado }) {
   const [gerado, setGerado] = useState(null);
 
   const campo = (k) => (e) => setCliente((c) => ({ ...c, [k]: e.target.value }));
-  const valorNum = parseFloat(String(valor).replace(/\./g, '').replace(',', '.')) || parseFloat(valor) || 0;
+  const valorNum = lerValor(valor);
 
   const gerar = async () => {
     setErro('');
@@ -367,7 +376,7 @@ function GerarLink({ lojas, onClose, onGerado }) {
         <div className="grid grid-cols-2 gap-2">
           <div className={metodo === 'cartao' ? '' : 'col-span-2'}>
             <label className={labelCls}>Valor (R$)</label>
-            <input type="number" min="0" step="0.01" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" className={`${inputCls} text-right text-base font-bold`} data-valor />
+            <input type="text" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value.replace(/[^\d.,]/g, ''))} placeholder="0,00" className={`${inputCls} text-right text-base font-bold`} data-valor />
           </div>
           {metodo === 'cartao' && (
             <div>
