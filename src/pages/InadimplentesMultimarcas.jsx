@@ -10,6 +10,7 @@ import FiltroClientes from '../components/filters/FiltroClientes';
 import FiltroRepresentantes from '../components/filters/FiltroRepresentantes';
 import useApiClient from '../hooks/useApiClient';
 import { useAuth } from '../components/AuthContext';
+import { apiJson } from '../utils/apiAuth';
 import useClassificacoesInadimplentes from '../hooks/useClassificacoesInadimplentes';
 import { supabase, supabaseAdmin } from '../lib/supabase';
 import PageTitle from '../components/ui/PageTitle';
@@ -2187,12 +2188,46 @@ Crosby`;
     }
   }, []);
 
+  // CLIENTES E SEUS LIMITES (João, 07/12/2026): limite (tela Limite de Clientes),
+  // em aberto no Contas a Receber HC e representante/vendedor. O vendedor vê só
+  // os clientes dele; a inativação (TOTVS) fica só para o financeiro.
+  const [limitesMtm, setLimitesMtm] = useState(null);
+  const [limitesLoading, setLimitesLoading] = useState(false);
+  const [limitesErro, setLimitesErro] = useState(null);
+  const [buscaLimites, setBuscaLimites] = useState('');
+  const carregarLimitesMtm = useCallback(async () => {
+    setLimitesLoading(true);
+    setLimitesErro(null);
+    try {
+      const j = await apiJson('/api/hc-cr/mtm/clientes-limites', { timeoutMs: 120000 });
+      setLimitesMtm(j.data || null);
+    } catch (e) {
+      setLimitesErro(e.message || 'Erro ao carregar os clientes.');
+    } finally {
+      setLimitesLoading(false);
+    }
+  }, []);
+  const podeInativar = !!limitesMtm?.acesso?.podeInativar;
+  const limitesFiltrados = useMemo(() => {
+    const lista = limitesMtm?.clientes || [];
+    const t = buscaLimites.trim().toUpperCase();
+    if (!t) return lista;
+    return lista.filter((c) =>
+      [c.code, c.name, c.fantasyName, c.cpfCnpj, c.representante, c.vendedor].some((v) => String(v ?? '').toUpperCase().includes(t)),
+    );
+  }, [limitesMtm, buscaLimites]);
+
   useEffect(() => {
-    if (viewMode === 'inativos' && !inativosCarregados && !inativosLoading) {
+    if (viewMode === 'inativos' && !limitesMtm && !limitesLoading && !limitesErro) carregarLimitesMtm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, limitesMtm]);
+
+  useEffect(() => {
+    if (viewMode === 'inativos' && podeInativar && !inativosCarregados && !inativosLoading) {
       carregarStatusMultimarcas();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, inativosCarregados]);
+  }, [viewMode, inativosCarregados, podeInativar]);
 
   // Valor vencido por cliente (a partir das faturas vencidas já carregadas)
   const valoresVencidosPorCliente = useMemo(() => {
@@ -2975,7 +3010,7 @@ Crosby`;
           }`}
         >
           <Users size={16} weight="bold" />
-          Situação dos Clientes
+          Clientes e seus limites
         </button>
       </div>
 
@@ -3967,7 +4002,108 @@ Crosby`;
 
       {/* ======================== VIEW: CLIENTES INATIVOS ======================== */}
       {viewMode === 'inativos' && (
+        <div className="space-y-3 mb-6">
+          <div className="bg-white p-4 rounded-lg shadow-sm border flex flex-wrap items-center gap-2">
+            <MagnifyingGlass size={15} weight="bold" className="text-[#000638]" />
+            <input
+              type="text"
+              value={buscaLimites}
+              onChange={(e) => setBuscaLimites(e.target.value)}
+              placeholder="Buscar por cliente, código, CNPJ, representante ou vendedor..."
+              className="flex-1 min-w-[220px] border border-[#000638]/20 rounded-lg px-3 py-1.5 text-xs bg-[#f8f9fb] text-[#000638] focus:outline-none focus:ring-2 focus:ring-[#000638]"
+            />
+            <button
+              type="button"
+              onClick={carregarLimitesMtm}
+              disabled={limitesLoading}
+              className="px-3 py-1.5 text-xs font-bold text-white bg-[#000638] rounded-lg disabled:opacity-50"
+            >
+              {limitesLoading ? 'Carregando…' : 'Atualizar'}
+            </button>
+            {limitesMtm?.acesso && !limitesMtm.acesso.todos && (
+              <span className="text-[11px] text-gray-600">Mostrando só os seus clientes ({limitesMtm.acesso.nome}).</span>
+            )}
+          </div>
+          {limitesErro && <div className="text-sm text-red-600">{limitesErro}</div>}
+          {limitesMtm?.resumo && (
+            <div className="flex flex-wrap gap-2 text-xs">
+              {[
+                ['Clientes', limitesMtm.resumo.clientes],
+                ['Com limite', limitesMtm.resumo.comLimite],
+                ['Estourados', limitesMtm.resumo.estourados],
+                ['Em aberto', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesMtm.resumo.emAberto)],
+                ['Vencido', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesMtm.resumo.vencido)],
+                ['Limite total', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesMtm.resumo.limiteTotal)],
+              ].map(([k, v]) => (
+                <span key={k} className="px-2 py-1 rounded bg-white border shadow-sm">
+                  <b className="text-[#000638]">{k}:</b> {v}
+                </span>
+              ))}
+            </div>
+          )}
+          {limitesMtm && !limitesMtm.clientes.length && !limitesLoading && (
+            <div className="text-sm text-gray-500 bg-white border rounded-lg p-4">
+              Nenhum cliente encontrado para o seu usuário.
+            </div>
+          )}
+          {limitesFiltrados.length > 0 && (
+            <div className="bg-white rounded-lg shadow-sm border overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-[#000638] text-white">
+                  <tr>
+                    <th className="px-2 py-2 text-left">Cliente</th>
+                    <th className="px-2 py-2 text-left">Representante / vendedor</th>
+                    <th className="px-2 py-2 text-right">Limite</th>
+                    <th className="px-2 py-2 text-right">Em aberto</th>
+                    <th className="px-2 py-2 text-right">Vencido</th>
+                    <th className="px-2 py-2 text-right">Disponível</th>
+                    <th className="px-2 py-2 text-center">Situação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {limitesFiltrados.map((c) => (
+                    <tr key={c.code} className="border-t hover:bg-gray-50">
+                      <td className="px-2 py-1.5">
+                        <div className="font-semibold text-[#000638]">{c.fantasyName || c.name}</div>
+                        <div className="text-[10px] text-gray-500">
+                          {c.code} · {c.uf || '—'}{c.phone ? ` · ${c.phone}` : ''}
+                        </div>
+                      </td>
+                      <td className="px-2 py-1.5">
+                        {c.representante || '—'}
+                        {c.vendedor && c.vendedor !== c.representante && (
+                          <div className="text-[10px] text-gray-500">venda: {c.vendedor}</div>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5 text-right">{((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(c.limite)}</td>
+                      <td className="px-2 py-1.5 text-right font-semibold">{((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(c.emAberto)}</td>
+                      <td className={`px-2 py-1.5 text-right ${c.vencido > 0 ? 'text-red-600 font-semibold' : ''}`}>{((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(c.vencido)}</td>
+                      <td className={`px-2 py-1.5 text-right ${c.disponivel != null && c.disponivel < 0 ? 'text-red-600 font-semibold' : ''}`}>{((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(c.disponivel)}</td>
+                      <td className="px-2 py-1.5 text-center">
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            c.situacao === 'estourado'
+                              ? 'bg-red-100 text-red-700'
+                              : c.situacao === 'dentro do limite'
+                                ? 'bg-green-100 text-green-800'
+                                : 'bg-gray-100 text-gray-600'
+                          }`}
+                        >
+                          {c.situacao.toUpperCase()}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {viewMode === 'inativos' && podeInativar && (
         <div className="space-y-4">
+          <h3 className="text-sm font-bold text-[#000638]">Inativar / ativar clientes (só financeiro)</h3>
           {/* Barra de busca + refresh */}
           <div className="bg-white p-4 rounded-lg shadow-sm border flex flex-wrap items-center gap-2">
             <MagnifyingGlass size={15} weight="bold" className="text-[#000638]" />
