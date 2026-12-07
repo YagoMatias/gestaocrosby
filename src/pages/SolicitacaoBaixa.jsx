@@ -559,73 +559,31 @@ const SolicitacaoBaixa = () => {
   };
 
   const carregarTitulosCliente = async (cod) => {
-    const code = parseInt(String(cod).replace(/\D/g, ''), 10);
+    const code = parseInt(String(cod).replace(/D/g, ''), 10);
     if (!code) {
-      setNotification({ type: 'error', message: 'Informe o código do cliente (TOTVS).' });
+      setNotification({ type: 'error', message: 'Informe o código do cliente.' });
       setTimeout(() => setNotification(null), 3000);
       return;
     }
     setLocLoading(true);
     try {
-      // Pagina TODAS as páginas: cliente grande (ex.: SANTOS E LEMOS 1178) tem
-      // centenas de títulos e os ABERTOS podem estar numa página posterior — pegar
-      // só a página 1 trazia os mais antigos (já baixados) e dava "nenhum título".
-      const items = [];
-      for (let page = 1; page <= 20; page++) {
-        const resp = await fetch(`${TotvsURL}accounts-receivable/search`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            filter: { customerCodeList: [code], statusList: [1] },
-            page,
-            pageSize: 100,
-            order: '-issueDate',
-            expand: 'invoice,calculateValue',
-          }),
-        });
-        const j = await resp.json();
-        const lote = j.data?.items || j.items || [];
-        items.push(...lote);
-        const totalPages = j.data?.totalPages || j.data?.pages || 1;
-        if (lote.length === 0 || page >= totalPages) break;
-      }
-      // Títulos com SALDO EM ABERTO (installmentValue - paidValue > 0). Inclui os
-      // parcialmente pagos (TOTVS mantém o saldo aberto) — não só os intocados.
-      const abertos = items
-        .map((t) => {
-          const valor = Number(t.installmentValue || 0);
-          const pago = Number(t.paidValue || 0);
-          return {
-            branchCode: t.branchCode,
-            receivableCode: Number(t.receivableCode),
-            installmentCode: Number(t.installmentCode ?? 1),
-            customerCode: t.customerCode,
-            customerName: t.customerName,
-            installmentValue: valor,
-            paidValue: pago,
-            saldoAberto: Math.max(0, Math.round((valor - pago) * 100) / 100),
-            settlementDate: t.settlementDate || null,
-            // valor corrigido pelo TOTVS (com juros/multa por atraso) — o invoices-payment
-            // espera esse valor na baixa cheia de um título vencido, não o nominal.
-            calc: t.calculatedValues || null,
-            expiredDate: (t.expiredDate || '').slice(0, 10),
-            issueDate: (t.issueDate || '').slice(0, 10),
-            bearerCode: t.bearerCode ?? null,
-            bearerName: t.bearerName ?? null,
-          };
-        })
-        .filter((t) => !t.settlementDate && t.saldoAberto > 0.01)
-        .sort((a, b) => String(a.expiredDate).localeCompare(String(b.expiredDate)));
+      // João (07/12/2026): a lupa procura no CONTAS A RECEBER HC (títulos do
+      // HeadCoach + os do TOTVS importados), não mais no TOTVS. Só os com saldo
+      // em aberto, do vencimento mais antigo para o mais novo.
+      const resp = await fetch(`${TotvsURL.replace(/totvs\/?$/, '')}baixa-lotes/titulos-abertos?cliente=${code}`);
+      const j = await resp.json();
+      if (!resp.ok) throw new Error(j.erro || `HTTP ${resp.status}`);
+      const abertos = j.titulos || [];
       setLocTitulos(abertos);
       setLocSel({});
       setLocValor({});
       if (!abertos.length) {
-        setNotification({ type: 'error', message: `Cliente ${code} não tem título em aberto no TOTVS.` });
+        setNotification({ type: 'error', message: `Cliente ${code} não tem título em aberto no Contas a Receber HC.` });
         setTimeout(() => setNotification(null), 3500);
       }
     } catch (e) {
       console.error('Erro ao buscar títulos do cliente:', e);
-      setNotification({ type: 'error', message: 'Erro ao buscar títulos do cliente no TOTVS.' });
+      setNotification({ type: 'error', message: 'Erro ao buscar títulos do cliente no Contas a Receber HC.' });
       setTimeout(() => setNotification(null), 3000);
     } finally {
       setLocLoading(false);
@@ -1752,7 +1710,7 @@ const SolicitacaoBaixa = () => {
                         {Number(sol.nr_fat) === 0 && (
                           <span
                             className="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800"
-                            title="Título não localizado no TOTVS — conferir pela observação/comprovante e tratar manualmente"
+                            title="Título não localizado — use a lupa para ligar à fatura do Contas a Receber HC"
                           >
                             a conferir
                           </span>
@@ -1830,7 +1788,7 @@ const SolicitacaoBaixa = () => {
                                 ? 'text-sky-700 bg-sky-50 hover:bg-sky-100'
                                 : 'text-sky-600 hover:bg-sky-50'
                             }`}
-                            title="Localizar/escolher título no TOTVS (ajustar pessoa, somar títulos)"
+                            title="Localizar/escolher título no Contas a Receber HC (ajustar pessoa, somar títulos)"
                           >
                             <MagnifyingGlassPlus size={15} weight="bold" />
                           </button>
@@ -2767,7 +2725,7 @@ const SolicitacaoBaixa = () => {
             <div className="flex items-center justify-between px-5 py-3 border-b">
               <h3 className="font-bold text-gray-800 flex items-center gap-2">
                 <MagnifyingGlassPlus size={18} className="text-sky-600" />
-                Localizar título no TOTVS
+                Localizar título no Contas a Receber HC
               </h3>
               <button
                 onClick={() => setModalLocalizar(null)}
@@ -2791,7 +2749,7 @@ const SolicitacaoBaixa = () => {
               {/* Ajustar pessoa / código do cliente */}
               <div>
                 <label className="text-[11px] font-bold text-gray-500 uppercase">
-                  Cliente (TOTVS)
+                  Cliente
                 </label>
                 <div className="flex gap-2 mt-1">
                   <input
