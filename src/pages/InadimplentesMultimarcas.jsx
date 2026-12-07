@@ -2274,14 +2274,44 @@ Crosby`;
     }
   }, []);
   const podeInativar = !!limitesMtm?.acesso?.podeInativar;
+  // Caixinhas clicáveis e colunas ordenáveis (João, 07/12/2026)
+  const [filtroLimites, setFiltroLimites] = useState('todos'); // todos | comLimite | estourados | emAberto | vencido
+  const [ordemLimites, setOrdemLimites] = useState({ col: 'emAberto', dir: 'desc' });
+  const ordenarLimitesPor = (col) =>
+    setOrdemLimites((o) => (o.col === col ? { col, dir: o.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: ['nome', 'representante', 'situacao'].includes(col) ? 'asc' : 'desc' }));
   const limitesFiltrados = useMemo(() => {
     const lista = limitesMtm?.clientes || [];
     const t = buscaLimites.trim().toUpperCase();
-    if (!t) return lista;
-    return lista.filter((c) =>
-      [c.code, c.name, c.fantasyName, c.cpfCnpj, c.representante, c.vendedor].some((v) => String(v ?? '').toUpperCase().includes(t)),
+    const porCaixa = {
+      todos: () => true,
+      comLimite: (c) => c.limite != null,
+      estourados: (c) => c.situacao === 'estourado',
+      emAberto: (c) => Number(c.emAberto) > 0,
+      vencido: (c) => Number(c.vencido) > 0,
+    }[filtroLimites] || (() => true);
+    const filtrada = lista.filter(
+      (c) =>
+        porCaixa(c) &&
+        (!t || [c.code, c.name, c.fantasyName, c.cpfCnpj, c.representante, c.vendedor].some((v) => String(v ?? '').toUpperCase().includes(t))),
     );
-  }, [limitesMtm, buscaLimites]);
+    const valor = {
+      nome: (c) => String(c.fantasyName || c.name || '').toUpperCase(),
+      representante: (c) => String(c.representante || c.vendedor || '').toUpperCase(),
+      limite: (c) => (c.limite == null ? -Infinity : Number(c.limite)),
+      emAberto: (c) => Number(c.emAberto) || 0,
+      vencido: (c) => Number(c.vencido) || 0,
+      disponivel: (c) => (c.disponivel == null ? -Infinity : Number(c.disponivel)),
+      situacao: (c) => String(c.situacao || ''),
+    }[ordemLimites.col];
+    if (!valor) return filtrada;
+    const mult = ordemLimites.dir === 'asc' ? 1 : -1;
+    return [...filtrada].sort((a, b) => {
+      const x = valor(a);
+      const y = valor(b);
+      if (typeof x === 'string') return x.localeCompare(y) * mult || a.code - b.code;
+      return (x - y) * mult || a.code - b.code;
+    });
+  }, [limitesMtm, buscaLimites, filtroLimites, ordemLimites]);
 
   useEffect(() => {
     if (viewMode === 'inativos' && !limitesMtm && !limitesLoading && !limitesErro) carregarLimitesMtm();
@@ -4066,17 +4096,28 @@ Crosby`;
           {limitesMtm?.resumo && (
             <div className="flex flex-wrap gap-2 text-xs">
               {[
-                ['Clientes', limitesMtm.resumo.clientes],
-                ['Com limite', limitesMtm.resumo.comLimite],
-                ['Estourados', limitesMtm.resumo.estourados],
-                ['Em aberto', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesMtm.resumo.emAberto)],
-                ['Vencido', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesMtm.resumo.vencido)],
-                ['Limite total', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesMtm.resumo.limiteTotal)],
-              ].map(([k, v]) => (
-                <span key={k} className="px-2 py-1 rounded bg-white border shadow-sm">
-                  <b className="text-[#000638]">{k}:</b> {v}
-                </span>
+                ['todos', 'Clientes', limitesMtm.resumo.clientes],
+                ['comLimite', 'Com limite', limitesMtm.resumo.comLimite],
+                ['estourados', 'Estourados', limitesMtm.resumo.estourados],
+                ['emAberto', 'Em aberto', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesMtm.resumo.emAberto)],
+                ['vencido', 'Vencido', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesMtm.resumo.vencido)],
+                ['comLimite', 'Limite total', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesMtm.resumo.limiteTotal)],
+              ].map(([id, k, v]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setFiltroLimites(filtroLimites === id && id !== 'todos' ? 'todos' : id)}
+                  title={id === 'todos' ? 'Mostrar todos' : 'Filtrar a lista (clique de novo para tirar o filtro)'}
+                  className={`px-2 py-1 rounded border shadow-sm transition ${
+                    filtroLimites === id ? 'bg-[#000638] text-white border-[#000638]' : 'bg-white hover:bg-gray-50'
+                  }`}
+                >
+                  <b className={filtroLimites === id ? '' : 'text-[#000638]'}>{k}:</b> {v}
+                </button>
               ))}
+              {filtroLimites !== 'todos' && (
+                <span className="self-center text-[11px] text-gray-600">{limitesFiltrados.length} cliente(s) no filtro</span>
+              )}
             </div>
           )}
           {limitesMtm && !limitesMtm.clientes.length && !limitesLoading && (
@@ -4089,13 +4130,17 @@ Crosby`;
               <table className="w-full text-xs">
                 <thead className="bg-[#000638] text-white">
                   <tr>
-                    <th className="px-2 py-2 text-left">Cliente</th>
-                    <th className="px-2 py-2 text-left">Representante / vendedor</th>
-                    <th className="px-2 py-2 text-right">Limite</th>
-                    <th className="px-2 py-2 text-right">Em aberto</th>
-                    <th className="px-2 py-2 text-right">Vencido</th>
-                    <th className="px-2 py-2 text-right">Disponível</th>
-                    <th className="px-2 py-2 text-center">Situação</th>
+                    {[["nome","left","Cliente"],["representante","left","Representante / vendedor"],["limite","right","Limite"],["emAberto","right","Em aberto"],["vencido","right","Vencido"],["disponivel","right","Disponível"],["situacao","center","Situação"]].map(([col, alinhar, rotulo]) => (
+                      <th
+                        key={col}
+                        onClick={() => ordenarLimitesPor(col)}
+                        className={`px-2 py-2 text-${alinhar} cursor-pointer select-none hover:bg-white/10`}
+                        title="Clique para ordenar"
+                      >
+                        {rotulo}
+                        {ordemLimites.col === col ? (ordemLimites.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+                      </th>
+                    ))}
                     <th className="px-2 py-2 text-center"></th>
                   </tr>
                 </thead>
