@@ -426,8 +426,12 @@ const SolicitacaoBaixa = () => {
   // Baixa bloqueada (João, 30/10/2026): boleto Pagar.me pago mas ainda não
   // creditado — fica na lista, mas não pode baixar até o dinheiro cair na conta.
   const hojeISO = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
-  const baixaBloqueada = (s) =>
+  const bloqueioBoleto = (s) =>
     s.status === 'pendente' && s.bloqueado && (!s.liberar_em || String(s.liberar_em).slice(0, 10) > hojeISO);
+  // Sem fatura (João, 07/12/2026): solicitação com fatura 0 não pode ser
+  // selecionada nem baixada; primeiro liga à fatura certa pela lupa.
+  const semFatura = (s) => ['pendente', 'aprovada'].includes(s.status) && !(Number(s.nr_fat) > 0);
+  const baixaBloqueada = (s) => bloqueioBoleto(s) || semFatura(s);
 
   const toggleItem = (id) => {
     const sol = solicitacoes.find((s) => s.id === id);
@@ -1468,7 +1472,13 @@ const SolicitacaoBaixa = () => {
                         checked={isSelected}
                         disabled={baixaBloqueada(sol)}
                         onChange={() => toggleItem(sol.id)}
-                        title={baixaBloqueada(sol) ? `Baixa bloqueada até ${String(sol.liberar_em).slice(0, 10).split('-').reverse().join('/')} (aguardando o crédito na conta)` : undefined}
+                        title={
+                          semFatura(sol)
+                            ? 'Sem fatura vinculada: use a lupa para ligar esta solicitação à fatura certa antes de baixar'
+                            : bloqueioBoleto(sol)
+                              ? `Baixa bloqueada até ${String(sol.liberar_em).slice(0, 10).split('-').reverse().join('/')} (aguardando o crédito na conta)`
+                              : undefined
+                        }
                       />
                     </td>
                     <td className="px-3 py-2">
@@ -1478,7 +1488,15 @@ const SolicitacaoBaixa = () => {
                         <StatusIcon size={12} weight="bold" />
                         {config.label}
                       </span>
-                      {baixaBloqueada(sol) && (
+                      {semFatura(sol) && (
+                        <span
+                          className="ml-1 inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-700 border border-red-300"
+                          title="Sem fatura vinculada. Use a lupa para ligar esta solicitação à fatura certa; depois ela libera para baixa."
+                        >
+                          🔒 sem fatura
+                        </span>
+                      )}
+                      {bloqueioBoleto(sol) && (
                         <span
                           className="ml-1 inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300"
                           title="Boleto pago, mas o dinheiro ainda não caiu na conta. Libera para baixa na data do crédito."
