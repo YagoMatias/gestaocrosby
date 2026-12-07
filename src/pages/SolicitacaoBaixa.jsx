@@ -1052,6 +1052,23 @@ const SolicitacaoBaixa = () => {
         });
       }
       setTimeout(() => setNotification(null), 8000);
+
+      // Boleto da Pagar.me do título quitado é cancelado no mesmo clique
+      // (João, 07/12/2026): aviso alguns segundos depois do da baixa.
+      const bol = result.boletos;
+      if (bol && (bol.cancelados?.length || bol.erros?.length)) {
+        setTimeout(() => {
+          const ok = bol.cancelados?.length || 0;
+          const falhas = bol.erros?.length || 0;
+          setNotification({
+            type: falhas && !ok ? 'error' : 'success',
+            message: ok
+              ? `${ok === 1 ? 'Boleto cancelado' : `${ok} boletos cancelados`} com sucesso na Pagar.me.${falhas ? ` ${falhas} não cancelou: ${bol.erros.map((e) => e.fatura || '').filter(Boolean).join(', ')}` : ''}`
+              : `Não foi possível cancelar o boleto na Pagar.me: ${bol.erros.map((e) => `${e.fatura || ''} ${e.erro || ''}`.trim()).join('; ')}`,
+          });
+          setTimeout(() => setNotification(null), 6000);
+        }, errorCount === 0 ? 2500 : 8500);
+      }
     } catch (error) {
       console.error('Erro ao processar baixa em lote:', error);
       setNotification({ type: 'error', message: `Erro: ${error.message}` });
