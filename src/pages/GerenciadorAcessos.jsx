@@ -467,6 +467,7 @@ const PAGINAS_CADASTRADAS = [
   { path: '/headcoach/cancelamento-transacao', name: 'Cancelamento de Transação — nota, transação e contas a receber (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/liberacao-desconto', name: 'Liberação de Desconto — limite de desconto do PDV por vendedor (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/limite-clientes', name: 'Limite de Clientes — limite de compra em boleto das franquias, travado no Faturamento e no Faturamento Brejinho (HeadCoach)', category: 'HeadCoach' },
+  { path: '/headcoach/recebimento-titulo', name: 'Recebimento de Título — baixa de títulos com CREDEV, adiantamento ou dinheiro no caixa (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/autorizacoes', name: 'Autorizações — aprovar ou negar os pedidos das lojas (desconto, cancelamento, caixa, faturamento) (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/link-pagamento', name: 'Link de Pagamento — gerar link Pagar.me PIX ou cartão até 6x e ver quando o cliente pagou (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/vouchers', name: 'Vouchers — criar voucher em R$ para o cliente usar como desconto no PDV Crosby (HeadCoach)', category: 'HeadCoach' },

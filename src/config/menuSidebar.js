@@ -624,6 +624,8 @@ export const headcoach = [
           { name: 'Saldo Cliente', href: '/headcoach/saldos-clientes', icon: Wallet, color: 'text-indigo-600' },
           { name: 'Liberação de Desconto', href: '/headcoach/liberacao-desconto', icon: Percent, color: 'text-indigo-600' },
           { name: 'Limite de Clientes', href: '/headcoach/limite-clientes', icon: LockKey, color: 'text-indigo-600' },
+          // Recebimento de Título (João, 07/12/2026): baixa com CREDEV, adiantamento ou dinheiro no caixa
+          { name: 'Recebimento de Título', href: '/headcoach/recebimento-titulo', icon: Money, color: 'text-indigo-600' },
           // SPC Brasil (Yago, 07/12/2026): consulta de CPF/CNPJ e negativação dos inadimplentes +60 dias
           {
             name: 'SPC',
