@@ -37,6 +37,7 @@ const TABBED_PAGES = {
   '/headcoach/liberacao-desconto': { label: 'Liberação de Desconto', ...HC },
   '/headcoach/registro-fiscal': { label: 'Registro Fiscal', ...HC },
   '/headcoach/inutilizacao': { label: 'Inutilização', ...HC },
+  '/headcoach/carta-correcao': { label: 'Carta de Correção', ...HC },
   '/headcoach/limite-clientes': { label: 'Limite de Clientes', ...HC },
   '/headcoach/vouchers': { label: 'Vouchers', ...HC },
   '/headcoach/link-pagamento': { label: 'Link de Pagamento', ...HC },

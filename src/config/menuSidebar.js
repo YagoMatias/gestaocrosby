@@ -22,6 +22,7 @@ import {
   LockKey,
   HandCoins,
   Prohibit,
+  NotePencil,
   Percent,
   FileText,
   Calendar,
@@ -654,6 +655,8 @@ export const headcoach = [
           { name: 'Registro Fiscal', href: '/headcoach/registro-fiscal', icon: FileText, color: 'text-indigo-600' },
           // Inutilização de numeração na SEFAZ (Nizi, 02/12/2026 — FISFP044): só owner e liberados (a API confere)
           { name: 'Inutilização', href: '/headcoach/inutilizacao', icon: Prohibit, color: 'text-indigo-600' },
+          // Carta de Correção (CC-e) de NF-e na SEFAZ (Nizi, 07/12/2026 — FISFP067): só owner e liberados (a API confere)
+          { name: 'Carta de Correção', href: '/headcoach/carta-correcao', icon: NotePencil, color: 'text-indigo-600' },
           // vieram do menu Financeiro antigo (Yago, 03/12/2026): Manifestação do Destinatário e Impostos
           {
             name: 'Manifestação do Destinatário',

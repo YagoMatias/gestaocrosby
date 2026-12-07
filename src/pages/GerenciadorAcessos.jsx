@@ -470,6 +470,7 @@ const PAGINAS_CADASTRADAS = [
   { path: '/headcoach/vouchers', name: 'Vouchers — criar voucher em R$ para o cliente usar como desconto no PDV Crosby (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/registro-fiscal', name: 'Registro Fiscal — notas fiscais por loja (autorizadas, canceladas e com erro), XML em .zip e autorizar nota com erro (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/inutilizacao', name: 'Inutilização — inutiliza na SEFAZ a numeração de NF-e/NFC-e que não vai ser usada (HeadCoach; a API só libera owner e liberados)', category: 'HeadCoach' },
+  { path: '/headcoach/carta-correcao', name: 'Carta de Correção — envia à SEFAZ a CC-e de NF-e do HeadCoach e do TOTVS e imprime (HeadCoach; a API só libera owner e liberados)', category: 'HeadCoach' },
   { path: '/headcoach/estoque', name: 'Estoque da loja (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/kardex', name: 'Kardex (movimentação de mercadoria)', category: 'HeadCoach' },
   { path: '/headcoach/mapa-rfid', name: 'Mapa de Calor RFID (em que colmeia do estoque está cada peça)', category: 'HeadCoach' },

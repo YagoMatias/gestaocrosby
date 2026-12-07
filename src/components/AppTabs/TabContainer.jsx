@@ -31,6 +31,7 @@ const PAGE_COMPONENTS = {
   '/headcoach/liberacao-desconto': lazy(() => import('../../pages/LiberacaoDesconto')),
   '/headcoach/registro-fiscal': lazy(() => import('../../pages/HcRegistroFiscal')),
   '/headcoach/inutilizacao': lazy(() => import('../../pages/HcInutilizacao')),
+  '/headcoach/carta-correcao': lazy(() => import('../../pages/HcCartaCorrecao')),
   '/headcoach/limite-clientes': lazy(() => import('../../pages/HcLimiteClientes')),
   '/headcoach/vouchers': lazy(() => import('../../pages/HcVouchers')),
   '/headcoach/link-pagamento': lazy(() => import('../../pages/HcLinksPagamento')),
