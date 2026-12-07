@@ -428,6 +428,13 @@ export const multimarcas = [
     icon: ChartLineUp,
     color: 'text-emerald-600',
   },
+  // Inadimplência MTM também em Comercial › Multimarcas, para os vendedores (João, 07/12/2026)
+  {
+    name: 'Inadimplência MTM',
+    href: '/inadimplentes-multimarcas',
+    icon: Warning,
+    color: 'text-rose-600',
+  },
 ];
 
 export const tecnologiaItems = [

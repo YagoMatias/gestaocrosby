@@ -21,7 +21,7 @@ const num = (v) => {
 const r2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
 const dataBR = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
 const hojeISO = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
-const chave = (t) => `${t.branchCode}-${t.receivableCode}-${t.installmentCode}`;
+const chave = (t) => `${t._cliente || ''}-${t.branchCode}-${t.receivableCode}-${t.installmentCode}`;
 const NOME = { credev: 'CREDEV', adiantamento: 'Adiantamento' };
 
 export default function HcRecebimentoTitulo() {
@@ -37,6 +37,10 @@ export default function HcRecebimentoTitulo() {
   const [observacao, setObservacao] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] = useState(null);
+  // outros códigos (cliente que paga junto títulos de outro CPF/CNPJ) e valor do recebimento — João, 07/12/2026
+  const [outroCodigo, setOutroCodigo] = useState('');
+  const [extras, setExtras] = useState([]); // [{ code, nome, titulos }]
+  const [valorRecebimento, setValorRecebimento] = useState('');
 
   const buscar = async (e) => {
     e?.preventDefault();
@@ -52,6 +56,7 @@ export default function HcRecebimentoTitulo() {
       setUsoSaldo({});
       setDinheiro('');
       setCaixaId('');
+      setExtras([]);
     } catch (e2) {
       setErro(e2.message);
       setDados(null);
@@ -60,7 +65,37 @@ export default function HcRecebimentoTitulo() {
     }
   };
 
-  const titulos = dados?.titulos || [];
+  const adicionarCodigo = async () => {
+    const code = String(outroCodigo).replace(/D/g, '');
+    if (!code || !dados) return;
+    if (String(code) === String(dados.cliente.code) || extras.some((x) => String(x.code) === code)) return setOutroCodigo('');
+    try {
+      const j = await apiJson(`${API}/cliente/${code}`);
+      setExtras((x) => [...x, { code: Number(code), nome: j.data.cliente?.fantasia || j.data.cliente?.nome || `cliente ${code}`, titulos: j.data.titulos || [] }]);
+      setOutroCodigo('');
+    } catch (e) {
+      setErro(e.message);
+    }
+  };
+  const titulos = useMemo(
+    () =>
+      [
+        ...(dados?.titulos || []).map((t) => ({ ...t, _cliente: dados.cliente.code })),
+        ...extras.flatMap((x) => x.titulos.map((t) => ({ ...t, _cliente: x.code, _nome: x.nome }))),
+      ].sort((a, b) => String(a.expiredDate).localeCompare(String(b.expiredDate))),
+    [dados, extras],
+  );
+  const distribuir = () => {
+    let resta = num(valorRecebimento);
+    const novo = {};
+    for (const t of titulos) {
+      if (resta <= 0.004) break;
+      const v = r2(Math.min(resta, t.saldoAberto));
+      novo[chave(t)] = String(v.toFixed(2)).replace('.', ',');
+      resta = r2(resta - v);
+    }
+    setSel(novo);
+  };
   const totalTitulos = useMemo(() => r2(titulos.reduce((s, t) => s + (sel[chave(t)] != null ? num(sel[chave(t)]) : 0), 0)), [titulos, sel]);
   const totalSaldos = r2(Object.values(usoSaldo).reduce((s, v) => s + num(v), 0));
   const totalPago = r2(totalSaldos + num(dinheiro));
@@ -83,7 +118,7 @@ export default function HcRecebimentoTitulo() {
 
   const confirmar = async () => {
     if (!dados) return;
-    const itens = titulos.filter((t) => sel[chave(t)] != null).map((t) => ({ empresa: t.branchCode, fatura: t.receivableCode, parcela: t.installmentCode, valor: num(sel[chave(t)]) }));
+    const itens = titulos.filter((t) => sel[chave(t)] != null).map((t) => ({ cliente: t._cliente, empresa: t.branchCode, fatura: t.receivableCode, parcela: t.installmentCode, valor: num(sel[chave(t)]) }));
     const pagamentos = [
       ...Object.entries(usoSaldo)
         .filter(([, v]) => num(v) > 0)
@@ -104,6 +139,7 @@ export default function HcRecebimentoTitulo() {
       setResultado(j.data);
       const r = await apiJson(`${API}/cliente/${dados.cliente.code}`);
       setDados(r.data);
+      setExtras([]);
       setSel({});
       setUsoSaldo({});
       setDinheiro('');
@@ -133,6 +169,34 @@ export default function HcRecebimentoTitulo() {
           </div>
         )}
       </form>
+
+      {dados && (
+        <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-3 shadow-sm">
+          <label className="text-xs font-semibold text-gray-600">
+            Valor do recebimento
+            <input value={valorRecebimento} onChange={(e) => setValorRecebimento(e.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1 block h-9 w-36 rounded-lg border px-2 text-sm" />
+          </label>
+          <button type="button" onClick={distribuir} disabled={!num(valorRecebimento)} className="h-9 rounded-lg border border-[#000638]/30 px-3 text-xs font-bold text-[#000638] hover:bg-gray-50 disabled:opacity-50" title="Marca os títulos do mais antigo para o mais novo até cobrir o valor">
+            Distribuir nos títulos
+          </button>
+          <span className="mx-1 h-9 w-px bg-gray-200" />
+          <label className="text-xs font-semibold text-gray-600">
+            Outro código (pagando junto)
+            <input value={outroCodigo} onChange={(e) => setOutroCodigo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), adicionarCodigo())} inputMode="numeric" placeholder="código" className="mt-1 block h-9 w-32 rounded-lg border px-2 text-sm" />
+          </label>
+          <button type="button" onClick={adicionarCodigo} className="h-9 rounded-lg border border-[#000638]/30 px-3 text-xs font-bold text-[#000638] hover:bg-gray-50">
+            + Adicionar
+          </button>
+          {extras.map((x) => (
+            <span key={x.code} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-1 text-[11px] text-indigo-800">
+              {x.nome} ({x.code}) · {x.titulos.length} título(s)
+              <button type="button" onClick={() => setExtras((e) => e.filter((y) => y.code !== x.code))} className="text-indigo-500 hover:text-indigo-800">
+                ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
       {erro && <div className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700 ring-1 ring-rose-200">{erro}</div>}
       {resultado && (
@@ -189,6 +253,7 @@ export default function HcRecebimentoTitulo() {
                       <td className="px-2 py-1.5 font-mono">
                         {t.branchCode}/{t.receivableCode}-{t.installmentCode}
                         {t.fonte === 'totvs' && <span className="ml-1 rounded bg-gray-100 px-1 text-[9px] text-gray-500">TOTVS</span>}
+                        {t._nome && <div className="font-sans text-[10px] text-indigo-700">{t._nome} ({t._cliente})</div>}
                       </td>
                       <td className={`px-2 py-1.5 text-center ${vencido ? 'font-semibold text-rose-600' : ''}`}>{dataBR(t.expiredDate)}</td>
                       <td className="px-2 py-1.5 text-right">{brl(t.installmentValue)}</td>
