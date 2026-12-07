@@ -71,6 +71,67 @@ const SolicitacaoBaixa = () => {
       setCarregandoLotes(false);
     }
   };
+  // LIQUIDAÇÕES (João, 07/12/2026, aprovado pelo Yago): o botão Histórico virou
+  // Liquidações — baixas feitas aqui, filtradas por dia, com opção de cancelar
+  // (estorno: o título volta a ter o valor em aberto e a solicitação volta para
+  // pendente). Os lotes antigos continuam na aba "Lotes".
+  const hojeLocal = () => new Date().toLocaleDateString('sv-SE');
+  const [abaLiquidacoes, setAbaLiquidacoes] = useState('dia');
+  const [liqDe, setLiqDe] = useState(hojeLocal);
+  const [liqAte, setLiqAte] = useState(hojeLocal);
+  const [liquidacoes, setLiquidacoes] = useState(null);
+  const [carregandoLiq, setCarregandoLiq] = useState(false);
+  const [erroLiq, setErroLiq] = useState('');
+  const [cancelandoLiq, setCancelandoLiq] = useState(null);
+  const urlLiquidacoes = `${TotvsURL.replace(/totvs\/?$/, '')}baixa-lotes/liquidacoes`;
+  const carregarLiquidacoes = async (de = liqDe, ate = liqAte) => {
+    setCarregandoLiq(true);
+    setErroLiq('');
+    try {
+      const r = await fetch(`${urlLiquidacoes}?de=${de}&ate=${ate || de}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.erro || `HTTP ${r.status}`);
+      setLiquidacoes(j);
+    } catch (e) {
+      setLiquidacoes(null);
+      setErroLiq(e.message);
+    } finally {
+      setCarregandoLiq(false);
+    }
+  };
+  const cancelarLiquidacao = async (it) => {
+    const titulo = `${it.empresa}/${it.fatura}-${it.parcela}`;
+    const motivo = window.prompt(
+      `Cancelar a liquidação do título ${titulo} (${it.clienteNome || ''}) de ${formatarMoeda(it.valorRecebido)}?\n\nO título volta a ter esse valor em aberto e a solicitação volta para PENDENTE.\n\nInforme o motivo:`,
+    );
+    if (motivo === null) return;
+    if (motivo.trim().length < 3) {
+      setNotification({ type: 'error', message: 'Informe o motivo do cancelamento.' });
+      setTimeout(() => setNotification(null), 3000);
+      return;
+    }
+    setCancelandoLiq(`${it.fonte}-${it.baixaId}`);
+    try {
+      const r = await fetch(`${urlLiquidacoes}/${it.fonte}/${it.baixaId}/cancelar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motivo: motivo.trim(), usuario: user?.email || user?.nome || null }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.erro || `HTTP ${r.status}`);
+      setNotification({
+        type: 'success',
+        message: `Liquidação do título ${titulo} cancelada. Saldo em aberto: ${formatarMoeda(j.titulo?.saldo || 0)}.${j.solicitacaoId ? ' A solicitação voltou para pendente.' : ''}`,
+      });
+      setTimeout(() => setNotification(null), 6000);
+      await Promise.all([carregarLiquidacoes(), carregarSolicitacoes()]);
+    } catch (e) {
+      setNotification({ type: 'error', message: `Não cancelou: ${e.message}` });
+      setTimeout(() => setNotification(null), 6000);
+    } finally {
+      setCancelandoLiq(null);
+    }
+  };
   const [filtroDataAte, setFiltroDataAte] = useState('');
   const [selectedItems, setSelectedItems] = useState(new Set());
   const [processingBaixa, setProcessingBaixa] = useState(false);
@@ -1260,14 +1321,16 @@ const SolicitacaoBaixa = () => {
             type="button"
             onClick={() => {
               setModalHistorico(true);
+              setAbaLiquidacoes('dia');
               setLoteAberto(null);
+              carregarLiquidacoes();
               carregarLotes();
             }}
             className="flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-[#000638] bg-white border rounded-lg hover:bg-gray-50 transition-colors"
-            title="Histórico dos lotes processados: quantidade, valores, títulos e motivos de erro"
+            title="Liquidações: as baixas feitas aqui, por dia, com a opção de cancelar uma liquidação"
           >
             <ClockCounterClockwise size={14} weight="bold" />
-            Histórico
+            Liquidações
           </button>
           <button
             onClick={carregarSolicitacoes}
@@ -1779,16 +1842,187 @@ const SolicitacaoBaixa = () => {
         </div>
       )}
 
-      {/* Modal Histórico de lotes */}
+      {/* Modal Liquidações (antigo Histórico de lotes) */}
       {modalHistorico && (
         <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-5xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="sticky top-0 bg-[#000638] text-white p-4 rounded-t-xl flex justify-between items-center">
-              <h3 className="text-lg font-bold">Histórico de lotes processados</h3>
+          <div className="bg-white rounded-xl shadow-2xl max-w-6xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 z-10 bg-[#000638] text-white p-4 rounded-t-xl flex justify-between items-center">
+              <div className="flex items-center gap-4">
+                <h3 className="text-lg font-bold">Liquidações</h3>
+                <div className="flex rounded-lg overflow-hidden border border-white/30 text-xs font-semibold">
+                  {[
+                    ['dia', 'Por dia'],
+                    ['lotes', 'Lotes processados'],
+                  ].map(([id, rotulo]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setAbaLiquidacoes(id)}
+                      className={`px-3 py-1 ${abaLiquidacoes === id ? 'bg-white text-[#000638]' : 'text-white hover:bg-white/10'}`}
+                    >
+                      {rotulo}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <button onClick={() => setModalHistorico(false)} className="text-white hover:text-red-300">
                 <X size={22} weight="bold" />
               </button>
             </div>
+            {abaLiquidacoes === 'dia' && (
+              <div className="p-4 space-y-3 text-sm">
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="text-xs text-gray-600">
+                    De
+                    <input
+                      type="date"
+                      value={liqDe}
+                      onChange={(e) => {
+                        setLiqDe(e.target.value);
+                        if (!liqAte || e.target.value > liqAte) setLiqAte(e.target.value);
+                      }}
+                      className="block border rounded px-2 py-1 text-sm"
+                    />
+                  </label>
+                  <label className="text-xs text-gray-600">
+                    Até
+                    <input type="date" value={liqAte} min={liqDe} onChange={(e) => setLiqAte(e.target.value)} className="block border rounded px-2 py-1 text-sm" />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => carregarLiquidacoes()}
+                    className="px-3 py-1.5 text-xs font-bold text-white bg-[#000638] rounded-lg hover:bg-[#0a1150]"
+                  >
+                    Filtrar
+                  </button>
+                  {[
+                    ['Hoje', 0],
+                    ['Ontem', 1],
+                  ].map(([rotulo, menos]) => (
+                    <button
+                      key={rotulo}
+                      type="button"
+                      onClick={() => {
+                        const d = new Date();
+                        d.setDate(d.getDate() - menos);
+                        const dia = d.toLocaleDateString('sv-SE');
+                        setLiqDe(dia);
+                        setLiqAte(dia);
+                        carregarLiquidacoes(dia, dia);
+                      }}
+                      className="px-3 py-1.5 text-xs font-semibold text-[#000638] bg-white border rounded-lg hover:bg-gray-50"
+                    >
+                      {rotulo}
+                    </button>
+                  ))}
+                  {liquidacoes && (
+                    <div className="ml-auto flex flex-wrap gap-2 text-xs">
+                      <span className="px-2 py-1 rounded bg-green-50 border border-green-200 text-green-800 font-semibold">
+                        {liquidacoes.totais.qtd} liquidação(ões) · {formatarMoeda(liquidacoes.totais.valor)}
+                      </span>
+                      {liquidacoes.totais.canceladas > 0 && (
+                        <span className="px-2 py-1 rounded bg-red-50 border border-red-200 text-red-700 font-semibold">
+                          {liquidacoes.totais.canceladas} cancelada(s) · {formatarMoeda(liquidacoes.totais.valorCanceladas)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {liquidacoes && Object.keys(liquidacoes.dias || {}).length > 1 && (
+                  <div className="flex flex-wrap gap-2 text-[11px]">
+                    {Object.entries(liquidacoes.dias)
+                      .sort(([a], [b]) => b.localeCompare(a))
+                      .map(([dia, v]) => (
+                        <span key={dia} className="px-2 py-0.5 rounded border bg-gray-50 text-gray-700">
+                          <b>{dia.split('-').reverse().join('/')}</b>: {v.qtd} · {formatarMoeda(v.valor)}
+                        </span>
+                      ))}
+                  </div>
+                )}
+                {carregandoLiq && <p className="text-gray-500">Carregando…</p>}
+                {erroLiq && <p className="text-red-600">Erro ao carregar: {erroLiq}</p>}
+                {!carregandoLiq && liquidacoes && liquidacoes.itens.length === 0 && (
+                  <p className="text-gray-500">Nenhuma liquidação no período.</p>
+                )}
+                {!carregandoLiq && liquidacoes && liquidacoes.itens.length > 0 && (
+                  <div className="overflow-x-auto border rounded-lg">
+                    <table className="w-full text-xs">
+                      <thead className="bg-gray-50 text-gray-600">
+                        <tr>
+                          <th className="px-2 py-1.5 text-left">Processada em</th>
+                          <th className="px-2 py-1.5 text-left">Título</th>
+                          <th className="px-2 py-1.5 text-left">Cliente</th>
+                          <th className="px-2 py-1.5 text-center">Pagamento</th>
+                          <th className="px-2 py-1.5 text-right">Valor</th>
+                          <th className="px-2 py-1.5 text-left">Forma</th>
+                          <th className="px-2 py-1.5 text-left">Por</th>
+                          <th className="px-2 py-1.5 text-center">Situação</th>
+                          <th className="px-2 py-1.5 text-center"></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {liquidacoes.itens.map((it) => {
+                          const em = new Date(it.em);
+                          const chave = `${it.fonte}-${it.baixaId}`;
+                          return (
+                            <tr key={chave} className={`border-t ${it.cancelada ? 'bg-red-50 text-gray-500' : ''}`}>
+                              <td className="px-2 py-1 whitespace-nowrap">
+                                {em.toLocaleDateString('pt-BR')} {em.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                              </td>
+                              <td className="px-2 py-1 font-mono whitespace-nowrap">
+                                {it.empresa}/{it.fatura}-{it.parcela}
+                              </td>
+                              <td className="px-2 py-1">{it.clienteNome || it.clienteCode || '—'}</td>
+                              <td className="px-2 py-1 text-center">{it.dataPagamento ? it.dataPagamento.split('-').reverse().join('/') : '—'}</td>
+                              <td className={`px-2 py-1 text-right font-semibold ${it.cancelada ? 'line-through' : ''}`}>
+                                {formatarMoeda(it.valorRecebido)}
+                                {it.juros > 0 && <span className="block text-[10px] font-normal text-gray-500">juros {formatarMoeda(it.juros)}</span>}
+                              </td>
+                              <td className="px-2 py-1">{it.forma || '—'}</td>
+                              <td className="px-2 py-1 text-gray-600">
+                                {it.por || '—'}
+                                {it.solicitadoPor && <span className="block text-[10px] text-gray-400">pedido: {it.solicitadoPor}</span>}
+                              </td>
+                              <td className="px-2 py-1 text-center">
+                                {it.cancelada ? (
+                                  <span
+                                    className="inline-block px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-bold text-[10px]"
+                                    title={`Cancelada ${it.canceladaEm ? new Date(it.canceladaEm).toLocaleString('pt-BR') : ''} por ${it.canceladaPor || '—'}: ${it.motivoCancelamento || ''}`}
+                                  >
+                                    CANCELADA
+                                  </span>
+                                ) : (
+                                  <span className="inline-block px-1.5 py-0.5 rounded bg-green-100 text-green-800 font-bold text-[10px]">
+                                    LIQUIDADA{it.situacaoTitulo === 'aberto' ? ' · PARCIAL' : ''}
+                                  </span>
+                                )}
+                                {it.cancelada && it.motivoCancelamento && (
+                                  <span className="block text-[10px] text-red-600 mt-0.5">{it.motivoCancelamento}</span>
+                                )}
+                              </td>
+                              <td className="px-2 py-1 text-center">
+                                {!it.cancelada && (
+                                  <button
+                                    type="button"
+                                    disabled={cancelandoLiq === chave}
+                                    onClick={() => cancelarLiquidacao(it)}
+                                    className="px-2 py-1 rounded border border-red-300 text-red-700 bg-white hover:bg-red-50 text-[11px] font-semibold disabled:opacity-50"
+                                    title="Cancela esta liquidação: o título volta a ter o valor em aberto e a solicitação volta para pendente"
+                                  >
+                                    {cancelandoLiq === chave ? 'Cancelando…' : 'Cancelar'}
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+            {abaLiquidacoes === 'lotes' && (
             <div className="p-4 space-y-2 text-sm">
               {carregandoLotes && <p className="text-gray-500">Carregando…</p>}
               {!carregandoLotes && lotes.length === 0 && <p className="text-gray-500">Nenhum lote nos últimos 60 dias.</p>}
@@ -1861,6 +2095,7 @@ const SolicitacaoBaixa = () => {
                 );
               })}
             </div>
+            )}
           </div>
         </div>
       )}
