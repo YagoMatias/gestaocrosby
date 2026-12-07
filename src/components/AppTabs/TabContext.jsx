@@ -29,6 +29,8 @@ const TABBED_PAGES = {
   '/headcoach/clientes': { label: 'Clientes', ...HC },
   '/headcoach/contas-receber': { label: 'Contas a Receber HC', ...HC },
   '/headcoach/inadimplencia': { label: 'Inadimplência HC', ...HC },
+  '/headcoach/spc/consulta': { label: 'Consulta SPC', ...HC },
+  '/headcoach/spc/negativacao': { label: 'Negativação SPC', ...HC },
   '/headcoach/contas-pagar': { label: 'Contas a Pagar HC', ...HC },
   '/headcoach/liberacao-pagamento': { label: 'Liberação de Pagamento HC', ...HC },
   '/headcoach/contas-fixas-lojas': { label: 'Contas Fixas das Lojas', ...HC },

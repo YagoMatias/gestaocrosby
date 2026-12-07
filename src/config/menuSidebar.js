@@ -624,6 +624,17 @@ export const headcoach = [
           { name: 'Saldo Cliente', href: '/headcoach/saldos-clientes', icon: Wallet, color: 'text-indigo-600' },
           { name: 'Liberação de Desconto', href: '/headcoach/liberacao-desconto', icon: Percent, color: 'text-indigo-600' },
           { name: 'Limite de Clientes', href: '/headcoach/limite-clientes', icon: LockKey, color: 'text-indigo-600' },
+          // SPC Brasil (Yago, 07/12/2026): consulta de CPF/CNPJ e negativação dos inadimplentes +60 dias
+          {
+            name: 'SPC',
+            href: '#',
+            icon: Prohibit,
+            color: 'text-rose-600',
+            children: [
+              { name: 'Consulta SPC', href: '/headcoach/spc/consulta', icon: ListMagnifyingGlass, color: 'text-indigo-600' },
+              { name: 'Negativação de Inadimplentes', href: '/headcoach/spc/negativacao', icon: Prohibit, color: 'text-rose-600' },
+            ],
+          },
         ],
       },
       // Contas a Pagar do HeadCoach num grupo só (Yago, 26/11/2026): liberação, consulta e as contas fixas das lojas

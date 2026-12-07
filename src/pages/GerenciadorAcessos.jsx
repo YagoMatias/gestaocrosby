@@ -458,6 +458,8 @@ const PAGINAS_CADASTRADAS = [
   { path: '/headcoach/clientes', name: 'Clientes — consulta do cadastro por código, nome, fantasia, CPF ou CNPJ e CADASTRAR CLIENTE (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/contas-receber', name: 'Contas a Receber (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/inadimplencia', name: 'Inadimplência (HeadCoach)', category: 'HeadCoach' },
+  { path: '/headcoach/spc/consulta', name: 'Consulta SPC (HeadCoach)', category: 'HeadCoach' },
+  { path: '/headcoach/spc/negativacao', name: 'Negativação de Inadimplentes no SPC (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/contas-pagar', name: 'Contas a Pagar (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/liberacao-pagamento', name: 'Liberação de Pagamento (HeadCoach) — pendente, previsão, aprovado, incluído, pago', category: 'HeadCoach' },
   { path: '/headcoach/contas-fixas-lojas', name: 'Contas Fixas das Lojas — aluguel, condomínio, energia, água e internet por loja (HeadCoach)', category: 'HeadCoach' },

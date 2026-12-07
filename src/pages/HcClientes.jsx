@@ -6,10 +6,13 @@
 // CADASTRAR CLIENTE (Yago, 03/12/2026): o botão abre o cadastro completo
 // (components/hc/CadastroClienteHc.jsx); /headcoach/clientes?cadastrar=1 já
 // abre nele. A ficha de quem já existe continua só de consulta.
+// SPC (Yago, 07/12/2026): a ficha mostra se o cliente foi enviado ao SPC, as faturas
+// enviadas (situação, quem e quando) e as consultas feitas. Só owner, admin, financeiro e
+// Multimarcas veem (/api/hc/spc/cliente/:code responde 403 para os demais e o bloco não aparece).
 // API: /api/hc/clientes (exige login) — services/hcClientes.js
 // ============================================================================
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AddressBook, UserPlus, MagnifyingGlass, Spinner, X, CaretLeft, CaretRight, MapPin, Phone, EnvelopeSimple, Copy, CheckCircle, WhatsappLogo, IdentificationCard, Buildings, Tag, NotePencil } from '@phosphor-icons/react';
+import { AddressBook, UserPlus, MagnifyingGlass, Spinner, X, CaretLeft, CaretRight, MapPin, Phone, EnvelopeSimple, Copy, CheckCircle, WhatsappLogo, IdentificationCard, Buildings, Tag, NotePencil, Prohibit } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import { apiJson } from '../utils/apiAuth';
 import CadastroClienteHc from '../components/hc/CadastroClienteHc';
@@ -337,9 +340,75 @@ const Bloco = ({ titulo, icone: Icone, vazio = null, children, ...resto }) => (
   </section>
 );
 
+const SITUACAO_SPC = { enviado: ['No SPC', 'rose'], erro: ['Erro no envio', 'amber'], baixado: ['Baixado', 'gray'] };
+
+function BlocoSpc({ spc }) {
+  if (!spc || (!spc.negativacoes.length && !spc.consultas.length)) return null;
+  return (
+    <Bloco titulo={spc.noSpc ? `SPC — negativado (${spc.qtdNoSpc} fatura${spc.qtdNoSpc > 1 ? 's' : ''} · ${fmtBRL(spc.valorNoSpc)})` : 'SPC'} icone={Prohibit} data-bloco="spc">
+      {spc.negativacoes.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full whitespace-nowrap text-xs">
+            <thead>
+              <tr className="text-left text-[10.5px] uppercase tracking-wide text-gray-500">
+                <th className="py-1 pr-2">Fatura</th>
+                <th className="py-1 pr-2">Vencimento</th>
+                <th className="py-1 pr-2 text-right">Valor</th>
+                <th className="py-1 pr-2">Situação</th>
+                <th className="py-1 pr-2">Enviado</th>
+                <th className="py-1">Baixa</th>
+              </tr>
+            </thead>
+            <tbody>
+              {spc.negativacoes.map((n) => {
+                const [rot, cor] = SITUACAO_SPC[n.situacao] || [n.situacao, 'gray'];
+                return (
+                  <tr key={n.id} data-negativacao={n.id} className="border-t border-gray-100 text-gray-900">
+                    <td className="py-1 pr-2">
+                      <span className="font-mono">{n.contrato}</span>
+                      {n.nf ? <span className="text-gray-500"> · NF {n.nf}</span> : null}
+                    </td>
+                    <td className="py-1 pr-2">{fmtDia(n.vencimento)}</td>
+                    <td className="py-1 pr-2 text-right font-semibold">{fmtBRL(n.valor)}</td>
+                    <td className="py-1 pr-2" title={n.erro || ''}>
+                      <Selo cor={cor}>{rot}</Selo>
+                    </td>
+                    <td className="py-1 pr-2">
+                      {fmtDataHora(n.enviado_em)} · {n.enviado_por}
+                    </td>
+                    <td className="py-1">{n.baixado_em ? `${fmtDataHora(n.baixado_em)} · ${n.baixado_por}${n.motivoBaixaNome ? ` · ${n.motivoBaixaNome}` : ''}` : '—'}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {spc.consultas.length > 0 && (
+        <p className="mt-2 text-xs text-gray-600">
+          Consultado no SPC {spc.consultas.length} vez(es) · última em {fmtDataHora(spc.consultas[0].em)} por {spc.consultas[0].por} ({spc.consultas[0].produto_nome || spc.consultas[0].produto}). Resultado em Contas a Receber › SPC › Consulta SPC.
+        </p>
+      )}
+    </Bloco>
+  );
+}
+
 function FichaCliente({ codigo, onClose }) {
   const [f, setF] = useState(null);
   const [erro, setErro] = useState('');
+  const [spc, setSpc] = useState(null);
+
+  // situação no SPC: só o financeiro tem acesso; para os demais o bloco não aparece
+  useEffect(() => {
+    let vivo = true;
+    setSpc(null);
+    apiJson(`/api/hc/spc/cliente/${codigo}`)
+      .then((j) => vivo && setSpc(j.data))
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, [codigo]);
 
   useEffect(() => {
     let vivo = true;
@@ -381,6 +450,7 @@ function FichaCliente({ codigo, onClose }) {
                 {f.papeis.map((p) => (
                   <Selo key={p}>{p}</Selo>
                 ))}
+                {spc?.noSpc && <Selo cor="rose">Negativado no SPC</Selo>}
               </div>
             )}
           </div>
@@ -503,6 +573,8 @@ function FichaCliente({ codigo, onClose }) {
                   </dl>
                 </Bloco>
               )}
+
+              <BlocoSpc spc={spc} />
 
               {f.classificacoes.length > 0 && (
                 <Bloco titulo="Classificações" icone={Tag} data-bloco="classificacoes">

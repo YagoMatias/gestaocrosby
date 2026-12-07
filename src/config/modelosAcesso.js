@@ -11,6 +11,7 @@
 //   • EXPEDIÇÃO ....... HeadCoach › Caixa, Transações, Clientes, Expedição, Estoque
 //   • MULTIMARCAS / REVENDA: toda a aba Comercial (menos New Forecast),
 //                       Transações, Clientes
+//   • MULTIMARCAS ..... + SPC (Consulta SPC e Negativação de Inadimplentes — Yago, 07/12/2026)
 //   • FRANQUIAS (perfil franquias): Minha Franquia + Ranking Faturamento
 //   • DEMAIS .......... Solicitações Crosby, Minhas Solicitações, Marketing,
 //                       Transações, Ranking Faturamento, Minha Franquia
@@ -91,6 +92,13 @@ export const MODELOS_ACESSO = [
     nome: 'Multimarcas / Revenda',
     setores: ['MULTIMARCAS', 'REVENDA'],
     paginas: [...BASE, ...paginasDe(comercialItems).filter((p) => p !== '/new-forecast'), ...hc('Transações'), ...hc('Clientes')],
+  },
+  // SPC (Yago, 07/12/2026): liberado para owner, admin, financeiro e o setor Multimarcas (só Multimarcas, não Revenda)
+  {
+    id: 'spc_multimarcas',
+    nome: 'SPC (Multimarcas)',
+    setores: ['MULTIMARCAS'],
+    paginas: ['/headcoach/spc/consulta', '/headcoach/spc/negativacao'],
   },
   {
     id: 'franquias',
