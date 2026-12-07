@@ -14,7 +14,12 @@ import useClassificacoesInadimplentes from '../hooks/useClassificacoesInadimplen
 import { supabase, supabaseAdmin } from '../lib/supabase';
 import PageTitle from '../components/ui/PageTitle';
 import VendaInadimplenciaVendedor from '../components/inadimplencia/VendaInadimplenciaVendedor';
-import { TotvsURL } from '../config/constants';
+import { TotvsURL, API_BASE_URL } from '../config/constants';
+
+// Contas a Receber HC (João, 07/12/2026, aprovado pelo Yago): Lista e Dashboard
+// leem títulos, clientes multimarcas e cadastro do banco do HeadCoach, não mais
+// do TOTVS ao vivo. Mesmas respostas (services/hcCrConsulta.js na API).
+const HC_CR = `${API_BASE_URL}/api/hc-cr/`;
 import Notification from '../components/ui/Notification';
 import {
   Card,
@@ -826,7 +831,7 @@ Crosby`;
       // PASSO 1: Buscar códigos dos clientes MULTIMARCAS (classificação TOTVS)
       // ============================================================
       console.log('🔍 Buscando clientes MULTIMARCAS...');
-      const respMultimarcas = await fetch(`${TotvsURL}multibrand-clients`);
+      const respMultimarcas = await fetch(`${HC_CR}multimarcas`);
       if (!respMultimarcas.ok) {
         const errData = await respMultimarcas.json().catch(() => ({}));
         throw new Error(
@@ -881,10 +886,10 @@ Crosby`;
 
       const [responseVencidas, responseAVencer] = await Promise.all([
         fetch(
-          `${TotvsURL}accounts-receivable/filter?${paramsVencidas.toString()}`,
+          `${HC_CR}titulos?${paramsVencidas.toString()}`,
         ),
         fetch(
-          `${TotvsURL}accounts-receivable/filter?${paramsAVencer.toString()}`,
+          `${HC_CR}titulos?${paramsAVencer.toString()}`,
         ),
       ]);
 
@@ -936,7 +941,7 @@ Crosby`;
       let pessoasMap = {};
       if (todosCodigosClientes.length > 0) {
         try {
-          const respPessoas = await fetch(`${TotvsURL}persons/batch-lookup`, {
+          const respPessoas = await fetch(`${HC_CR}pessoas`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ personCodes: todosCodigosClientes }),
@@ -2458,7 +2463,7 @@ Crosby`;
       });
 
       const response = await fetch(
-        `${TotvsURL}accounts-receivable/filter?${params.toString()}`,
+        `${HC_CR}titulos?${params.toString()}`,
       );
       if (response.ok) {
         const result = await response.json();
