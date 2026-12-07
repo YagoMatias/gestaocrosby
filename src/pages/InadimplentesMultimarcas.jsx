@@ -2195,6 +2195,72 @@ Crosby`;
   const [limitesLoading, setLimitesLoading] = useState(false);
   const [limitesErro, setLimitesErro] = useState(null);
   const [buscaLimites, setBuscaLimites] = useState('');
+  // Lápis do representante (financeiro) e pedido de aumento de limite (vendedor) — João, 07/12/2026
+  const [representantesLista, setRepresentantesLista] = useState([]);
+  const [editRep, setEditRep] = useState(null); // { code, valor }
+  const [salvandoRep, setSalvandoRep] = useState(false);
+  const [pedidoLimite, setPedidoLimite] = useState(null); // { cliente, limite, parcela, valorParcela, motivo }
+  const [enviandoPedido, setEnviandoPedido] = useState(false);
+  const avisar = (type, message, ms = 4000) => {
+    setNotification({ type, message });
+    setTimeout(() => setNotification(null), ms);
+  };
+  const abrirEditRep = async (c) => {
+    setEditRep({ code: c.code, valor: c.representante || '' });
+    if (!representantesLista.length) {
+      try {
+        const j = await apiJson('/api/hc-cr/mtm/representantes');
+        setRepresentantesLista(j.data || []);
+      } catch (e) {
+        avisar('error', `Não carregou os vendedores: ${e.message}`);
+      }
+    }
+  };
+  const salvarRep = async () => {
+    if (!editRep) return;
+    setSalvandoRep(true);
+    try {
+      const j = await apiJson(`/api/hc-cr/mtm/clientes/${editRep.code}/representante`, { method: 'PUT', body: { representante: editRep.valor || null } });
+      const novo = j.data?.representante || null;
+      setLimitesMtm((prev) => (prev ? { ...prev, clientes: prev.clientes.map((x) => (x.code === editRep.code ? { ...x, representante: novo } : x)) } : prev));
+      setClienteRepresentante((prev) => ({ ...prev, [editRep.code]: novo }));
+      setEditRep(null);
+      avisar('success', 'Representante alterado.');
+    } catch (e) {
+      avisar('error', `Não alterou: ${e.message}`);
+    } finally {
+      setSalvandoRep(false);
+    }
+  };
+  const sugestaoLimite = (p) => {
+    const v = Number(String(p?.valorParcela || '').replace(/\./g, '').replace(',', '.')) || 0;
+    if (!p?.parcela || !(v > 0)) return null;
+    return v >= 1000 ? (Number(p.cliente?.limite) || 0) + 5000 : 3000;
+  };
+  const enviarPedidoLimite = async () => {
+    const p = pedidoLimite;
+    if (!p) return;
+    if ((p.motivo || '').trim().length < 5) return avisar('error', 'Escreva o motivo do pedido.');
+    if (!String(p.limite || '').trim()) return avisar('error', 'Informe o limite pedido.');
+    setEnviandoPedido(true);
+    try {
+      await apiJson(`/api/hc-cr/mtm/clientes/${p.cliente.code}/aumento-limite`, {
+        method: 'POST',
+        body: {
+          limitePedido: p.limite,
+          motivo: p.motivo.trim(),
+          parcelaAdiantada: !!p.parcela,
+          valorParcela: p.parcela ? Number(String(p.valorParcela || '').replace(/\./g, '').replace(',', '.')) || 0 : 0,
+        },
+      });
+      setPedidoLimite(null);
+      avisar('success', 'Pedido enviado ao financeiro (Autorizações). Quando aprovar, o limite muda sozinho.', 6000);
+    } catch (e) {
+      avisar('error', `Não enviou: ${e.message}`);
+    } finally {
+      setEnviandoPedido(false);
+    }
+  };
   const carregarLimitesMtm = useCallback(async () => {
     setLimitesLoading(true);
     setLimitesErro(null);
@@ -4058,6 +4124,7 @@ Crosby`;
                     <th className="px-2 py-2 text-right">Vencido</th>
                     <th className="px-2 py-2 text-right">Disponível</th>
                     <th className="px-2 py-2 text-center">Situação</th>
+                    <th className="px-2 py-2 text-center"></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -4070,7 +4137,37 @@ Crosby`;
                         </div>
                       </td>
                       <td className="px-2 py-1.5">
-                        {c.representante || '—'}
+                        {editRep?.code === c.code ? (
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={editRep.valor}
+                              onChange={(e) => setEditRep({ ...editRep, valor: e.target.value })}
+                              className="border rounded px-1 py-0.5 text-xs max-w-[180px]"
+                            >
+                              <option value="">— sem representante —</option>
+                              {[...new Set([...(representantesLista || []), editRep.valor].filter(Boolean))].map((r) => (
+                                <option key={r} value={r}>
+                                  {r}
+                                </option>
+                              ))}
+                            </select>
+                            <button type="button" onClick={salvarRep} disabled={salvandoRep} className="px-1.5 py-0.5 rounded bg-[#000638] text-white text-[10px] font-bold disabled:opacity-50">
+                              {salvandoRep ? '…' : 'OK'}
+                            </button>
+                            <button type="button" onClick={() => setEditRep(null)} className="px-1 text-gray-500 text-[11px]">
+                              ✕
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            {c.representante || '—'}
+                            {podeInativar && (
+                              <button type="button" onClick={() => abrirEditRep(c)} title="Trocar o representante/vendedor (financeiro)" className="text-gray-400 hover:text-[#000638]">
+                                ✏️
+                              </button>
+                            )}
+                          </span>
+                        )}
                         {c.vendedor && c.vendedor !== c.representante && (
                           <div className="text-[10px] text-gray-500">venda: {c.vendedor}</div>
                         )}
@@ -4092,10 +4189,97 @@ Crosby`;
                           {c.situacao.toUpperCase()}
                         </span>
                       </td>
+                      <td className="px-2 py-1.5 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setPedidoLimite({ cliente: c, limite: '', parcela: true, valorParcela: '', motivo: '' })}
+                          className="px-2 py-1 rounded border border-[#000638]/30 text-[#000638] text-[10px] font-bold hover:bg-[#000638] hover:text-white whitespace-nowrap"
+                          title="Pedir ao financeiro mais limite para este cliente"
+                        >
+                          Pedir aumento
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {pedidoLimite && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+              <div className="w-full max-w-md rounded-xl bg-white shadow-2xl">
+                <div className="flex items-center justify-between rounded-t-xl bg-[#000638] px-4 py-3 text-white">
+                  <h3 className="text-sm font-bold">Pedir aumento de limite</h3>
+                  <button type="button" onClick={() => setPedidoLimite(null)} className="text-white/80 hover:text-white">
+                    ✕
+                  </button>
+                </div>
+                <div className="space-y-3 p-4 text-sm">
+                  <div className="rounded-lg bg-gray-50 p-2 text-xs">
+                    <div className="font-bold text-[#000638]">{pedidoLimite.cliente.fantasyName || pedidoLimite.cliente.name} ({pedidoLimite.cliente.code})</div>
+                    <div>
+                      Limite atual: <b>{pedidoLimite.cliente.limite == null ? 'sem limite' : Number(pedidoLimite.cliente.limite).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b> · Em aberto:{' '}
+                      <b>{Number(pedidoLimite.cliente.emAberto || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b> · Vencido:{' '}
+                      <b className={pedidoLimite.cliente.vencido > 0 ? 'text-red-600' : ''}>{Number(pedidoLimite.cliente.vencido || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b>
+                    </div>
+                  </div>
+                  <label className="block text-xs font-semibold text-gray-600">
+                    Limite que o cliente precisa (R$)
+                    <input
+                      value={pedidoLimite.limite}
+                      onChange={(e) => setPedidoLimite({ ...pedidoLimite, limite: e.target.value })}
+                      inputMode="decimal"
+                      placeholder="ex.: 5000"
+                      className="mt-1 block w-full rounded border px-2 py-1.5 text-sm"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-gray-600">
+                    <input type="checkbox" checked={!!pedidoLimite.parcela} onChange={(e) => setPedidoLimite({ ...pedidoLimite, parcela: e.target.checked })} />
+                    O cliente vai pagar pelo menos 1 parcela adiantada
+                  </label>
+                  {pedidoLimite.parcela && (
+                    <label className="block text-xs font-semibold text-gray-600">
+                      Valor da parcela adiantada (R$)
+                      <input
+                        value={pedidoLimite.valorParcela}
+                        onChange={(e) => setPedidoLimite({ ...pedidoLimite, valorParcela: e.target.value })}
+                        inputMode="decimal"
+                        placeholder="ex.: 1200"
+                        className="mt-1 block w-full rounded border px-2 py-1.5 text-sm"
+                      />
+                    </label>
+                  )}
+                  {sugestaoLimite(pedidoLimite) != null && (
+                    <p className="rounded bg-emerald-50 px-2 py-1.5 text-xs text-emerald-800">
+                      Pela regra do financeiro, a sugestão é até{' '}
+                      <b>{sugestaoLimite(pedidoLimite).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b> (parcela de R$ 1.000 ou mais: +R$ 5.000; menor: até R$ 3.000). O financeiro analisa cada caso.
+                    </p>
+                  )}
+                  <label className="block text-xs font-semibold text-gray-600">
+                    Motivo
+                    <textarea
+                      rows={3}
+                      value={pedidoLimite.motivo}
+                      onChange={(e) => setPedidoLimite({ ...pedidoLimite, motivo: e.target.value })}
+                      placeholder="Por que o cliente precisa de mais limite?"
+                      className="mt-1 block w-full rounded border px-2 py-1.5 text-sm"
+                    />
+                  </label>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setPedidoLimite(null)} className="rounded px-3 py-1.5 text-xs font-semibold text-gray-600 ring-1 ring-gray-300">
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={enviarPedidoLimite}
+                      disabled={enviandoPedido}
+                      className="rounded bg-[#000638] px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {enviandoPedido ? 'Enviando…' : 'Enviar ao financeiro'}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>

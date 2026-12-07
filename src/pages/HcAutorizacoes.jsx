@@ -30,6 +30,7 @@ const TIPOS = {
   avancar_data: 'Avançar a data do caixa',
   desconto_faturamento: 'Desconto no faturamento',
   troca_cliente_faturamento: 'Troca de cliente no faturamento',
+  aumento_limite: 'Aumento de limite do cliente',
 };
 const SITUACOES = {
   pendente: { label: 'Pendente', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
@@ -61,7 +62,34 @@ function Detalhes({ detalhes }) {
   );
 }
 
+const brl = (v) => (v == null ? 'sem limite' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+/** Aumento de limite (Inadimplência MTM, João 07/12/2026): o que o vendedor pediu e a sugestão da regra. */
+function DetalhesLimite({ d }) {
+  const linhas = [
+    ['Cliente', `${d.clienteNome || ''} (${d.clienteCode})`],
+    ['Limite atual', brl(d.limiteAtual)],
+    ['Limite pedido', brl(d.limitePedido)],
+    ['Em aberto', brl(d.emAberto)],
+    ['Vencido', brl(d.vencido)],
+    ['Parcela adiantada', d.parcelaAdiantada ? (d.valorParcela ? brl(d.valorParcela) : 'sim') : 'não'],
+    ['Sugestão da regra', d.sugestao != null ? brl(d.sugestao) : '—'],
+    ['Representante / vendedor', [d.representante, d.vendedor].filter(Boolean).join(' · ') || '—'],
+  ];
+  return (
+    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-lg bg-gray-50 p-2 text-xs">
+      {linhas.map(([k, v]) => (
+        <React.Fragment key={k}>
+          <dt className="font-semibold text-gray-500">{k}</dt>
+          <dd className={`text-gray-800 ${k === 'Vencido' && Number(d.vencido) > 0 ? 'font-semibold text-rose-700' : ''}`}>{v}</dd>
+        </React.Fragment>
+      ))}
+    </dl>
+  );
+}
+
 function CardPendente({ a, onDecidido }) {
+  const ehLimite = a.tipo === 'aumento_limite';
+  const [limiteAprovar, setLimiteAprovar] = useState(ehLimite && a.detalhes?.limitePedido != null ? String(a.detalhes.limitePedido) : '');
   const [negando, setNegando] = useState(false);
   const [resposta, setResposta] = useState('');
   const [salvando, setSalvando] = useState(null);
@@ -75,7 +103,7 @@ function CardPendente({ a, onDecidido }) {
     setSalvando(decisao);
     setErro(null);
     try {
-      await apiJson(`${API}/${a.id}/decidir`, { method: 'POST', body: { decisao, resposta: resposta.trim() || null } });
+      await apiJson(`${API}/${a.id}/decidir`, { method: 'POST', body: { decisao, resposta: resposta.trim() || null, ...(ehLimite && decisao === 'aprovar' ? { limite: limiteAprovar } : {}) } });
       onDecidido();
     } catch (e) {
       setErro(e.message);
@@ -100,7 +128,20 @@ function CardPendente({ a, onDecidido }) {
         <span className="text-[10.5px] font-bold uppercase tracking-wide text-amber-700">Motivo: </span>
         {a.motivo}
       </p>
-      <Detalhes detalhes={a.detalhes} />
+      {ehLimite ? <DetalhesLimite d={a.detalhes || {}} /> : <Detalhes detalhes={a.detalhes} />}
+      {ehLimite && !negando && (
+        <label className="mt-2 flex items-center gap-2 text-xs text-gray-700">
+          <span className="font-semibold">Limite a aprovar (R$):</span>
+          <input
+            value={limiteAprovar}
+            onChange={(e) => setLimiteAprovar(e.target.value)}
+            inputMode="decimal"
+            className="h-8 w-36 rounded-lg border border-gray-300 px-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-200"
+            data-limite-aprovar
+          />
+          <span className="text-gray-500">ao aprovar, o limite do cliente muda na hora</span>
+        </label>
+      )}
       {negando && (
         <textarea
           autoFocus
