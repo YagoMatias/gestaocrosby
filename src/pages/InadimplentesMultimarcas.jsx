@@ -2158,7 +2158,7 @@ Crosby`;
     return valor || '';
   };
 
-  // Situação do cliente no TOTVS — o customerStatus da busca é a fonte
+  // Situação do cliente no cadastro do HeadCoach — o customerStatus é a fonte
   // confiável (a API não preenche isInactive na consulta)
   const estaInativo = (c) =>
     c.isInactive === true || /inativo/i.test(c.customerStatus || '');
@@ -2170,7 +2170,7 @@ Crosby`;
     setInativosErro(null);
     try {
       const resp = await fetch(
-        `${TotvsURL}multibrand-clients${refresh ? '?refresh=true' : ''}`,
+        `${HC_CR}multimarcas`,
       );
       if (!resp.ok) throw new Error(`Erro HTTP ${resp.status}`);
       const result = await resp.json();
@@ -2387,7 +2387,7 @@ Crosby`;
     });
   };
 
-  // Inativa no TOTVS todos os clientes selecionados na lista (sequencial)
+  // Inativa no HeadCoach todos os clientes selecionados na lista (sequencial)
   const inativarSelecionados = async () => {
     const clientes = clientesAgrupados.filter((c) =>
       clientesSelecionados.has(String(c.cd_cliente)),
@@ -2395,7 +2395,7 @@ Crosby`;
     if (clientes.length === 0) return;
     if (
       !window.confirm(
-        `INATIVAR ${clientes.length} cliente(s) no TOTVS?\n\nO campo Ativo/Inativo do cadastro de cada cliente será alterado.`,
+        `INATIVAR ${clientes.length} cliente(s) no HeadCoach?\n\nO campo Ativo/Inativo do cadastro de cada cliente será alterado.`,
       )
     )
       return;
@@ -2407,26 +2407,9 @@ Crosby`;
     for (let i = 0; i < clientes.length; i++) {
       const cliente = clientes[i];
       setProgressoInativacao(`${i + 1}/${clientes.length}`);
-      const doc = String(cliente.nr_cpfcnpj || '').replace(/\D/g, '');
-      if (doc.length !== 11 && doc.length !== 14) {
-        falhas.push(`${cliente.nm_cliente}: sem CPF/CNPJ válido`);
-        continue;
-      }
-      const isPJ = doc.length === 14;
       try {
-        const resp = await fetch(`${TotvsURL}cliente/toggle-inactive`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            personType: isPJ ? 'PJ' : 'PF',
-            [isPJ ? 'cnpj' : 'cpf']: doc,
-            isInactive: true,
-          }),
-        });
-        const result = await resp.json().catch(() => ({}));
-        if (!resp.ok || result.success === false) {
-          throw new Error(result.message || `Erro HTTP ${resp.status}`);
-        }
+        // inativa no cadastro do HeadCoach (João, 07/12/2026)
+        await apiJson(`/api/hc-cr/mtm/clientes/${cliente.cd_cliente}/situacao`, { method: 'POST', body: { inativo: true } });
         ok++;
         // Reflete na aba Clientes Inativos, se já carregada
         setClientesMultimarcas((prev) =>
@@ -2454,36 +2437,25 @@ Crosby`;
       type: falhas.length === 0 ? 'success' : 'error',
       message:
         falhas.length === 0
-          ? `${ok} cliente(s) inativado(s) no TOTVS com sucesso!`
+          ? `${ok} cliente(s) inativado(s) no HeadCoach com sucesso!`
           : `${ok} inativado(s), ${falhas.length} com erro.`,
     });
     setTimeout(() => setNotification(null), 5000);
   };
 
-  // Ativa/inativa o cliente no TOTVS
+  // Ativa/inativa o cliente no HeadCoach
   const alternarInativo = async (cliente, novoInativo) => {
     const acao = novoInativo ? 'INATIVAR' : 'ATIVAR';
     if (
       !window.confirm(
-        `${acao} o cliente ${cliente.name} (cód. ${cliente.code}) no TOTVS?`,
+        `${acao} o cliente ${cliente.name} (cód. ${cliente.code}) no HeadCoach?`,
       )
     )
       return;
     setTogglandoCliente(cliente.code);
     try {
-      const resp = await fetch(`${TotvsURL}cliente/toggle-inactive`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          personType: 'PJ',
-          cnpj: cliente.cnpj,
-          isInactive: novoInativo,
-        }),
-      });
-      const result = await resp.json().catch(() => ({}));
-      if (!resp.ok || result.success === false) {
-        throw new Error(result.message || `Erro HTTP ${resp.status}`);
-      }
+      // ativa/inativa no cadastro do HeadCoach (João, 07/12/2026)
+      await apiJson(`/api/hc-cr/mtm/clientes/${cliente.code}/situacao`, { method: 'POST', body: { inativo: novoInativo } });
       setClientesMultimarcas((prev) =>
         prev.map((c) =>
           c.code === cliente.code
@@ -2497,7 +2469,7 @@ Crosby`;
       );
       setNotification({
         type: 'success',
-        message: `Cliente ${cliente.name} ${novoInativo ? 'inativado' : 'ativado'} no TOTVS com sucesso!`,
+        message: `Cliente ${cliente.name} ${novoInativo ? 'inativado' : 'ativado'} no HeadCoach com sucesso!`,
       });
     } catch (err) {
       setNotification({
@@ -3724,7 +3696,7 @@ Crosby`;
                       onClick={inativarSelecionados}
                       disabled={inativandoMassa}
                       className="inline-flex items-center gap-2 px-4 py-2 bg-red-600 text-white text-xs font-medium rounded hover:bg-red-700 transition-colors disabled:opacity-60"
-                      title="Inativar no TOTVS todos os clientes selecionados"
+                      title="Inativar no HeadCoach todos os clientes selecionados"
                     >
                       {inativandoMassa ? (
                         <>
@@ -4312,7 +4284,7 @@ Crosby`;
               onClick={() => carregarStatusMultimarcas(true)}
               disabled={inativosLoading}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-[#000638] text-white text-xs font-medium rounded hover:opacity-90 transition disabled:opacity-60"
-              title="Atualizar status direto do TOTVS"
+              title="Atualizar a situação dos clientes (cadastro do HeadCoach)"
             >
               <ArrowClockwise size={13} weight="bold" />
               Atualizar
@@ -4354,7 +4326,7 @@ Crosby`;
                     }`}
                   >
                     <p className="text-[9px] uppercase tracking-wide opacity-70">
-                      {op.label} no TOTVS
+                      {op.label} no HeadCoach
                     </p>
                     <p className="text-sm font-bold">{op.qtd}</p>
                   </button>
@@ -4559,11 +4531,10 @@ Crosby`;
 
           {!inativosLoading && inativosCarregados && (
             <p className="text-xs text-gray-400 italic">
-              💡 A situação vem do cadastro do cliente no TOTVS. Os valores
+              💡 A situação vem do cadastro do cliente no HeadCoach. Os valores
               vencidos e a vencer usam as faturas carregadas na aba Lista. A
-              ação Ativar/Inativar grava direto no cadastro (campo
-              Ativo/Inativo); o desbloqueio de cliente PJ não é oferecido pela
-              API e continua manual no ERP.
+              ação Ativar/Inativar grava no cadastro do HeadCoach, e o TOTVS
+              não desfaz mais essa situação.
             </p>
           )}
         </div>
