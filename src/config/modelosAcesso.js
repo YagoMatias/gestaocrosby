@@ -16,6 +16,7 @@
 //   • DEMAIS .......... Solicitações Crosby, Minhas Solicitações, Marketing,
 //                       Transações, Ranking Faturamento, Minha Franquia
 //   • Todos: Home e Painel do Usuário.
+//   • FORMULÁRIO DE SOLICITAÇÕES: todos os usuários, MENOS franquia (Yago, 07/12/2026).
 //   • Página que vem junto de outra (PAGINAS_JUNTAS): quem tem o PDV Crosby,
 //     pela regra ou pelo Gerenciador, ganha o Link de Pagamento (Yago, 05/12/2026).
 // Quem está em mais de um setor soma as páginas. O que for liberado a mais
@@ -58,6 +59,8 @@ const solicitacoes = () =>
   paginasDe(solicitacoesCrosby).filter((p) => ['/solicitacoes-crosby', '/formulario-solicitacoes', '/minhas-solicitacoes'].includes(p));
 
 const BASE = ['/home', '/user-panel'];
+// Formulário de Solicitações: liberado para todo mundo, menos franquia (Yago, 07/12/2026)
+const FORMULARIO = '/formulario-solicitacoes';
 const RANKING = '/ranking-faturamento';
 
 export const PERFIS_TOTAL = ['owner', 'admin', 'user'];
@@ -77,6 +80,7 @@ export const MODELOS_ACESSO = [
       ...hc('Estoque'),
       ...comercialVarejo(),
       RANKING,
+      FORMULARIO,
       // a loja cancela a própria transação (Yago, 26/11/2026); acima de R$ 1.000 pede a senha do financeiro
       '/headcoach/cancelamento-transacao',
     ],
@@ -85,13 +89,13 @@ export const MODELOS_ACESSO = [
     id: 'expedicao',
     nome: 'Expedição',
     setores: ['EXPEDICAO'],
-    paginas: [...BASE, ...hc('Caixa'), ...hc('Transações'), ...hc('Clientes'), ...hc('Expedição'), ...hc('Estoque')],
+    paginas: [...BASE, ...hc('Caixa'), ...hc('Transações'), ...hc('Clientes'), ...hc('Expedição'), ...hc('Estoque'), FORMULARIO],
   },
   {
     id: 'revenda_multimarcas',
     nome: 'Multimarcas / Revenda',
     setores: ['MULTIMARCAS', 'REVENDA'],
-    paginas: [...BASE, ...paginasDe(comercialItems).filter((p) => p !== '/new-forecast'), ...hc('Transações'), ...hc('Clientes')],
+    paginas: [...BASE, ...paginasDe(comercialItems).filter((p) => p !== '/new-forecast'), ...hc('Transações'), ...hc('Clientes'), FORMULARIO],
   },
   // SPC (Yago, 07/12/2026): liberado para owner, admin, financeiro e o setor Multimarcas (só Multimarcas, não Revenda)
   {
@@ -151,5 +155,9 @@ export function comPaginasJuntas(paginas = []) {
 /** Páginas da regra para o usuário: '*' (tudo) ou a lista. */
 export function paginasDaRegra(role, nomesSetores = []) {
   if (acessoTotal(role, nomesSetores)) return '*';
-  return [...new Set(modelosDoUsuario(role, nomesSetores).flatMap((m) => m.paginas))];
+  const paginas = new Set(modelosDoUsuario(role, nomesSetores).flatMap((m) => m.paginas));
+  // Formulário de Solicitações: todo mundo menos franquia, mesmo quem está em setor sem ele no modelo
+  if (role === 'franquias') paginas.delete(FORMULARIO);
+  else paginas.add(FORMULARIO);
+  return [...paginas];
 }

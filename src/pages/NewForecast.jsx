@@ -59,14 +59,20 @@ const CANAIS_BASE = [
   // (chaves VEND_<código> do painel) e o clique na seta abre uma linha por
   // vendedor, com as mesmas colunas.
   //   metaDividida → meta de cada vendedor = meta do grupo ÷ nº de vendedores
-  //   metaSoma     → meta do grupo = soma das metas dos vendedores
+  //   metaSoma     → meta do grupo = soma das metas dos vendedores (cada
+  //                  linha de vendedor tem a sua meta editável)
+  //   metaHerdada  → (com metaSoma) vendedor sem meta própria salva parte da
+  //                  meta do grupo ÷ nº de vendedores — é como a REVENDA era
+  //                  antes, então os períodos já salvos não mudam
   {
     canal: 'REVENDA',
     fontes: ['VEND_161', 'VEND_165'],
     fontesLegado: ['REVENDA'],
     codes: [161, 165],
     meta: 165000,
-    metaDividida: true,
+    // meta por vendedor, igual MULTIMARCAS (Yago, 07/12/2026)
+    metaSoma: true,
+    metaHerdada: true,
     filhos: [
       {
         canal: 'REVENDA KLEITON',
@@ -88,6 +94,17 @@ const CANAIS_BASE = [
       rotulo: 'YAGO (até 05/10)',
       fonte: 'VEND_241_REV',
       code: 241,
+      semMeta: true,
+    },
+    // JHEMYSON (40) é vendedor de REVENDA desde 01/11/2026 (Yago, 07/12/2026):
+    // aqui entra o que ele vende para cliente que não é franquia, a partir
+    // dessa data (VEND_40_REV / drill '40_REV'). Ver canaisDoPeriodo.
+    filhoJhemyson: {
+      canal: 'REVENDA JHEMYSON',
+      rotulo: 'JHEMYSON (desde 01/11)',
+      fonte: 'VEND_40_REV',
+      code: '40_REV',
+      vendedor: 40,
       semMeta: true,
     },
   },
@@ -138,8 +155,9 @@ const CANAIS_BASE = [
         meta: 0,
       },
       // JHEMYSON (40) continua sendo o vendedor das FRANQUIAS; aqui entra só
-      // o que ele vende para cliente que não é franquia. `vendedor` é o
-      // código exibido; `code` é a chave do drill ('40_MTM').
+      // o que ele vendeu para cliente que não é franquia ATÉ 31/10/2026 (de
+      // 01/11 em diante ele é REVENDA). `vendedor` é o código exibido; `code`
+      // é a chave do drill ('40_MTM').
       {
         canal: 'MTM JHEMYSON',
         rotulo: 'MTM JHEMYSON',
@@ -183,10 +201,55 @@ const MTM_YAGO_DESDE = '2026-10-06';
 //   período inteiro antes da virada → só REVENDA
 //   período inteiro depois          → só MULTIMARCAS
 //   período que pega a virada       → nos dois (cada um com a sua parte)
+// JHEMYSON (40) fez o caminho contrário: de MULTIMARCAS para REVENDA em
+// 01/11/2026 (Yago, 07/12/2026). O backend divide por dia de venda
+// (VEND_40_MTM até 31/10 / VEND_40_REV de 01/11); mesma régua de linhas:
+//   período inteiro antes da virada → só MULTIMARCAS (MTM JHEMYSON)
+//   período inteiro depois          → só REVENDA (JHEMYSON, vendedor pleno)
+//   período que pega a virada       → nos dois (cada um com a sua parte)
+const REV_JHEMYSON_DESDE = '2026-11-01';
+const jhemysonNoPeriodo = (canais, ini, fim) => {
+  const soRev = String(ini || '') >= REV_JHEMYSON_DESDE;
+  const soMtm = String(fim || '') < REV_JHEMYSON_DESDE;
+  return canais.map((c) => {
+    if (c.canal === 'MULTIMARCAS') {
+      if (soRev)
+        return {
+          ...c,
+          fontes: c.fontes.filter((f) => f !== 'VEND_40_MTM'),
+          fontesLegado: c.fontesLegado.filter((f) => f !== 'MTM_JHEMYSON'),
+          codes: c.codes.filter((x) => x !== '40_MTM'),
+          filhos: c.filhos.filter((f) => f.code !== '40_MTM'),
+        };
+      if (!soMtm)
+        return {
+          ...c,
+          filhos: c.filhos.map((f) =>
+            f.code === '40_MTM' ? { ...f, rotulo: 'MTM JHEMYSON (até 31/10)' } : f,
+          ),
+        };
+      return c;
+    }
+    if (c.canal === 'REVENDA' && !soMtm) {
+      // depois da virada ele é vendedor pleno da revenda (entra na divisão
+      // da meta); no mês da virada é só a parte dos dias seguintes
+      const filho = soRev
+        ? { ...c.filhoJhemyson, rotulo: 'JHEMYSON', semMeta: false }
+        : c.filhoJhemyson;
+      return {
+        ...c,
+        fontes: [...c.fontes, 'VEND_40_REV'],
+        codes: [...c.codes, '40_REV'],
+        filhos: [...c.filhos, filho],
+      };
+    }
+    return c;
+  });
+};
 const canaisDoPeriodo = (ini, fim) => {
   const soMtm = String(ini || '') >= MTM_YAGO_DESDE;
   const soRev = String(fim || '') < MTM_YAGO_DESDE;
-  return CANAIS_BASE.map((c) => {
+  const base = CANAIS_BASE.map((c) => {
     if (c.canal === 'MULTIMARCAS' && soRev)
       return {
         ...c,
@@ -209,6 +272,7 @@ const canaisDoPeriodo = (ini, fim) => {
     }
     return c;
   });
+  return jhemysonNoPeriodo(base, ini, fim);
 };
 
 // Linhas antigas de cartão por estado — somadas na linha única CARTÕES
@@ -908,15 +972,26 @@ const NewForecast = () => {
 
   const metaValue = (c) => {
     if (c.metaSoma)
-      return (c.filhos || []).reduce((a, f) => a + parseNum(metaValue(f)), 0);
+      return (c.filhos || []).reduce((a, f) => a + metaFilho(c, f), 0);
     const salva = store.metas?.[c.canal];
     if (salva !== undefined && salva !== null && salva !== '') return salva;
     // Meta padrão é mensal: período de vários meses soma uma por mês
     return (c.meta ?? 0) * nMeses;
   };
   // Meta do vendedor: a dele, ou a do grupo dividida igualmente
+  const metaSalva = (c) => {
+    const v = store.metas?.[c.canal];
+    return v !== undefined && v !== null && v !== '' ? v : null;
+  };
   const metaFilho = (pai, filho) => {
-    if (filho.semMeta) return 0; // vendedor em transição (saindo do canal)
+    if (pai.metaSoma && metaSalva(filho) !== null) return parseNum(metaSalva(filho));
+    if (filho.semMeta) return 0; // vendedor em transição (saindo/entrando no canal)
+    if (pai.metaHerdada) {
+      // sem meta própria: a do grupo (salva ou padrão) dividida pelos plenos
+      const grupo = metaSalva(pai) ?? (pai.meta ?? 0) * nMeses;
+      const quantos = (pai.filhos || []).filter((f) => !f.semMeta).length || 1;
+      return parseNum(grupo) / quantos;
+    }
     if (!pai.metaDividida) return parseNum(metaValue(filho));
     const quantos = (pai.filhos || []).filter((f) => !f.semMeta).length || 1;
     return parseNum(metaValue(pai)) / quantos;
@@ -2258,7 +2333,7 @@ const NewForecast = () => {
                               </p>
                             ) : (
                               <MoneyInput
-                                value={metaValue(f)}
+                                value={metaSalva(f) ?? metaFilho(c, f)}
                                 onChange={(v) => setMeta(f, v)}
                               />
                             )}

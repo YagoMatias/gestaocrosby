@@ -23,7 +23,8 @@ import { TotvsURL } from '../../config/constants';
 // ─── configuração dos canais (visual único do projeto, muda só o ícone) ──────
 export const CANAIS_COMPETICAO = {
   varejo: { titulo: 'Varejo', icon: Storefront },
-  revenda: { titulo: 'Revenda', icon: Package, codes: [161, 241, 165] },
+  // '40_REV' = JHEMYSON (40) na revenda, vendas de 01/11/2026 em diante
+  revenda: { titulo: 'Revenda', icon: Package, codes: [161, 241, 165, '40_REV'] },
   // '40_MTM' / '40_FRQ' = JHEMYSON (40) separado pelo cliente no backend:
   // multimarcas recebe o que ele vende fora das franquias.
   multimarcas: {
