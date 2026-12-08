@@ -1043,7 +1043,7 @@ const ModalAdiantamentos = ({ onClose }) => {
   });
   const total = visiveis.reduce((s, i) => s + i.valor, 0);
   const exportar = () => {
-    const rows = visiveis.map((i) => ({ Data: fmtData(i.data), Fornecedor: i.fornecedor, 'CPF/CNPJ': i.fornecedorDoc, Valor: i.valor, Empresa: i.empresa, Banco: i.banco, Conta: i.conta, Observação: i.observacao, 'Marcado por': i.usuario, 'Marcado em': i.marcadoEm ? String(i.marcadoEm).slice(0, 16).replace('T', ' ') : '' }));
+    const rows = visiveis.map((i) => ({ Data: fmtData(i.data), Fornecedor: i.fornecedor, 'CPF/CNPJ': i.fornecedorDoc, Valor: i.valor, Empresa: i.empresa, Banco: i.banco, Conta: i.conta, Observação: i.observacao, 'Marcado por': i.usuario ? autorExibicao(i.usuario) : '', 'Conciliado em': i.marcadoEm ? String(i.marcadoEm).slice(0, 16).replace('T', ' ') : '' }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Adiantamentos');
     const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -1086,6 +1086,7 @@ const ModalAdiantamentos = ({ onClose }) => {
                   <Th>Empresa / conta</Th>
                   <Th>Observação</Th>
                   <Th>Marcado por</Th>
+                  <Th>Conciliado em</Th>
                 </tr>
               </thead>
               <tbody>
@@ -1102,12 +1103,13 @@ const ModalAdiantamentos = ({ onClose }) => {
                       <div className="text-[10px] text-gray-400">{i.banco} · {i.conta}</div>
                     </td>
                     <td className="px-3 py-1.5">{i.observacao || '—'}</td>
-                    <td className="px-3 py-1.5 whitespace-nowrap">{i.usuario || '—'}</td>
+                    <td className="px-3 py-1.5 whitespace-nowrap">{i.usuario ? autorExibicao(i.usuario) : '—'}</td>
+                    <td className="px-3 py-1.5 whitespace-nowrap text-gray-600">{i.marcadoEm ? String(i.marcadoEm).slice(0, 16).replace('T', ' ') : '—'}</td>
                   </tr>
                 ))}
                 {!visiveis.length && (
                   <tr>
-                    <td colSpan={6} className="p-6 text-center text-gray-400">
+                    <td colSpan={7} className="p-6 text-center text-gray-400">
                       Nenhum adiantamento a fornecedor marcado ainda. No extrato da conta, use Justificar → "Adiantamento a fornecedor".
                     </td>
                   </tr>
@@ -1846,6 +1848,34 @@ const ModalExtrato = ({ linha: c, resumo, de, ate, onClose, onConciliarConta, on
       setOcupado(null);
     }
   };
+  // Adiantamento a fornecedor em lote: marca as saídas selecionadas como
+  // conciliação MANUAL (sem nota fiscal ainda); o fornecedor de cada uma é a
+  // contraparte do Pix. Ficam listadas em "Adiantamentos a fornecedor".
+  const mandarAdiantamento = async () => {
+    const saidas = (r.lancamentos || []).filter((l) => selLinhas.includes(l.id) && l.valor < 0 && l.pendente);
+    if (!saidas.length) return;
+    const semForn = saidas.filter((l) => !(l.contraparte_nome || l.nomeExibicao || '').trim()).length;
+    if (!window.confirm(`Marcar ${saidas.length - semForn} saída(s) como ADIANTAMENTO A FORNECEDOR (pagamento sem nota fiscal ainda)? O fornecedor de cada uma será a contraparte do Pix.${semForn ? `\n\n${semForn} sem nome de fornecedor ficam de fora.` : ''}`)) return;
+    setOcupado('lote');
+    try {
+      for (const l of saidas) {
+        const fornecedor = (l.contraparte_nome || l.nomeExibicao || '').trim();
+        if (!fornecedor) continue;
+        await salvar(
+          l.id,
+          'MANUAL',
+          { tipo: 'ADIANTAMENTO_FORNECEDOR', fornecedor, fornecedorDoc: l.contraparte_doc || null, observacao: null, valor: Math.abs(l.valor), data: l.data },
+          `ADIANTAMENTO A FORNECEDOR — ${fornecedor} (sem nota fiscal)`,
+          null,
+        );
+      }
+      setSelLinhas([]);
+    } catch (e) {
+      setErroModal(e.message);
+    } finally {
+      setOcupado(null);
+    }
+  };
   const [busca, setBusca] = useState('');
   // conciliar ENTRADAS pelo CSV do extrato Stone (antecipações/recebíveis/Pix) — João, 09/11/2026
   const csvRef = useRef(null);
@@ -2374,6 +2404,19 @@ const ModalExtrato = ({ linha: c, resumo, de, ate, onClose, onConciliarConta, on
               ))}
               <button onClick={() => setSelLinhas([])} className="ml-1 text-purple-700 hover:underline">
                 limpar
+              </button>
+            </span>
+          )}
+          {(r.lancamentos || []).some((l) => selLinhas.includes(l.id) && l.valor < 0) && (
+            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-teal-50 border border-teal-200 text-[11px] text-teal-900">
+              {(r.lancamentos || []).filter((l) => selLinhas.includes(l.id) && l.valor < 0).length} saída(s) marcada(s) →
+              <button
+                onClick={mandarAdiantamento}
+                disabled={ocupado === 'lote'}
+                className="px-2 py-0.5 rounded bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-50 font-medium"
+                title="Marca as saídas selecionadas como adiantamento a fornecedor (pagamento sem nota fiscal ainda); o fornecedor de cada uma é a contraparte do Pix. Ficam listadas em Adiantamentos a fornecedor."
+              >
+                Adiantamento a fornecedor
               </button>
             </span>
           )}
