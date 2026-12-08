@@ -25,9 +25,12 @@ const ALTURA_MINIMA = 'max(600px, calc(100vh - 130px))';
 // Visual reorganizado (João, 08/12/2026): campos e botões maiores (mais fáceis de clicar),
 // linhas alinhadas e Consulta / Consultas feitas / Log em abas.
 const labelCls = 'mb-1 block text-xs font-semibold text-[#000638]';
-const inputCls = 'h-10 w-full rounded-lg border border-gray-300 bg-[#f8f9fb] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30 disabled:bg-gray-100 disabled:text-gray-400';
+// mb-0 e py-0: o index.css põe mb-4/p-2 em todo <input> e desalinhava a linha com o <select>
+const inputCls = 'mb-0 block h-10 w-full rounded-lg border border-gray-300 bg-[#f8f9fb] px-3 py-0 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30 disabled:bg-gray-100 disabled:text-gray-400';
 const btnBuscar = 'inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#000638] px-5 text-sm font-bold text-white hover:bg-[#fe0000] disabled:opacity-40';
 const btnPeq = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ring-1 ring-gray-300 bg-white text-[#000638] hover:bg-gray-50 disabled:opacity-40';
+// informações extras recomendadas: análise do score em 12 meses (77) e em 3 meses (78)
+const INSUMOS_RECOMENDADOS = [77, 78];
 const th = 'px-3 py-2 text-left text-xs font-semibold';
 const td = 'px-3 py-2 align-middle';
 const digitos = (v) => String(v || '').replace(/\D/g, '');
@@ -459,7 +462,12 @@ export default function HcSpcConsulta() {
     const p = produtos.find((x) => String(x.codigo) === salvo) || produtos.find((x) => x.codigo === 325) || produtos[0];
     setProduto(String(p.codigo));
   }, [produtos, prodSel, tipo]);
-  useEffect(() => setInsumos([]), [produto]);
+  // RECOMENDADO (Yago, 08/12/2026): itens 77 e 78 já marcados quando o produto oferece —
+  // juntos mostram a análise do score do cliente em 12 meses e em 3 meses.
+  useEffect(() => {
+    const disponiveis = new Set((prodSel?.insumos || []).map((i) => Number(i.codigo)));
+    setInsumos(INSUMOS_RECOMENDADOS.filter((c) => disponiveis.has(c)));
+  }, [produto]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const carregarHistorico = async (documentoFiltro = '') => {
     setCarregandoHist(true);
@@ -621,18 +629,61 @@ export default function HcSpcConsulta() {
               </button>
             </div>
           </div>
+          {/* recomendado sempre à vista (Yago, 08/12/2026) */}
+          {prodSel?.insumos?.some((i) => INSUMOS_RECOMENDADOS.includes(Number(i.codigo))) && (
+            <div data-recomendado className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-900 ring-1 ring-emerald-200">
+              <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-white">Recomendado</span>
+              <span>
+                Itens <b>77</b> e <b>78</b>: juntos mostram a análise do <b>score do cliente em 12 meses e em 3 meses</b>.{' '}
+                {INSUMOS_RECOMENDADOS.every((c) => insumos.includes(c)) ? 'Já estão marcados.' : 'Não estão marcados.'}
+              </span>
+              {!INSUMOS_RECOMENDADOS.every((c) => insumos.includes(c)) && (
+                <button type="button" onClick={() => setInsumos((l) => [...new Set([...l, ...INSUMOS_RECOMENDADOS.filter((c) => prodSel.insumos.some((i) => Number(i.codigo) === c))])])} className={`${btnPeq} ml-auto`}>
+                  Marcar 77 e 78
+                </button>
+              )}
+            </div>
+          )}
           {verInsumos && prodSel?.insumos?.length > 0 && (
-            <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-amber-800">
-                <Warning size={14} /> Informações extras do produto {prodSel.codigo}: cada uma pode ser cobrada à parte pela CDL. Marque só o que precisar.
+            <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                  <Warning size={14} weight="fill" /> Informações extras do produto {prodSel.codigo}: cada uma pode ser cobrada à parte pela CDL. Marque só o que precisar.
+                </span>
+                <span className="ml-auto text-xs font-semibold text-[#000638]">{insumos.length} marcada(s)</span>
+                {insumos.length > 0 && (
+                  <button type="button" onClick={() => setInsumos([])} className={btnPeq}>
+                    Desmarcar todas
+                  </button>
+                )}
               </div>
-              <div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
-                {prodSel.insumos.map((i) => (
-                  <label key={i.codigo} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs text-[#000638] hover:bg-white">
-                    <input type="checkbox" className="h-4 w-4" checked={insumos.includes(i.codigo)} onChange={(e) => setInsumos((l) => (e.target.checked ? [...l, i.codigo] : l.filter((x) => x !== i.codigo)))} />
-                    <span className="w-10 shrink-0 text-gray-400">{i.codigo}</span> {i.nome}
-                  </label>
-                ))}
+              {/* cartões clicáveis: nome com a primeira letra maiúscula, código num selo à direita (João, 08/12/2026) */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {[...prodSel.insumos]
+                  .sort((a, b) => Number(INSUMOS_RECOMENDADOS.includes(Number(b.codigo))) - Number(INSUMOS_RECOMENDADOS.includes(Number(a.codigo))))
+                  .map((i) => {
+                  const marcado = insumos.includes(i.codigo);
+                  const recomendado = INSUMOS_RECOMENDADOS.includes(Number(i.codigo));
+                  const nome = String(i.nome || '').replace(/_/g, ' ').trim();
+                  return (
+                    <label
+                      key={i.codigo}
+                      className={`flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-[13px] transition ${marcado ? 'border-[#000638] bg-indigo-50 text-[#000638] shadow-sm' : 'border-gray-200 bg-white text-gray-700 hover:border-gray-400'}`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="mb-0 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 p-0 accent-[#000638]"
+                        checked={marcado}
+                        onChange={(e) => setInsumos((l) => (e.target.checked ? [...l, i.codigo] : l.filter((x) => x !== i.codigo)))}
+                      />
+                      <span className={`min-w-0 flex-1 leading-snug ${marcado ? 'font-semibold' : ''}`}>
+                        {nome.charAt(0).toUpperCase() + nome.slice(1)}
+                        {recomendado && <span className="ml-1.5 rounded-full bg-emerald-600 px-1.5 py-px align-middle text-[9.5px] font-bold uppercase text-white">Recomendado</span>}
+                      </span>
+                      <span className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10.5px] ${marcado ? 'bg-[#000638] text-white' : 'bg-gray-100 text-gray-500'}`}>{i.codigo}</span>
+                    </label>
+                  );
+                })}
               </div>
             </div>
           )}

@@ -19,10 +19,15 @@ import { apiJson } from '../utils/apiAuth';
 const API = '/api/hc/spc';
 const ALTURA_MINIMA = 'max(600px, calc(100vh - 130px))';
 const POR_PAGINA = 100;
-const labelCls = 'mb-0.5 block text-xs font-semibold text-[#000638]';
-const inputCls = 'h-7 w-full rounded border border-gray-300 bg-[#f8f9fb] px-2 text-xs focus:outline-none focus:ring-1 focus:ring-[#000638]/40';
-const btnBuscar = 'inline-flex h-7 items-center justify-center gap-1.5 rounded bg-[#000638] px-4 text-xs font-bold text-white hover:bg-[#fe0000] disabled:opacity-40';
-const btnPeq = 'inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-semibold ring-1 ring-gray-300 bg-white text-[#000638] hover:bg-gray-50 disabled:opacity-40';
+// Mesmo visual da Consulta SPC (Yago, 08/12/2026): campos e botões de 40px, linhas alinhadas,
+// tabelas com o mesmo espaçamento e as listas em abas. mb-0/py-0: o index.css põe mb-4/p-2 em todo <input>.
+const labelCls = 'mb-1 block text-xs font-semibold text-[#000638]';
+const inputCls = 'mb-0 block h-10 w-full rounded-lg border border-gray-300 bg-[#f8f9fb] px-3 py-0 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30 disabled:bg-gray-100 disabled:text-gray-400';
+const btnBuscar = 'inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#000638] px-5 text-sm font-bold text-white hover:bg-[#fe0000] disabled:opacity-40';
+const btnPeq = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ring-1 ring-gray-300 bg-white text-[#000638] hover:bg-gray-50 disabled:opacity-40';
+const th = 'px-3 py-2 text-left text-xs font-semibold';
+const td = 'px-3 py-2 align-middle';
+const chk = 'mb-0 h-4 w-4 cursor-pointer rounded border-gray-300 p-0 accent-[#000638] disabled:cursor-not-allowed disabled:opacity-40';
 const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtData = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
 const fmtDataHora = (d) => (d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -98,20 +103,20 @@ function ModalCliente({ cliente, naturezas, nomeEmpresa, onFechar, onEnviar, env
               </span>
             </div>
             <div className="overflow-x-auto rounded border border-gray-200">
-              <table className="w-full whitespace-nowrap text-[11px]">
+              <table className="w-full whitespace-nowrap text-xs">
                 <thead>
-                  <tr className="bg-gray-100 text-left text-[#000638]">
-                    <th className="w-6 px-2 py-1" />
-                    <th className="px-2 py-1">Empresa</th>
-                    <th className="px-2 py-1">Fatura</th>
-                    <th className="px-2 py-1">Parc.</th>
-                    <th className="px-2 py-1">NF</th>
-                    <th className="px-2 py-1">Emissão</th>
-                    <th className="px-2 py-1">Vencimento</th>
-                    <th className="px-2 py-1 text-right">Dias</th>
-                    <th className="px-2 py-1 text-right">Valor</th>
-                    <th className="px-2 py-1">Contrato SPC</th>
-                    <th className="px-2 py-1">SPC</th>
+                  <tr className="bg-gray-100 text-[#000638]">
+                    <th className={`${th} w-10`} />
+                    <th className={th}>Empresa</th>
+                    <th className={th}>Fatura</th>
+                    <th className={th}>Parc.</th>
+                    <th className={th}>NF</th>
+                    <th className={th}>Emissão</th>
+                    <th className={th}>Vencimento</th>
+                    <th className={`${th} text-right`}>Dias</th>
+                    <th className={`${th} text-right`}>Valor</th>
+                    <th className={th}>Contrato SPC</th>
+                    <th className={th}>SPC</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -119,21 +124,21 @@ function ModalCliente({ cliente, naturezas, nomeEmpresa, onFechar, onEnviar, env
                     const ja = t.spc?.situacao === 'enviado';
                     return (
                       <tr key={t.id} className="border-t border-gray-100">
-                        <td className="px-2 py-1">
-                          <input type="checkbox" disabled={ja || !podeEnviar} checked={!ja && marcados.has(t.id)} onChange={() => alternar(t.id)} />
+                        <td className={td}>
+                          <input type="checkbox" className={chk} disabled={ja || !podeEnviar} checked={!ja && marcados.has(t.id)} onChange={() => alternar(t.id)} />
                         </td>
-                        <td className="px-2 py-1" title={nomeEmpresa[t.empresa] || ''}>
+                        <td className={td} title={nomeEmpresa[t.empresa] || ''}>
                           {t.empresa}
                         </td>
-                        <td className="px-2 py-1">{t.fatura}</td>
-                        <td className="px-2 py-1">{t.parcela ?? '—'}</td>
-                        <td className="px-2 py-1">{t.nf || '—'}</td>
-                        <td className="px-2 py-1">{fmtData(t.emissao)}</td>
-                        <td className="px-2 py-1">{fmtData(t.vencimento)}</td>
-                        <td className="px-2 py-1 text-right">{t.dias}</td>
-                        <td className="px-2 py-1 text-right font-semibold">{fmtBRL(t.valor)}</td>
-                        <td className="px-2 py-1 font-mono">{t.contrato}</td>
-                        <td className="px-2 py-1">
+                        <td className={td}>{t.fatura}</td>
+                        <td className={td}>{t.parcela ?? '—'}</td>
+                        <td className={td}>{t.nf || '—'}</td>
+                        <td className={td}>{fmtData(t.emissao)}</td>
+                        <td className={td}>{fmtData(t.vencimento)}</td>
+                        <td className={`${td} text-right tabular-nums`}>{t.dias}</td>
+                        <td className={`${td} text-right font-semibold tabular-nums`}>{fmtBRL(t.valor)}</td>
+                        <td className={`${td} font-mono`}>{t.contrato}</td>
+                        <td className={td}>
                           <SeloSpc spc={t.spc} />
                           {t.spc?.situacao === 'erro' && <div className="max-w-[260px] truncate text-[10px] text-amber-800">{t.spc.erro}</div>}
                         </td>
@@ -143,12 +148,12 @@ function ModalCliente({ cliente, naturezas, nomeEmpresa, onFechar, onEnviar, env
                 </tbody>
               </table>
             </div>
-            <div className="mt-2 flex items-center justify-end gap-2">
-              <span className="text-[11px] text-gray-600">
-                {marcados.size} marcada(s) · {fmtBRL(totalMarcado)}
+            <div className="mt-3 flex items-center justify-end gap-3">
+              <span className="text-xs text-gray-600">
+                {marcados.size} marcada(s) · <b className="text-[#000638]">{fmtBRL(totalMarcado)}</b>
               </span>
               <button type="button" className={btnBuscar} disabled={!podeEnviar || !marcados.size || enviando} onClick={() => onEnviar([...marcados])}>
-                {enviando ? <Spinner size={13} className="animate-spin" /> : <PaperPlaneTilt size={13} weight="bold" />} ENVIAR AO SPC
+                {enviando ? <Spinner size={15} className="animate-spin" /> : <PaperPlaneTilt size={15} weight="bold" />} ENVIAR AO SPC
               </button>
             </div>
           </div>
@@ -161,34 +166,34 @@ function ModalCliente({ cliente, naturezas, nomeEmpresa, onFechar, onEnviar, env
               <div className="text-[11px] text-gray-400">Nunca enviado ao SPC.</div>
             ) : (
               <div className="overflow-x-auto rounded border border-gray-200">
-                <table className="w-full whitespace-nowrap text-[11px]">
+                <table className="w-full whitespace-nowrap text-xs">
                   <thead>
-                    <tr className="bg-gray-100 text-left text-[#000638]">
-                      <th className="px-2 py-1">Contrato</th>
-                      <th className="px-2 py-1">Vencimento</th>
-                      <th className="px-2 py-1 text-right">Valor</th>
-                      <th className="px-2 py-1">Natureza</th>
-                      <th className="px-2 py-1">Situação</th>
-                      <th className="px-2 py-1">Enviado</th>
-                      <th className="px-2 py-1">Baixado</th>
+                    <tr className="bg-gray-100 text-[#000638]">
+                      <th className={th}>Contrato</th>
+                      <th className={th}>Vencimento</th>
+                      <th className={`${th} text-right`}>Valor</th>
+                      <th className={th}>Natureza</th>
+                      <th className={th}>Situação</th>
+                      <th className={th}>Enviado</th>
+                      <th className={th}>Baixado</th>
                     </tr>
                   </thead>
                   <tbody>
                     {hist.negativacoes.map((n) => (
                       <tr key={n.id} className="border-t border-gray-100">
-                        <td className="px-2 py-1 font-mono">{n.contrato}</td>
-                        <td className="px-2 py-1">{fmtData(n.vencimento)}</td>
-                        <td className="px-2 py-1 text-right">{fmtBRL(n.valor)}</td>
-                        <td className="px-2 py-1">
+                        <td className={`${td} font-mono`}>{n.contrato}</td>
+                        <td className={td}>{fmtData(n.vencimento)}</td>
+                        <td className={`${td} text-right tabular-nums`}>{fmtBRL(n.valor)}</td>
+                        <td className={td}>
                           {n.natureza} {n.naturezaNome || ''}
                         </td>
-                        <td className="px-2 py-1">
+                        <td className={td}>
                           <SeloSpc spc={{ situacao: n.situacao, em: n.enviado_em, erro: n.erro }} />
                         </td>
-                        <td className="px-2 py-1">
+                        <td className={td}>
                           {fmtDataHora(n.enviado_em)} · {n.enviado_por}
                         </td>
-                        <td className="px-2 py-1">{n.baixado_em ? `${fmtDataHora(n.baixado_em)} · ${n.baixado_por} · ${n.motivoBaixaNome || n.motivo_baixa}` : '—'}</td>
+                        <td className={td}>{n.baixado_em ? `${fmtDataHora(n.baixado_em)} · ${n.baixado_por} · ${n.motivoBaixaNome || n.motivo_baixa}` : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -220,6 +225,8 @@ export default function HcSpcNegativacao() {
   const [aberto, setAberto] = useState(null);
   const [pagina, setPagina] = useState(1);
   const [baixando, setBaixando] = useState(null);
+  // abas (Yago, 08/12/2026): inadimplentes a enviar e pagos para tirar do SPC, uma de cada vez
+  const [aba, setAba] = useState('inadimplentes');
 
   useEffect(() => {
     apiJson(`${API}/status`)
@@ -371,15 +378,15 @@ export default function HcSpcNegativacao() {
 
         {status && !status.configurado && <div className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-300">O SPC ainda não está configurado no servidor.</div>}
 
-        <div className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
-          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-4 lg:grid-cols-8">
-            <div className="col-span-2 lg:col-span-3">
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-6 lg:grid-cols-12">
+            <div className="col-span-2 md:col-span-4 lg:col-span-5">
               <label className={labelCls}>Empresas</label>
               <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} autoSelectAll />
             </div>
-            <div>
+            <div className="col-span-2 md:col-span-2 lg:col-span-2">
               <button type="button" onClick={buscar} disabled={carregando || !codigosPermitidos.length} className={`${btnBuscar} w-full`}>
-                {carregando ? <Spinner size={13} className="animate-spin" /> : <MagnifyingGlass size={13} weight="bold" />} BUSCAR
+                {carregando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
               </button>
             </div>
           </div>
@@ -423,12 +430,13 @@ export default function HcSpcNegativacao() {
                   onClick={() => {
                     setMostrar(k);
                     setPagina(1);
+                    setAba('inadimplentes');
                   }}
-                  className={`rounded-lg border bg-white p-2 text-left shadow-sm ${mostrar === k ? 'border-[#000638] ring-1 ring-[#000638]' : 'border-gray-200 hover:border-gray-300'}`}
+                  className={`rounded-xl border bg-white px-4 py-3 text-left shadow-sm transition ${mostrar === k && aba === 'inadimplentes' ? 'border-[#000638] ring-2 ring-[#000638]/30' : 'border-gray-200 hover:border-gray-400'}`}
                 >
-                  <div className="text-[11px] font-semibold text-gray-500">{t}</div>
-                  <div className="text-sm font-bold text-[#000638]">{a}</div>
-                  <div className="text-[11px] text-gray-600">{b}</div>
+                  <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">{t}</div>
+                  <div className="mt-1 text-lg font-bold text-[#000638]">{a}</div>
+                  <div className="text-xs text-gray-600">{b}</div>
                 </button>
               ))}
             </div>
@@ -439,13 +447,35 @@ export default function HcSpcNegativacao() {
               </div>
             )}
 
-            <div className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
-              <div className="mb-2 flex flex-wrap items-end gap-2">
-                <div className="w-64">
+            {/* abas: inadimplentes e pagos para tirar do SPC */}
+            <div className="flex gap-1 self-start rounded-xl bg-white p-1 shadow-sm ring-1 ring-gray-200" role="tablist">
+              {[
+                { k: 'inadimplentes', label: 'Inadimplentes', icon: Prohibit, qtd: lista.length },
+                { k: 'pagos', label: 'Pagos — tirar do SPC', icon: ArrowCounterClockwise, qtd: dados.paraBaixar.length },
+              ].map((t) => (
+                <button
+                  key={t.k}
+                  type="button"
+                  role="tab"
+                  aria-selected={aba === t.k}
+                  data-aba={t.k}
+                  onClick={() => setAba(t.k)}
+                  className={`inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-bold ${aba === t.k ? 'bg-[#000638] text-white' : 'text-[#000638] hover:bg-gray-100'}`}
+                >
+                  <t.icon size={16} weight="bold" /> {t.label}
+                  <span className={`rounded-full px-2 text-[11px] ${aba === t.k ? 'bg-white/20' : 'bg-gray-200 text-gray-600'}`}>{t.qtd}</span>
+                </button>
+              ))}
+            </div>
+
+            {aba === 'inadimplentes' && (
+            <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+              <div className="mb-3 grid grid-cols-2 items-end gap-3 md:grid-cols-6 lg:grid-cols-12">
+                <div className="col-span-2 md:col-span-3 lg:col-span-3">
                   <label className={labelCls}>Cliente, código ou CPF/CNPJ</label>
                   <input value={busca} onChange={(e) => (setBusca(e.target.value), setPagina(1))} className={inputCls} />
                 </div>
-                <div className="w-40">
+                <div className="col-span-2 md:col-span-3 lg:col-span-2">
                   <label className={labelCls}>Canal</label>
                   <select value={canal} onChange={(e) => (setCanal(e.target.value), setPagina(1))} className={inputCls}>
                     <option value="">Todos</option>
@@ -454,7 +484,7 @@ export default function HcSpcNegativacao() {
                     ))}
                   </select>
                 </div>
-                <div className="w-72">
+                <div className="col-span-2 md:col-span-6 lg:col-span-4">
                   <label className={labelCls}>Natureza da dívida no envio</label>
                   <select value={natureza} onChange={(e) => setNatureza(e.target.value)} className={inputCls}>
                     <option value="">Padrão pelo canal (BlueCred 101 · Franquias/MTM/Revenda 51 · demais 52)</option>
@@ -465,42 +495,43 @@ export default function HcSpcNegativacao() {
                     ))}
                   </select>
                 </div>
-                <div className="ml-auto flex items-center gap-2">
-                  <span className="text-[11px] text-gray-600">
-                    {marcados.size} cliente(s) · {titulosSelecionados.length} fatura(s) · {fmtBRL(valorSelecionado)}
-                  </span>
-                  <button type="button" className={btnPeq} onClick={exportar} disabled={!lista.length}>
-                    <DownloadSimple size={12} /> Excel
+                <div className="col-span-2 flex gap-2 md:col-span-6 lg:col-span-3">
+                  <button type="button" className={`${btnPeq} h-10`} onClick={exportar} disabled={!lista.length} title="Baixar a lista filtrada em Excel">
+                    <DownloadSimple size={14} /> Excel
                   </button>
-                  <button type="button" data-enviar className={btnBuscar} disabled={!titulosSelecionados.length || enviando || !status?.configurado} onClick={() => enviar(titulosSelecionados, `${marcados.size} cliente(s)`)}>
-                    {enviando ? <Spinner size={13} className="animate-spin" /> : <PaperPlaneTilt size={13} weight="bold" />} ENVIAR AO SPC
+                  <button type="button" data-enviar className={`${btnBuscar} flex-1`} disabled={!titulosSelecionados.length || enviando || !status?.configurado} onClick={() => enviar(titulosSelecionados, `${marcados.size} cliente(s)`)}>
+                    {enviando ? <Spinner size={15} className="animate-spin" /> : <PaperPlaneTilt size={15} weight="bold" />} ENVIAR AO SPC
                   </button>
                 </div>
               </div>
+              <p className="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600 ring-1 ring-gray-200">
+                Selecionados: <b className="text-[#000638]">{marcados.size} cliente(s)</b> · {titulosSelecionados.length} fatura(s) · <b className="text-[#000638]">{fmtBRL(valorSelecionado)}</b> · clique na linha para ver as faturas do cliente
+              </p>
 
               <div className="overflow-x-auto">
-                <table className="w-full whitespace-nowrap text-[11px]">
+                <table className="w-full whitespace-nowrap text-xs">
                   <thead>
-                    <tr className="bg-[#000638] text-left text-white">
-                      <th className="w-6 px-2 py-1">
+                    <tr className="bg-[#000638] text-white">
+                      <th className={`${th} w-10`}>
                         <input
                           type="checkbox"
+                          className={chk}
                           title="Marcar todos os que podem ser enviados (lista filtrada)"
                           checked={todosMarcados}
                           onChange={() => setMarcados(todosMarcados ? new Set() : new Set(elegiveis.map((c) => c.cliente_code)))}
                         />
                       </th>
-                      <th className="px-2 py-1">Código</th>
-                      <th className="px-2 py-1">Cliente</th>
-                      <th className="px-2 py-1">CPF/CNPJ</th>
-                      <th className="px-2 py-1">Canal</th>
-                      <th className="px-2 py-1">Cidade/UF</th>
-                      <th className="px-2 py-1 text-right">Faturas</th>
-                      <th className="px-2 py-1 text-right">Valor</th>
-                      <th className="px-2 py-1 text-right">Maior atraso</th>
-                      <th className="px-2 py-1 text-right">No SPC</th>
-                      <th className="px-2 py-1 text-right">A enviar</th>
-                      <th className="px-2 py-1">Cadastro</th>
+                      <th className={th}>Código</th>
+                      <th className={th}>Cliente</th>
+                      <th className={th}>CPF/CNPJ</th>
+                      <th className={th}>Canal</th>
+                      <th className={th}>Cidade/UF</th>
+                      <th className={`${th} text-right`}>Faturas</th>
+                      <th className={`${th} text-right`}>Valor</th>
+                      <th className={`${th} text-right`}>Maior atraso</th>
+                      <th className={`${th} text-right`}>No SPC</th>
+                      <th className={`${th} text-right`}>A enviar</th>
+                      <th className={th}>Cadastro</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -508,9 +539,10 @@ export default function HcSpcNegativacao() {
                       const pode = c.qtdAEnviar > 0 && !c.faltas.length;
                       return (
                         <tr key={c.cliente_code} data-cliente={c.cliente_code} className="cursor-pointer border-t border-gray-100 hover:bg-indigo-50" onClick={() => setAberto(c)}>
-                          <td className="px-2 py-1" onClick={(e) => e.stopPropagation()}>
+                          <td className={td} onClick={(e) => e.stopPropagation()}>
                             <input
                               type="checkbox"
+                              className={chk}
                               disabled={!pode}
                               checked={marcados.has(c.cliente_code)}
                               onChange={() =>
@@ -523,24 +555,24 @@ export default function HcSpcNegativacao() {
                               }
                             />
                           </td>
-                          <td className="px-2 py-1">{c.cliente_code}</td>
-                          <td className="max-w-[280px] truncate px-2 py-1 font-semibold text-[#000638]" title={c.cliente_nome}>
+                          <td className={td}>{c.cliente_code}</td>
+                          <td className={`${td} max-w-[280px] truncate font-semibold text-[#000638]`} title={c.cliente_nome}>
                             {c.cliente_nome}
                           </td>
-                          <td className="px-2 py-1 font-mono">{fmtDoc(c.documento)}</td>
-                          <td className="px-2 py-1">{c.canal || '—'}</td>
-                          <td className="px-2 py-1">{[c.cidade, c.uf].filter(Boolean).join('/') || '—'}</td>
-                          <td className="px-2 py-1 text-right">{c.qtd}</td>
-                          <td className="px-2 py-1 text-right font-semibold">{fmtBRL(c.valor)}</td>
-                          <td className="px-2 py-1 text-right">{c.maiorAtraso} d</td>
-                          <td className="px-2 py-1 text-right">{c.qtdNoSpc ? <span className="rounded bg-rose-100 px-1.5 py-px font-bold text-rose-800">{c.qtdNoSpc} · {fmtBRL(c.valorNoSpc)}</span> : '—'}</td>
-                          <td className="px-2 py-1 text-right">
+                          <td className={`${td} font-mono`}>{fmtDoc(c.documento)}</td>
+                          <td className={td}>{c.canal || '—'}</td>
+                          <td className={td}>{[c.cidade, c.uf].filter(Boolean).join('/') || '—'}</td>
+                          <td className={`${td} text-right tabular-nums`}>{c.qtd}</td>
+                          <td className={`${td} text-right font-semibold tabular-nums`}>{fmtBRL(c.valor)}</td>
+                          <td className={`${td} text-right tabular-nums`}>{c.maiorAtraso} d</td>
+                          <td className={`${td} text-right tabular-nums`}>{c.qtdNoSpc ? <span className="rounded bg-rose-100 px-1.5 py-px font-bold text-rose-800">{c.qtdNoSpc} · {fmtBRL(c.valorNoSpc)}</span> : '—'}</td>
+                          <td className={`${td} text-right tabular-nums`}>
                             {c.qtdAEnviar ? `${c.qtdAEnviar} · ${fmtBRL(c.valorAEnviar)}` : '—'}
                             {c.comErro && (
                               <Warning size={12} className="ml-1 inline text-amber-600" title="Houve erro em envio anterior" />
                             )}
                           </td>
-                          <td className="px-2 py-1">{c.faltas.length ? <span className="text-amber-700">falta {c.faltas.join(', ')}</span> : <span className="text-emerald-700">ok</span>}</td>
+                          <td className={td}>{c.faltas.length ? <span className="text-amber-700">falta {c.faltas.join(', ')}</span> : <span className="text-emerald-700">ok</span>}</td>
                         </tr>
                       );
                     })}
@@ -555,7 +587,7 @@ export default function HcSpcNegativacao() {
                 </table>
               </div>
               {paginas > 1 && (
-                <div className="mt-2 flex items-center justify-end gap-2 text-[11px]">
+                <div className="mt-3 flex items-center justify-end gap-2 text-xs">
                   <button type="button" className={btnPeq} disabled={pagina <= 1} onClick={() => setPagina((p) => p - 1)}>
                     Anterior
                   </button>
@@ -568,27 +600,26 @@ export default function HcSpcNegativacao() {
                 </div>
               )}
             </div>
+            )}
 
-            <div className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
-              <div className="mb-2 flex items-center gap-2 text-xs font-bold text-[#000638]">
-                <ArrowCounterClockwise size={14} /> Pagos — tirar do SPC
-                <span className="font-normal text-gray-500">negativações cujo título não está mais em aberto ({dados.paraBaixar.length})</span>
-              </div>
+            {aba === 'pagos' && (
+            <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+              <p className="mb-3 text-xs text-gray-600">Negativações cujo título não está mais em aberto ({dados.paraBaixar.length}): escolha o motivo e tire do SPC.</p>
               {!dados.paraBaixar.length ? (
-                <div className="text-[11px] text-gray-400">Nenhum negativado pagou ainda.</div>
+                <div className="rounded-xl border border-dashed border-gray-300 py-8 text-center text-sm text-gray-400">Nenhum negativado pagou ainda.</div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full whitespace-nowrap text-[11px]">
+                  <table className="w-full whitespace-nowrap text-xs">
                     <thead>
-                      <tr className="bg-gray-100 text-left text-[#000638]">
-                        <th className="px-2 py-1">Cliente</th>
-                        <th className="px-2 py-1">Contrato</th>
-                        <th className="px-2 py-1">Vencimento</th>
-                        <th className="px-2 py-1 text-right">Valor</th>
-                        <th className="px-2 py-1">Título hoje</th>
-                        <th className="px-2 py-1">Enviado</th>
-                        <th className="px-2 py-1">Motivo da baixa</th>
-                        <th className="px-2 py-1" />
+                      <tr className="bg-gray-100 text-[#000638]">
+                        <th className={th}>Cliente</th>
+                        <th className={th}>Contrato</th>
+                        <th className={th}>Vencimento</th>
+                        <th className={`${th} text-right`}>Valor</th>
+                        <th className={th}>Título hoje</th>
+                        <th className={th}>Enviado</th>
+                        <th className={th}>Motivo da baixa</th>
+                        <th className={th} />
                       </tr>
                     </thead>
                     <tbody>
@@ -596,18 +627,18 @@ export default function HcSpcNegativacao() {
                         const motivo = motivoBaixa[n.id] ?? n.motivoSugerido;
                         return (
                           <tr key={n.id} className="border-t border-gray-100">
-                            <td className="px-2 py-1">
+                            <td className={td}>
                               {n.cliente_code} · {n.cliente_nome}
                             </td>
-                            <td className="px-2 py-1 font-mono">{n.contrato}</td>
-                            <td className="px-2 py-1">{fmtData(n.vencimento)}</td>
-                            <td className="px-2 py-1 text-right">{fmtBRL(n.valor)}</td>
-                            <td className="px-2 py-1">{n.titulo ? `${n.titulo.situacao}${n.titulo.data_pagamento ? ` em ${fmtData(n.titulo.data_pagamento)}` : ''}` : 'não encontrado'}</td>
-                            <td className="px-2 py-1">
+                            <td className={`${td} font-mono`}>{n.contrato}</td>
+                            <td className={td}>{fmtData(n.vencimento)}</td>
+                            <td className={`${td} text-right tabular-nums`}>{fmtBRL(n.valor)}</td>
+                            <td className={td}>{n.titulo ? `${n.titulo.situacao}${n.titulo.data_pagamento ? ` em ${fmtData(n.titulo.data_pagamento)}` : ''}` : 'não encontrado'}</td>
+                            <td className={td}>
                               {fmtData(n.enviado_em)} · {n.enviado_por}
                             </td>
-                            <td className="px-2 py-1">
-                              <select value={motivo} onChange={(e) => setMotivoBaixa((m) => ({ ...m, [n.id]: Number(e.target.value) }))} className={`${inputCls} w-56`}>
+                            <td className={td}>
+                              <select value={motivo} onChange={(e) => setMotivoBaixa((m) => ({ ...m, [n.id]: Number(e.target.value) }))} className={`${inputCls} h-9 w-64 text-xs`}>
                                 {Object.entries(status?.motivosBaixa || {}).map(([k, v]) => (
                                   <option key={k} value={k}>
                                     {k} · {v}
@@ -615,9 +646,9 @@ export default function HcSpcNegativacao() {
                                 ))}
                               </select>
                             </td>
-                            <td className="px-2 py-1">
-                              <button type="button" className={btnPeq} disabled={baixando === n.id} onClick={() => baixar(n, motivo)}>
-                                {baixando === n.id ? <Spinner size={12} className="animate-spin" /> : <ArrowCounterClockwise size={12} />} Tirar do SPC
+                            <td className={td}>
+                              <button type="button" className={`${btnPeq} h-9`} disabled={baixando === n.id} onClick={() => baixar(n, motivo)}>
+                                {baixando === n.id ? <Spinner size={14} className="animate-spin" /> : <ArrowCounterClockwise size={14} />} Tirar do SPC
                               </button>
                             </td>
                           </tr>
@@ -628,6 +659,7 @@ export default function HcSpcNegativacao() {
                 </div>
               )}
             </div>
+            )}
           </>
         )}
       </div>
