@@ -23,6 +23,9 @@
 //   • DESEMPENHO DOS VENDEDORES: além do setor VAREJO (vem no HeadCoach › Varejo) e
 //     de quem tem acesso total, os perfis Gerente (manager) e vendedor (Yago, 08/12/2026).
 //     As lojas que cada um vê seguem a regra da API (utils/empresasUsuario.js).
+//   • SALDO CLIENTE SÓ CONSULTA: setores VAREJO, MULTIMARCAS e REVENDA veem a página
+//     (Yago, 08/12/2026). Gerar crédito, transferir, zerar e reativar cashback seguem
+//     só para owner/admin (a tela esconde os botões e a API recusa).
 //   • Página que vem junto de outra (PAGINAS_JUNTAS): quem tem o PDV Crosby,
 //     pela regra ou pelo Gerenciador, ganha o Link de Pagamento (Yago, 05/12/2026).
 // Quem está em mais de um setor soma as páginas. O que for liberado a mais
@@ -107,6 +110,15 @@ export const MODELOS_ACESSO = [
     nome: 'Multimarcas / Revenda',
     setores: ['MULTIMARCAS', 'REVENDA'],
     paginas: [...BASE, ...paginasDe(comercialItems).filter((p) => p !== '/new-forecast'), ...hc('Transações'), ...hc('Clientes'), FORMULARIO],
+  },
+  // Saldo Cliente SÓ CONSULTA (Yago, 08/12/2026): os botões de gerar crédito, transferir,
+  // zerar e reativar são só de owner/admin (HcSaldosClientes.jsx e a API).
+  {
+    id: 'saldo_cliente_consulta',
+    nome: 'Saldo Cliente (só consulta)',
+    setores: ['VAREJO', 'MULTIMARCAS', 'REVENDA'],
+    paginas: ['/headcoach/saldos-clientes'],
+    extra: true,
   },
   // SPC (Yago, 07/12/2026): liberado para owner, admin, financeiro e o setor Multimarcas (só Multimarcas, não Revenda)
   {
