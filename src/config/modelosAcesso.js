@@ -17,6 +17,9 @@
 //                       Transações, Ranking Faturamento, Minha Franquia
 //   • Todos: Home e Painel do Usuário.
 //   • FORMULÁRIO DE SOLICITAÇÕES: todos os usuários, MENOS franquia (Yago, 07/12/2026).
+//   • NEW FORECAST SÓ CONSULTA: setores VAREJO, REVENDA, MULTIMARCAS e CENTRAL DE
+//     FRANQUIAS veem a página, sem alterar nada (Yago, 07/12/2026). Quem tem acesso
+//     total continua editando (soConsultaNewForecast).
 //   • Página que vem junto de outra (PAGINAS_JUNTAS): quem tem o PDV Crosby,
 //     pela regra ou pelo Gerenciador, ganha o Link de Pagamento (Yago, 05/12/2026).
 // Quem está em mais de um setor soma as páginas. O que for liberado a mais
@@ -65,6 +68,8 @@ const RANKING = '/ranking-faturamento';
 
 export const PERFIS_TOTAL = ['owner', 'admin', 'user'];
 export const SETORES_TOTAL = ['FINANCEIRO', 'RH', 'DP-RH'];
+// New Forecast só para consulta (Yago, 07/12/2026)
+export const SETORES_NEW_FORECAST_CONSULTA = ['VAREJO', 'REVENDA', 'MULTIMARCAS', 'CENTRAL DE FRANQUIAS'];
 
 export const MODELOS_ACESSO = [
   {
@@ -103,6 +108,17 @@ export const MODELOS_ACESSO = [
     nome: 'SPC (Multimarcas)',
     setores: ['MULTIMARCAS'],
     paginas: ['/headcoach/spc/consulta', '/headcoach/spc/negativacao'],
+    extra: true,
+  },
+  // New Forecast SÓ CONSULTA (Yago, 07/12/2026): a tela abre sem os campos de
+  // alterar (ver soConsultaNewForecast). `extra` = soma com o modelo do setor e
+  // não tira as páginas de "Demais usuários" de quem não tem outro modelo.
+  {
+    id: 'new_forecast_consulta',
+    nome: 'New Forecast (só consulta)',
+    setores: SETORES_NEW_FORECAST_CONSULTA,
+    paginas: ['/new-forecast'],
+    extra: true,
   },
   {
     id: 'franquias',
@@ -130,8 +146,15 @@ export function acessoTotal(role, nomesSetores = []) {
 export function modelosDoUsuario(role, nomesSetores = []) {
   const s = new Set(nomesSetores.map(normSetor));
   const pelosSetores = MODELOS_ACESSO.filter((m) => m.setores.some((x) => s.has(x)));
-  if (pelosSetores.length) return pelosSetores;
-  return [role === 'franquias' ? porId.franquias : porId.demais];
+  const principais = pelosSetores.filter((m) => !m.extra);
+  const extras = pelosSetores.filter((m) => m.extra);
+  return [...(principais.length ? principais : [role === 'franquias' ? porId.franquias : porId.demais]), ...extras];
+}
+
+/** New Forecast só para consulta: setor da lista e sem acesso total. */
+export function soConsultaNewForecast(role, nomesSetores = []) {
+  if (acessoTotal(role, nomesSetores)) return false;
+  return nomesSetores.map(normSetor).some((x) => SETORES_NEW_FORECAST_CONSULTA.includes(x));
 }
 
 /** Modelos sugeridos pelos setores (botões do Gerenciador de Acessos). */

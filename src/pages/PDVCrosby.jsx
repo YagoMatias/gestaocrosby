@@ -2103,8 +2103,13 @@ const PDVCrosby = () => {
                     className={`flex items-center gap-2 text-xs rounded-md px-1.5 py-0.5 ${String(v.code) === String(seller) ? 'bg-blue-50 ring-1 ring-blue-200' : ''}`}
                   >
                     <span className={`w-5 text-center font-bold tabular-nums ${idx === 0 ? 'text-amber-600' : 'text-gray-400'}`}>{idx + 1}º</span>
-                    <span className="flex-1 truncate font-medium text-[#000638]">{v.name}</span>
-                    <span className="text-[10px] text-gray-400 tabular-nums">{v.pecas} pç</span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block truncate font-medium text-[#000638]">{v.name}</span>
+                      {/* PA = peças por atendimento · TM = ticket médio */}
+                      <span className="block text-[10px] text-gray-400 tabular-nums truncate">
+                        {v.vendas} atend. · {v.pecas} pç · PA {v.vendas ? (v.pecas / v.vendas).toFixed(2).replace('.', ',') : '0,00'} · TM {fmtBRL(v.vendas ? v.valor / v.vendas : 0)}
+                      </span>
+                    </span>
                     <span className="font-bold tabular-nums text-[#000638]">{fmtBRL(v.valor)}</span>
                   </li>
                 ))}

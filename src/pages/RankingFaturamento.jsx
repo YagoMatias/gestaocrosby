@@ -22,6 +22,7 @@ import {
   ShoppingCart,
   Tote,
   Funnel,
+  UserCircle,
 } from '@phosphor-icons/react';
 
 // ==========================================
@@ -50,6 +51,11 @@ const RankingFaturamento = () => {
   const [branchTotals, setBranchTotals] = useState([]);
   const [meta, setMeta] = useState(null);
   const [filterType, setFilterType] = useState('todas'); // 'todas' | 'franquia' | 'filial'
+  // Ranking de vendedores (Yago, 08/12/2026): mesma rota do Painel de Vendas,
+  // que já soma as vendas do PDV Crosby. Vem por filial: [{ branch_code, dataRow }]
+  const [vendedoresFiliais, setVendedoresFiliais] = useState([]);
+  const [loadingVendedores, setLoadingVendedores] = useState(false);
+  const [erroVendedores, setErroVendedores] = useState('');
 
   // Mapas de empresas
   const [branchNames, setBranchNames] = useState({});
@@ -108,6 +114,8 @@ const RankingFaturamento = () => {
     setError('');
     setBranchTotals([]);
     setMeta(null);
+    setVendedoresFiliais([]);
+    setErroVendedores('');
 
     try {
       const result = await apiClient.totvs.salePanelRankingFaturamento({
@@ -127,6 +135,8 @@ const RankingFaturamento = () => {
 
       if (items.length === 0) {
         setError('Nenhum dado encontrado para o período informado.');
+      } else {
+        buscarVendedores(tok, items);
       }
     } catch (err) {
       if (isStale(tok)) return;
@@ -136,6 +146,34 @@ const RankingFaturamento = () => {
     }
   };
 
+
+  // Vendedores das lojas que vieram no ranking (carrega depois, sem travar as lojas)
+  const buscarVendedores = async (tok, items) => {
+    const codes = [
+      ...new Set(
+        items
+          .map((i) => Number(i.branch_code ?? i.branch ?? i.branchCode))
+          .filter((c) => c > 0),
+      ),
+    ];
+    if (!codes.length) return;
+    setLoadingVendedores(true);
+    try {
+      const r = await apiClient.totvs.salePanelSellers({
+        filtroempresa: codes,
+        datemin: startDate,
+        datemax: endDate,
+      });
+      if (isStale(tok)) return;
+      const raw = r?.data ?? r;
+      setVendedoresFiliais(raw?.branches || raw?.data?.branches || []);
+    } catch (err) {
+      if (isStale(tok)) return;
+      setErroVendedores(err.message || 'Não deu para carregar os vendedores.');
+    } finally {
+      if (!isStale(tok)) setLoadingVendedores(false);
+    }
+  };
 
   // ==========================================
   // AGRUPAMENTO: Mapear totais por filial
@@ -277,6 +315,53 @@ const RankingFaturamento = () => {
     const pa = saidaCount > 0 ? saidaQuantity / saidaCount : 0;
     return { totalValue, ticketMedio, pa, saidaCount };
   }, [filteredGrouped]);
+
+  // ==========================================
+  // VENDEDORES: um por código, somando as lojas em que vendeu (só as lojas do filtro)
+  // PA = peças ÷ atendimentos · Ticket médio = valor ÷ atendimentos
+  // ==========================================
+  const rankingVendedores = useMemo(() => {
+    const lojasDoFiltro = new Set(
+      filteredGrouped.flatMap((g) => [...(g.branchCodes || [])].map(String)),
+    );
+    const nomeLoja = (code) => {
+      const g = filteredGrouped.find((x) => x.branchCodes?.has(String(code)));
+      return g?.branchName || branchGroupMap[code] || branchNames[code] || `Empresa ${code}`;
+    };
+    const mapa = new Map();
+    for (const f of vendedoresFiliais) {
+      const code = String(f.branch_code);
+      if (!lojasDoFiltro.has(code)) continue;
+      for (const l of f.dataRow || []) {
+        const valor = Number(l.seller_sale_value) || 0;
+        const atend = Number(l.seller_sale_qty) || 0;
+        const pecas = Number(l.seller_sale_item_qty) || 0;
+        if (!valor && !atend) continue;
+        const k = String(l.seller_code);
+        const v =
+          mapa.get(k) ||
+          { code: l.seller_code, nome: l.seller_name || `Vendedor ${l.seller_code}`, valor: 0, atendimentos: 0, pecas: 0, lojas: new Map() };
+        v.valor += valor;
+        v.atendimentos += atend;
+        v.pecas += pecas;
+        v.lojas.set(code, (v.lojas.get(code) || 0) + valor);
+        mapa.set(k, v);
+      }
+    }
+    return [...mapa.values()]
+      .map((v) => {
+        const lojas = [...v.lojas.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => nomeLoja(c));
+        return {
+          ...v,
+          valor: Math.round(v.valor * 100) / 100,
+          loja: lojas[0] + (lojas.length > 1 ? ` +${lojas.length - 1}` : ''),
+          lojasTodas: lojas.join(', '),
+          pa: v.atendimentos > 0 ? v.pecas / v.atendimentos : 0,
+          ticketMedio: v.atendimentos > 0 ? v.valor / v.atendimentos : 0,
+        };
+      })
+      .sort((a, b) => b.valor - a.valor);
+  }, [vendedoresFiliais, filteredGrouped, branchNames, branchGroupMap]);
 
   // ==========================================
   // HELPERS UI
@@ -662,6 +747,85 @@ const RankingFaturamento = () => {
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* RANKING DE VENDEDORES */}
+          <div className="mt-4 bg-white rounded-xl shadow-md border border-[#000638]/10 w-full overflow-hidden">
+            <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-[#000638]/10 flex items-center gap-2">
+              <UserCircle size={16} weight="bold" className="text-[#000638]" />
+              <h2 className="text-xs sm:text-sm font-bold text-[#000638] font-barlow">
+                Ranking de Vendedores
+              </h2>
+              <span className="ml-auto text-[10px] sm:text-xs text-gray-400 font-barlow">
+                {rankingVendedores.length > 0 && `${rankingVendedores.length} vendedores · `}
+                PA = peças por atendimento
+              </span>
+            </div>
+
+            {loadingVendedores ? (
+              <div className="flex items-center justify-center gap-2 py-10 text-gray-400 text-xs font-barlow">
+                <Spinner size={18} className="animate-spin" /> Carregando os vendedores...
+              </div>
+            ) : erroVendedores ? (
+              <div className="p-3 text-xs text-red-700 bg-red-50 font-barlow">{erroVendedores}</div>
+            ) : rankingVendedores.length === 0 ? (
+              <div className="py-10 text-center text-xs text-gray-400 font-barlow">
+                Nenhum vendedor com venda no período.
+              </div>
+            ) : (
+              <>
+                <div className="hidden md:grid grid-cols-12 gap-2 px-4 py-2 bg-[#000638] text-white text-[10px] font-bold uppercase tracking-wider font-barlow">
+                  <div className="col-span-1 text-center">#</div>
+                  <div className="col-span-3">Vendedor</div>
+                  <div className="col-span-2">Loja</div>
+                  <div className="col-span-2 text-right">Valor vendido</div>
+                  <div className="col-span-1 text-right">Atend.</div>
+                  <div className="col-span-1 text-right">Peças</div>
+                  <div className="col-span-1 text-right">PA</div>
+                  <div className="col-span-1 text-right">Ticket médio</div>
+                </div>
+                {rankingVendedores.map((v, index) => (
+                  <div
+                    key={v.code}
+                    className={`w-full border-b border-gray-100 last:border-b-0 ${index % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}`}
+                  >
+                    {/* Mobile */}
+                    <div className="md:hidden p-3 flex items-start gap-2.5">
+                      <div className="flex-shrink-0 mt-0.5">{getPositionBadge(index)}</div>
+                      <div className="flex-1 min-w-0">
+                        <p className={`text-xs font-semibold truncate font-barlow ${index < 3 ? 'text-[#000638]' : 'text-gray-700'}`}>
+                          {v.nome} <span className="text-gray-400 font-normal">#{v.code}</span>
+                        </p>
+                        <p className="text-[10px] text-gray-500 truncate font-barlow" title={v.lojasTodas}>{v.loja}</p>
+                        <p className="text-sm font-bold font-mono mt-0.5 text-green-700">R$ {formatBRL(v.valor)}</p>
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-[10px] text-gray-500 font-barlow">
+                          <span>TM: <strong className="text-blue-700">R$ {formatBRL(v.ticketMedio)}</strong></span>
+                          <span>PA: <strong className="text-purple-700">{v.pa.toFixed(2)}</strong></span>
+                          <span>Atend.: <strong className="text-gray-700">{v.atendimentos}</strong></span>
+                          <span>Peças: <strong className="text-gray-700">{v.pecas}</strong></span>
+                        </div>
+                      </div>
+                    </div>
+                    {/* Desktop */}
+                    <div className="hidden md:grid grid-cols-12 gap-2 px-4 py-2 items-center text-sm">
+                      <div className="col-span-1 text-center">{getPositionBadge(index)}</div>
+                      <div className="col-span-3 truncate">
+                        <span className={`font-semibold font-barlow ${index < 3 ? 'text-[#000638]' : 'text-gray-700'}`}>{v.nome}</span>
+                        <span className="text-[10px] text-gray-400 ml-1">#{v.code}</span>
+                      </div>
+                      <div className="col-span-2 truncate text-xs text-gray-600 font-barlow" title={v.lojasTodas}>{v.loja}</div>
+                      <div className="col-span-2 text-right">
+                        <span className="font-bold font-mono text-xs text-green-700">R$ {formatBRL(v.valor)}</span>
+                      </div>
+                      <div className="col-span-1 text-right text-gray-600 font-mono text-xs">{v.atendimentos}</div>
+                      <div className="col-span-1 text-right text-gray-600 font-mono text-xs">{v.pecas}</div>
+                      <div className="col-span-1 text-right text-purple-700 font-mono font-medium text-xs">{v.pa.toFixed(2)}</div>
+                      <div className="col-span-1 text-right text-blue-700 font-mono font-medium text-xs whitespace-nowrap">R$ {formatBRL(v.ticketMedio)}</div>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
           </div>
         </>
       )}

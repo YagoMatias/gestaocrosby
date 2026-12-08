@@ -35,6 +35,8 @@ import {
 import PageTitle from '../components/ui/PageTitle';
 import useApiClient from '../hooks/useApiClient';
 import { useAuth } from '../components/AuthContext';
+import useSetoresUsuario from '../hooks/useSetoresUsuario';
+import { soConsultaNewForecast, PERFIS_TOTAL } from '../config/modelosAcesso';
 import { TotvsURL } from '../config/constants';
 
 // --- Canais + metas padrão (planilha FORCAST) --------------------------------
@@ -544,10 +546,21 @@ const agruparPorCliente = (vendas) => {
 // Input de dinheiro: mostra R$ formatado quando não está focado; ao focar,
 // vira número puro pra edição. FORA do componente da página (senão o React
 // recria o tipo a cada render e o input perde o foco a cada tecla).
-const MoneyInput = ({ value, onChange, strong, qtd }) => {
+const MoneyInput = ({ value, onChange, strong, qtd, readOnly }) => {
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState('');
   const num = parseNum(value);
+  // só consulta: mostra o valor, sem campo
+  if (readOnly)
+    return (
+      <p
+        className={`text-right px-2 py-1.5 ${
+          strong ? 'font-semibold text-[#000638]' : 'text-gray-700'
+        }`}
+      >
+        {num === 0 ? '—' : fmtValor(num, qtd)}
+      </p>
+    );
   return (
     <input
       type="text"
@@ -574,6 +587,14 @@ const NewForecast = () => {
   const apiClient = useApiClient();
   const { user } = useAuth();
   const ehOwner = (user?.role || user?.user_metadata?.role) === 'owner';
+  // Setores VAREJO / REVENDA / MULTIMARCAS / CENTRAL DE FRANQUIAS: só consulta
+  // (Yago, 07/12/2026). Enquanto os setores carregam, só quem tem perfil de
+  // acesso total edita.
+  const roleUsuario = user?.role || user?.user_metadata?.role;
+  const { setores: setoresUsuario, loading: carregandoSetores } = useSetoresUsuario();
+  const soConsulta = carregandoSetores
+    ? !PERFIS_TOTAL.includes(roleUsuario)
+    : soConsultaNewForecast(roleUsuario, setoresUsuario);
   const [draftIni, setDraftIni] = useState(inicioMesAtual());
   const [draftFim, setDraftFim] = useState(fimMesAtual());
   const [periodo, setPeriodo] = useState({
@@ -763,6 +784,7 @@ const NewForecast = () => {
   // ─── Persiste config: localStorage + Supabase (debounce) ────────────────
   useEffect(() => {
     if (!storeLoaded.current) return;
+    if (soConsulta) return; // só consulta: nunca grava
     try {
       localStorage.setItem(STORAGE_PREFIX + periodKey, JSON.stringify(store));
     } catch (_) {
@@ -1534,7 +1556,7 @@ const NewForecast = () => {
     const ovr = store.overrides?.[c.canal]?.[kSem];
 
     const blocoAjuste =
-      !w || c.semAjuste ? null : (
+      !w || c.semAjuste || soConsulta ? null : (
         <div className="mb-4 border border-[#000638]/10 rounded-lg p-3 bg-[#f8f9fb]">
           <div className="flex flex-wrap items-end gap-3">
             <div>
@@ -1766,6 +1788,11 @@ const NewForecast = () => {
         icon={ChartLineUp}
         iconColor="text-violet-600"
       />
+      {soConsulta && (
+        <p className="mb-2 inline-block text-[11px] font-semibold text-[#000638] bg-[#000638]/5 border border-[#000638]/10 rounded-md px-2 py-1">
+          Somente consulta — os valores e as metas não podem ser alterados.
+        </p>
+      )}
 
       {/* Filtros */}
       <div className="bg-white p-3 rounded-lg shadow-md border border-[#000638]/10">
@@ -1809,6 +1836,7 @@ const NewForecast = () => {
               </>
             )}
           </button>
+          {!soConsulta && (
           <button
             onClick={() =>
               buscarPainel(periodo, undefined, { usarCache: false })
@@ -1819,6 +1847,8 @@ const NewForecast = () => {
           >
             <Plugs size={14} /> Painel
           </button>
+          )}
+          {!soConsulta && (
           <button
             onClick={() => setEditSemanas((v) => !v)}
             disabled={multiMes}
@@ -1835,6 +1865,8 @@ const NewForecast = () => {
           >
             Semanas
           </button>
+          )}
+          {!soConsulta && (
           <button
             onClick={handleReset}
             title="Limpar edições do período"
@@ -1842,6 +1874,7 @@ const NewForecast = () => {
           >
             <ArrowClockwise size={14} /> Limpar
           </button>
+          )}
           <button
             onClick={alternarTelaCheia}
             title={tv ? 'Sair da tela cheia' : 'Tela cheia (TV/apresentação)'}
@@ -1850,7 +1883,7 @@ const NewForecast = () => {
             {tv ? <CornersIn size={14} /> : <CornersOut size={14} />}
             {tv ? 'Sair da tela cheia' : 'Tela cheia'}
           </button>
-          {ehOwner && (
+          {ehOwner && !soConsulta && (
             <button
               onClick={salvarNoBanco}
               disabled={autoLoading || salvando}
@@ -1869,6 +1902,7 @@ const NewForecast = () => {
             </button>
           )}
           {/* Canal criado na tela: entra como linha manual e fica salvo no banco */}
+          {!soConsulta && (
           <div className="flex justify-end">
             {novoCanal ? (
               <div className="flex items-center gap-2 bg-white rounded-lg shadow-md border border-[#000638]/10 p-2">
@@ -1920,6 +1954,7 @@ const NewForecast = () => {
               </button>
             )}
           </div>
+          )}
         </div>
       </div>
 
@@ -2195,7 +2230,7 @@ const NewForecast = () => {
                             <CaretRight size={12} className="text-gray-500" />
                           ))}
                       </button>
-                      {c.extra && (
+                      {c.extra && !soConsulta && (
                         <button
                           onClick={() => removerCanal(c.canal)}
                           title="Remover este canal"
@@ -2219,7 +2254,7 @@ const NewForecast = () => {
                         >
                           <button
                             onClick={() => abrirCelula(c, w)}
-                            title="Clique para detalhar / ajustar"
+                            title={soConsulta ? 'Clique para detalhar' : 'Clique para detalhar / ajustar'}
                             className={`w-full text-right px-2 py-1.5 rounded-md text-sm transition hover:bg-[#000638]/5 hover:ring-1 hover:ring-[#000638]/20 ${
                               cruz
                                 ? 'bg-violet-600 text-white font-bold ring-2 ring-violet-700 hover:bg-violet-700'
@@ -2264,6 +2299,7 @@ const NewForecast = () => {
                           onChange={(v) => setMeta(c, v)}
                           strong
                           qtd={c.qtd}
+                          readOnly={soConsulta}
                         />
                       )}
                     </td>
@@ -2335,6 +2371,7 @@ const NewForecast = () => {
                               <MoneyInput
                                 value={metaSalva(f) ?? metaFilho(c, f)}
                                 onChange={(v) => setMeta(f, v)}
+                                readOnly={soConsulta}
                               />
                             )}
                           </td>
