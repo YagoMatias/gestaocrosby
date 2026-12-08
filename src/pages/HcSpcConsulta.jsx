@@ -22,10 +22,14 @@ import { apiJson } from '../utils/apiAuth';
 
 const API = '/api/hc/spc';
 const ALTURA_MINIMA = 'max(600px, calc(100vh - 130px))';
-const labelCls = 'mb-0.5 block text-xs font-semibold text-[#000638]';
-const inputCls = 'h-7 w-full rounded border border-gray-300 bg-[#f8f9fb] px-2 text-xs focus:outline-none focus:ring-1 focus:ring-[#000638]/40';
-const btnBuscar = 'inline-flex h-7 items-center justify-center gap-1.5 rounded bg-[#000638] px-4 text-xs font-bold text-white hover:bg-[#fe0000] disabled:opacity-40';
-const btnPeq = 'inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-semibold ring-1 ring-gray-300 bg-white text-[#000638] hover:bg-gray-50 disabled:opacity-40';
+// Visual reorganizado (João, 08/12/2026): campos e botões maiores (mais fáceis de clicar),
+// linhas alinhadas e Consulta / Consultas feitas / Log em abas.
+const labelCls = 'mb-1 block text-xs font-semibold text-[#000638]';
+const inputCls = 'h-10 w-full rounded-lg border border-gray-300 bg-[#f8f9fb] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30 disabled:bg-gray-100 disabled:text-gray-400';
+const btnBuscar = 'inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#000638] px-5 text-sm font-bold text-white hover:bg-[#fe0000] disabled:opacity-40';
+const btnPeq = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ring-1 ring-gray-300 bg-white text-[#000638] hover:bg-gray-50 disabled:opacity-40';
+const th = 'px-3 py-2 text-left text-xs font-semibold';
+const td = 'px-3 py-2 align-middle';
 const digitos = (v) => String(v || '').replace(/\D/g, '');
 const fmtDoc = (d) => {
   const s = digitos(d);
@@ -67,11 +71,12 @@ function Campos({ obj }) {
   const simples = Object.entries(obj).filter(([, v]) => ehSimples(v));
   if (!simples.length) return null;
   return (
-    <div className="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">
+    // rótulo numa coluna de largura fixa e valor na outra: todas as linhas ficam alinhadas
+    <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
       {simples.map(([k, v]) => (
-        <div key={k} className="flex min-w-0 gap-1.5 border-b border-gray-100 py-0.5 text-[11px]">
-          <span className="shrink-0 font-semibold text-gray-500">{rotulo(k)}:</span>
-          <span className="min-w-0 break-words text-[#000638]">{formatar(k, v)}</span>
+        <div key={k} className="grid min-w-0 grid-cols-[minmax(120px,42%)_1fr] items-baseline gap-3 border-b border-gray-100 py-1.5 text-xs">
+          <span className="font-semibold text-gray-500">{rotulo(k)}</span>
+          <span className="min-w-0 break-words font-medium text-[#000638]">{formatar(k, v)}</span>
         </div>
       ))}
     </div>
@@ -84,11 +89,11 @@ function Tabela({ lista }) {
   return (
     <div className="space-y-1">
       <div className="overflow-x-auto rounded border border-gray-200">
-        <table className="w-full whitespace-nowrap text-[11px]">
+        <table className="w-full whitespace-nowrap text-xs">
           <thead>
             <tr className="bg-[#000638] text-left text-white">
               {cols.map((c) => (
-                <th key={c} className="px-2 py-1 font-semibold">
+                <th key={c} className={th}>
                   {rotulo(c)}
                 </th>
               ))}
@@ -98,7 +103,7 @@ function Tabela({ lista }) {
             {lista.map((o, i) => (
               <tr key={i} className="border-t border-gray-100 odd:bg-white even:bg-gray-50">
                 {cols.map((c) => (
-                  <td key={c} className="px-2 py-1">
+                  <td key={c} className={td}>
                     {formatar(c, o[c])}
                   </td>
                 ))}
@@ -126,13 +131,13 @@ function Secao({ titulo, valor, nivel }) {
   const qtd = Array.isArray(valor) ? valor.length : null;
   return (
     <div className={`rounded border ${nivel === 0 ? 'border-gray-200 bg-white shadow-sm' : 'border-gray-200 bg-gray-50/50'}`}>
-      <button type="button" onClick={() => setAberta((a) => !a)} className="flex w-full items-center gap-1.5 px-2 py-1 text-left text-[11.5px] font-bold text-[#000638] hover:bg-gray-50">
-        {aberta ? <CaretDown size={11} /> : <CaretRight size={11} />}
+      <button type="button" onClick={() => setAberta((a) => !a)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-bold text-[#000638] hover:bg-gray-50">
+        {aberta ? <CaretDown size={13} /> : <CaretRight size={13} />}
         {rotulo(titulo)}
-        {qtd != null && <span className="rounded-full bg-gray-200 px-1.5 text-[10px] font-semibold text-gray-600">{qtd}</span>}
+        {qtd != null && <span className="rounded-full bg-gray-200 px-2 text-[11px] font-semibold text-gray-600">{qtd}</span>}
       </button>
       {aberta && (
-        <div className="px-2 pb-2">
+        <div className="px-3 pb-3">
           <Valor valor={valor} nivel={nivel + 1} />
         </div>
       )}
@@ -174,18 +179,20 @@ function Resultado({ consulta, onFechar, podeLiberar, onLiberar, liberando, vali
   };
   const [bruto, setBruto] = useState(false);
   return (
-    <div data-resultado-spc className="space-y-2 rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <IdentificationCard size={18} className="text-[#000638]" />
-        <div className="text-sm font-bold text-[#000638]">
-          {fmtDoc(consulta.documento)}
-          {consulta.cliente_nome ? ` · ${consulta.cliente_nome}` : ''}
-          {consulta.cliente_code ? <span className="ml-1 text-xs font-normal text-gray-500">(cód. {consulta.cliente_code})</span> : null}
+    <div data-resultado-spc className="space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 pb-3">
+        <IdentificationCard size={26} className="text-[#000638]" />
+        <div className="min-w-0">
+          <div className="text-base font-bold text-[#000638]">
+            {fmtDoc(consulta.documento)}
+            {consulta.cliente_nome ? ` · ${consulta.cliente_nome}` : ''}
+            {consulta.cliente_code ? <span className="ml-1 text-xs font-normal text-gray-500">(cód. {consulta.cliente_code})</span> : null}
+          </div>
+          <div className="text-xs text-gray-500">
+            {consulta.produto} {consulta.produto_nome || ''} · {fmtDataHora(consulta.em)} · {consulta.por || ''}
+          </div>
         </div>
-        <span className="rounded bg-gray-100 px-1.5 py-px text-[10.5px] text-gray-600">
-          {consulta.produto} {consulta.produto_nome || ''} · {fmtDataHora(consulta.em)} · {consulta.por || ''}
-        </span>
-        <div className="ml-auto flex gap-1">
+        <div className="ml-auto flex gap-1.5">
           <button type="button" className={btnPeq} onClick={() => setBruto((b) => !b)}>
             {bruto ? 'Ver organizado' : 'Ver dados brutos'}
           </button>
@@ -193,8 +200,8 @@ function Resultado({ consulta, onFechar, podeLiberar, onLiberar, liberando, vali
             <DownloadSimple size={12} /> JSON
           </button>
           {onFechar && (
-            <button type="button" className={btnPeq} onClick={onFechar}>
-              <X size={12} />
+            <button type="button" className={btnPeq} onClick={onFechar} title="Fechar o resultado">
+              <X size={14} /> Fechar
             </button>
           )}
         </div>
@@ -292,28 +299,25 @@ function LogConsultas({ onAbrir, onUso }) {
     return c;
   }, [dados]);
   return (
-    <div data-log-consultas className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
-      <div className="mb-2 flex flex-wrap items-end gap-2">
-        <div className="flex items-center gap-1.5 self-center text-xs font-bold text-[#000638]">
-          <ListChecks size={14} /> Log de consultas
-        </div>
-        <div className="w-32">
+    <div data-log-consultas className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+      <div className="mb-3 grid grid-cols-2 items-end gap-3 md:grid-cols-6 lg:grid-cols-12">
+        <div className="lg:col-span-2">
           <label className={labelCls}>De</label>
           <input type="date" value={f.inicio} onChange={set('inicio')} className={inputCls} />
         </div>
-        <div className="w-32">
+        <div className="lg:col-span-2">
           <label className={labelCls}>Até</label>
           <input type="date" value={f.fim} onChange={set('fim')} className={inputCls} />
         </div>
-        <div className="w-40">
+        <div className="md:col-span-2 lg:col-span-2">
           <label className={labelCls}>CPF/CNPJ</label>
           <input value={f.documento} onChange={set('documento')} className={inputCls} />
         </div>
-        <div className="w-40">
+        <div className="md:col-span-2 lg:col-span-2">
           <label className={labelCls}>Usuário</label>
           <input value={f.usuario} onChange={set('usuario')} className={inputCls} />
         </div>
-        <div className="w-48">
+        <div className="md:col-span-2 lg:col-span-2">
           <label className={labelCls}>Evento</label>
           <select value={f.evento} onChange={set('evento')} className={inputCls}>
             <option value="">Todos</option>
@@ -324,19 +328,21 @@ function LogConsultas({ onAbrir, onUso }) {
             ))}
           </select>
         </div>
-        <button type="button" className={btnBuscar} onClick={buscar} disabled={carregando}>
-          {carregando ? <Spinner size={13} className="animate-spin" /> : <MagnifyingGlass size={13} weight="bold" />} BUSCAR
-        </button>
-        {dados?.log?.length > 0 && (
-          <button type="button" className={btnPeq} onClick={exportar}>
-            <DownloadSimple size={12} /> Excel
+        <div className="col-span-2 flex gap-2 md:col-span-6 lg:col-span-2">
+          <button type="button" className={`${btnBuscar} flex-1`} onClick={buscar} disabled={carregando}>
+            {carregando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
           </button>
-        )}
+          {dados?.log?.length > 0 && (
+            <button type="button" className={`${btnPeq} h-10`} onClick={exportar} title="Baixar em Excel">
+              <DownloadSimple size={14} /> Excel
+            </button>
+          )}
+        </div>
       </div>
       {erro && <div className="mb-2 rounded bg-rose-50 px-3 py-2 text-xs text-rose-800 ring-1 ring-rose-200">{erro}</div>}
       {dados && (
         <>
-          <div className="mb-2 flex flex-wrap gap-1.5 text-[11px]">
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
             <span className="text-gray-500">
               {fmtData(dados.inicio)} a {fmtData(dados.fim)} · {dados.log.length} registro(s):
             </span>
@@ -347,39 +353,39 @@ function LogConsultas({ onAbrir, onUso }) {
             ))}
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full whitespace-nowrap text-[11px]">
+            <table className="w-full whitespace-nowrap text-xs">
               <thead>
-                <tr className="bg-[#000638] text-left text-white">
-                  <th className="px-2 py-1">Data e hora</th>
-                  <th className="px-2 py-1">Usuário</th>
-                  <th className="px-2 py-1">Evento</th>
-                  <th className="px-2 py-1">CPF/CNPJ</th>
-                  <th className="px-2 py-1">Cliente</th>
-                  <th className="px-2 py-1">Produto</th>
-                  <th className="px-2 py-1">Detalhe</th>
+                <tr className="bg-[#000638] text-white">
+                  <th className={`${th} w-36`}>Data e hora</th>
+                  <th className={th}>Usuário</th>
+                  <th className={th}>Evento</th>
+                  <th className={`${th} w-44`}>CPF/CNPJ</th>
+                  <th className={th}>Cliente</th>
+                  <th className={th}>Produto</th>
+                  <th className={th}>Detalhe</th>
                 </tr>
               </thead>
               <tbody>
                 {dados.log.map((l) => (
-                  <tr key={l.id} data-log={l.id} onClick={() => l.consulta_id && onAbrir(l.consulta_id)} className={`border-t border-gray-100 ${l.consulta_id ? 'cursor-pointer hover:bg-indigo-50' : ''}`}>
-                    <td className="px-2 py-1">{fmtDataHora(l.em)}</td>
-                    <td className="px-2 py-1 font-semibold text-[#000638]">{l.usuario}</td>
-                    <td className="px-2 py-1">
-                      <span className={`rounded px-1.5 py-px font-semibold ${EVENTOS[l.evento]?.[1] || 'bg-gray-100'}`}>{EVENTOS[l.evento]?.[0] || l.evento}</span>
+                  <tr key={l.id} data-log={l.id} onClick={() => l.consulta_id && onAbrir(l.consulta_id)} className={`border-t border-gray-100 ${l.consulta_id ? 'cursor-pointer hover:bg-indigo-50' : ''}`} title={l.consulta_id ? 'Clique para abrir a consulta (não cobra)' : undefined}>
+                    <td className={`${td} tabular-nums`}>{fmtDataHora(l.em)}</td>
+                    <td className={`${td} font-semibold text-[#000638]`}>{l.usuario}</td>
+                    <td className={td}>
+                      <span className={`rounded px-2 py-0.5 font-semibold ${EVENTOS[l.evento]?.[1] || 'bg-gray-100'}`}>{EVENTOS[l.evento]?.[0] || l.evento}</span>
                     </td>
-                    <td className="px-2 py-1 font-mono">{l.documento ? fmtDoc(l.documento) : '—'}</td>
-                    <td className="max-w-[220px] truncate px-2 py-1" title={l.cliente_nome || ''}>
+                    <td className={`${td} font-mono`}>{l.documento ? fmtDoc(l.documento) : '—'}</td>
+                    <td className={`${td} max-w-[240px] truncate`} title={l.cliente_nome || ''}>
                       {l.cliente_code ? `${l.cliente_code} · ${l.cliente_nome || ''}` : '—'}
                     </td>
-                    <td className="px-2 py-1">{l.produto ? `${l.produto} ${l.produto_nome || ''}` : '—'}</td>
-                    <td className="max-w-[360px] truncate px-2 py-1 text-gray-600" title={l.detalhe || ''}>
+                    <td className={td}>{l.produto ? `${l.produto} ${l.produto_nome || ''}` : '—'}</td>
+                    <td className={`${td} max-w-[360px] truncate text-gray-600`} title={l.detalhe || ''}>
                       {l.detalhe || '—'}
                     </td>
                   </tr>
                 ))}
                 {!dados.log.length && (
                   <tr>
-                    <td colSpan={7} className="px-2 py-3 text-center text-gray-400">
+                    <td colSpan={7} className="px-3 py-6 text-center text-gray-400">
                       Nenhum registro no período.
                     </td>
                   </tr>
@@ -425,6 +431,8 @@ export default function HcSpcConsulta() {
   const [carregandoHist, setCarregandoHist] = useState(false);
   const [buscaHist, setBuscaHist] = useState('');
   const [uso, setUso] = useState(null);
+  // abas (João, 08/12/2026): consulta, consultas feitas e log, uma de cada vez
+  const [aba, setAba] = useState('consulta');
   const atualizarUso = () =>
     apiJson(`${API}/uso`)
       .then((j) => setUso(j.data))
@@ -471,6 +479,7 @@ export default function HcSpcConsulta() {
     try {
       const j = await apiJson(`${API}/consultas/${id}`);
       setAtual(j.data);
+      setAba('consulta');
       window.scrollTo?.({ top: 0, behavior: 'smooth' });
     } catch (e) {
       setErro(e.message);
@@ -547,16 +556,44 @@ export default function HcSpcConsulta() {
         {status && !status.configurado && (
           <div className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-300">O SPC ainda não está configurado no servidor (operador e senha de WebService).</div>
         )}
-        <UsoLimite uso={uso} />
         {status?.erroProdutos && <div className="rounded bg-rose-50 px-3 py-2 text-xs text-rose-800 ring-1 ring-rose-200">Não consegui ler os produtos do SPC: {status.erroProdutos}</div>}
 
-        <form onSubmit={consultar} className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
-          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-4 lg:grid-cols-8">
-            <div className="col-span-2">
+        {/* abas + uso do limite na mesma linha */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex gap-1 rounded-xl bg-white p-1 shadow-sm ring-1 ring-gray-200" role="tablist">
+            {[
+              { k: 'consulta', label: 'Nova consulta', icon: MagnifyingGlass },
+              { k: 'historico', label: 'Consultas feitas', icon: ClockCounterClockwise },
+              { k: 'log', label: 'Log de consultas', icon: ListChecks },
+            ].map((t) => (
+              <button
+                key={t.k}
+                type="button"
+                role="tab"
+                aria-selected={aba === t.k}
+                data-aba={t.k}
+                onClick={() => {
+                  setAba(t.k);
+                  if (t.k === 'historico' && !historico && !carregandoHist) carregarHistorico('');
+                }}
+                className={`inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-bold ${aba === t.k ? 'bg-[#000638] text-white' : 'text-[#000638] hover:bg-gray-100'}`}
+              >
+                <t.icon size={16} weight="bold" /> {t.label}
+              </button>
+            ))}
+          </div>
+          <UsoLimite uso={uso} />
+        </div>
+
+        {aba === 'consulta' && (
+        <>
+        <form onSubmit={consultar} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-6 lg:grid-cols-12">
+            <div className="col-span-2 md:col-span-3 lg:col-span-3">
               <label className={labelCls}>CPF ou CNPJ</label>
               <input data-documento value={documento} onChange={(e) => setDocumento(e.target.value)} placeholder="só números ou com pontuação" className={inputCls} autoFocus />
             </div>
-            <div className="col-span-2 lg:col-span-3">
+            <div className="col-span-2 md:col-span-3 lg:col-span-4">
               <label className={labelCls}>Produto</label>
               <select data-produto value={produto} onChange={(e) => setProduto(e.target.value)} className={inputCls} disabled={!produtos.length}>
                 {!produtos.length && <option value="">{status ? 'Nenhum produto liberado' : 'Carregando produtos...'}</option>}
@@ -567,31 +604,33 @@ export default function HcSpcConsulta() {
                 ))}
               </select>
             </div>
-            <div>
+            <div className="md:col-span-2 lg:col-span-2">
               <label className={labelCls}>Nascimento (PF, opcional)</label>
               <input type="date" value={nascimento} onChange={(e) => setNascimento(e.target.value)} className={inputCls} disabled={tipo === 'J'} />
             </div>
-            <div>
-              <button type="button" onClick={() => setVerInsumos((v) => !v)} className={`${btnPeq} h-7 w-full justify-center`} disabled={!prodSel?.insumos?.length}>
+            <div className="md:col-span-2 lg:col-span-1">
+              <label className={labelCls}>&nbsp;</label>
+              <button type="button" onClick={() => setVerInsumos((v) => !v)} className={`${btnPeq} h-10 w-full justify-center`} disabled={!prodSel?.insumos?.length} title="Informações extras do produto (podem ser cobradas à parte)">
                 Extras {insumos.length ? `(${insumos.length})` : ''}
               </button>
             </div>
-            <div>
+            <div className="col-span-2 md:col-span-2 lg:col-span-2">
+              <label className={labelCls}>&nbsp;</label>
               <button type="submit" disabled={consultando || !status?.configurado} className={`${btnBuscar} w-full`}>
-                {consultando ? <Spinner size={13} className="animate-spin" /> : <MagnifyingGlass size={13} weight="bold" />} CONSULTAR
+                {consultando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} CONSULTAR
               </button>
             </div>
           </div>
           {verInsumos && prodSel?.insumos?.length > 0 && (
-            <div className="mt-2 rounded border border-gray-200 bg-gray-50 p-2">
-              <div className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-amber-800">
-                <Warning size={12} /> Informações extras do produto {prodSel.codigo}: cada uma pode ser cobrada à parte pela CDL. Marque só o que precisar.
+            <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                <Warning size={14} /> Informações extras do produto {prodSel.codigo}: cada uma pode ser cobrada à parte pela CDL. Marque só o que precisar.
               </div>
-              <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
                 {prodSel.insumos.map((i) => (
-                  <label key={i.codigo} className="flex items-center gap-1.5 py-px text-[11px] text-[#000638]">
-                    <input type="checkbox" checked={insumos.includes(i.codigo)} onChange={(e) => setInsumos((l) => (e.target.checked ? [...l, i.codigo] : l.filter((x) => x !== i.codigo)))} />
-                    <span className="text-gray-400">{i.codigo}</span> {i.nome}
+                  <label key={i.codigo} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs text-[#000638] hover:bg-white">
+                    <input type="checkbox" className="h-4 w-4" checked={insumos.includes(i.codigo)} onChange={(e) => setInsumos((l) => (e.target.checked ? [...l, i.codigo] : l.filter((x) => x !== i.codigo)))} />
+                    <span className="w-10 shrink-0 text-gray-400">{i.codigo}</span> {i.nome}
                   </label>
                 ))}
               </div>
@@ -599,51 +638,60 @@ export default function HcSpcConsulta() {
           )}
         </form>
 
-        {erro && <div className="rounded bg-rose-50 px-3 py-2 text-xs text-rose-800 ring-1 ring-rose-200">{erro}</div>}
+        {erro && <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200">{erro}</div>}
         {consultando && (
-          <div className="flex items-center gap-2 rounded bg-white px-3 py-2 text-xs text-gray-600 shadow-sm">
-            <Spinner size={14} className="animate-spin" /> Consultando o SPC...
+          <div className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm text-gray-600 shadow-sm">
+            <Spinner size={16} className="animate-spin" /> Consultando o SPC...
           </div>
         )}
-        {atual && <Resultado consulta={atual} onFechar={() => setAtual(null)} podeLiberar={!!status?.podeLiberarNovaConsulta} onLiberar={liberarNova} liberando={consultando} validadeDias={status?.validadeConsultaDias} />}
+        {atual ? (
+          <Resultado consulta={atual} onFechar={() => setAtual(null)} podeLiberar={!!status?.podeLiberarNovaConsulta} onLiberar={liberarNova} liberando={consultando} validadeDias={status?.validadeConsultaDias} />
+        ) : (
+          !consultando && <p className="rounded-xl border border-dashed border-gray-300 bg-white px-3 py-10 text-center text-sm text-gray-400">Digite o CPF ou CNPJ e clique em CONSULTAR. O resultado aparece aqui.</p>
+        )}
+        </>
+        )}
 
-        <div className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
-          <div className="mb-2 flex flex-wrap items-end gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#000638]">
-              <ClockCounterClockwise size={14} /> Consultas feitas
+        {aba === 'historico' && (
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 grid grid-cols-2 items-end gap-3 md:grid-cols-6 lg:grid-cols-12">
+            <div className="col-span-2 md:col-span-3 lg:col-span-3">
+              <label className={labelCls}>CPF/CNPJ</label>
+              <input value={buscaHist} onChange={(e) => setBuscaHist(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && carregarHistorico(buscaHist)} placeholder="vazio = últimas consultas" className={inputCls} />
             </div>
-            <input value={buscaHist} onChange={(e) => setBuscaHist(e.target.value)} placeholder="CPF/CNPJ (vazio = últimas)" className={`${inputCls} w-56`} />
-            <button type="button" className={btnBuscar} onClick={() => carregarHistorico(buscaHist)} disabled={carregandoHist}>
-              {carregandoHist ? <Spinner size={13} className="animate-spin" /> : <MagnifyingGlass size={13} weight="bold" />} BUSCAR
-            </button>
-            {historico && <span className="text-[11px] text-gray-500">{historico.length} consulta(s) · clique para abrir (não cobra de novo)</span>}
+            <div className="col-span-2 md:col-span-2 lg:col-span-2">
+              <button type="button" className={`${btnBuscar} w-full`} onClick={() => carregarHistorico(buscaHist)} disabled={carregandoHist}>
+                {carregandoHist ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
+              </button>
+            </div>
+            {historico && <p className="col-span-2 self-center text-xs text-gray-500 md:col-span-6 lg:col-span-7">{historico.length} consulta(s) · clique na linha para abrir (não cobra de novo)</p>}
           </div>
           {historico && (
             <div className="overflow-x-auto">
-              <table className="w-full whitespace-nowrap text-[11px]">
+              <table className="w-full whitespace-nowrap text-xs">
                 <thead>
-                  <tr className="bg-[#000638] text-left text-white">
-                    <th className="px-2 py-1">Quando</th>
-                    <th className="px-2 py-1">CPF/CNPJ</th>
-                    <th className="px-2 py-1">Cliente</th>
-                    <th className="px-2 py-1">Produto</th>
-                    <th className="px-2 py-1">Extras</th>
-                    <th className="px-2 py-1">Por</th>
-                    <th className="px-2 py-1">Situação</th>
+                  <tr className="bg-[#000638] text-white">
+                    <th className={`${th} w-36`}>Quando</th>
+                    <th className={`${th} w-44`}>CPF/CNPJ</th>
+                    <th className={th}>Cliente</th>
+                    <th className={th}>Produto</th>
+                    <th className={`${th} w-16 text-center`}>Extras</th>
+                    <th className={th}>Por</th>
+                    <th className={th}>Situação</th>
                   </tr>
                 </thead>
                 <tbody>
                   {historico.map((c) => (
                     <tr key={c.id} data-consulta={c.id} onClick={() => abrir(c.id)} className="cursor-pointer border-t border-gray-100 hover:bg-indigo-50">
-                      <td className="px-2 py-1">{fmtDataHora(c.em)}</td>
-                      <td className="px-2 py-1 font-mono">{fmtDoc(c.documento)}</td>
-                      <td className="px-2 py-1">{c.cliente_nome ? `${c.cliente_code} · ${c.cliente_nome}` : '—'}</td>
-                      <td className="px-2 py-1">
+                      <td className={`${td} tabular-nums`}>{fmtDataHora(c.em)}</td>
+                      <td className={`${td} font-mono`}>{fmtDoc(c.documento)}</td>
+                      <td className={`${td} max-w-[260px] truncate`} title={c.cliente_nome || ''}>{c.cliente_nome ? `${c.cliente_code} · ${c.cliente_nome}` : '—'}</td>
+                      <td className={td}>
                         {c.produto} {c.produto_nome || ''}
                       </td>
-                      <td className="px-2 py-1">{c.insumos?.length || '—'}</td>
-                      <td className="px-2 py-1">{c.por}</td>
-                      <td className="px-2 py-1">
+                      <td className={`${td} text-center`}>{c.insumos?.length || '—'}</td>
+                      <td className={td}>{c.por}</td>
+                      <td className={td}>
                         {c.erro ? (
                           <span className="text-rose-700">erro: {String(c.erro).slice(0, 60)}</span>
                         ) : c.valida ? (
@@ -657,7 +705,7 @@ export default function HcSpcConsulta() {
                   ))}
                   {!historico.length && (
                     <tr>
-                      <td colSpan={7} className="px-2 py-3 text-center text-gray-400">
+                      <td colSpan={7} className="px-3 py-6 text-center text-gray-400">
                         Nenhuma consulta.
                       </td>
                     </tr>
@@ -666,9 +714,15 @@ export default function HcSpcConsulta() {
               </table>
             </div>
           )}
+          {!historico && carregandoHist && (
+            <div className="flex items-center gap-2 py-6 text-sm text-gray-500">
+              <Spinner size={16} className="animate-spin" /> Carregando as consultas...
+            </div>
+          )}
         </div>
+        )}
 
-        <LogConsultas onAbrir={abrir} onUso={setUso} />
+        {aba === 'log' && <LogConsultas onAbrir={abrir} onUso={setUso} />}
       </div>
     </div>
   );
