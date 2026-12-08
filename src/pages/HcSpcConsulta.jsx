@@ -419,6 +419,43 @@ function UsoLimite({ uso }) {
   );
 }
 
+// CONSUMO DO MÊS (Yago, 08/12/2026): valor pela tabela da CDL Natal (faixa FM 07), para bater com a
+// fatura. O SPC não informa preço; a API soma as consultas cobradas do mês (services/spcPrecos.js).
+function ConsumoMes({ consumo }) {
+  if (!consumo) return null;
+  const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const abaixoDoMinimo = consumo.valor < consumo.minimo;
+  return (
+    <div data-consumo-spc className="grid grid-cols-1 gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:grid-cols-3">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Consumido no mês</p>
+        <p className="mt-1 text-2xl font-bold text-[#000638]">{brl(consumo.valor)}</p>
+        <p className="text-xs text-gray-500">
+          {consumo.consultas} consulta(s) · {consumo.extras} extra(s): {brl(consumo.valorConsultas)}
+        </p>
+        {consumo.negativacoes && (
+          <p className="text-xs text-gray-500" title="Mesmo CPF/CNPJ com o mesmo valor em até 24 horas é cobrado como um só envio">
+            {consumo.negativacoes.envios} negativação(ões) enviada(s) · {consumo.negativacoes.cobradas} cobrada(s) × {brl(consumo.precoNegativacao)}: {brl(consumo.negativacoes.valor)}
+          </p>
+        )}
+      </div>
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Faturamento mínimo ({consumo.faixa})</p>
+        <p className="mt-1 text-2xl font-bold text-gray-700">{brl(consumo.minimo)}</p>
+        <p className="text-xs text-gray-500">a CDL cobra no mínimo esse valor por mês</p>
+      </div>
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Previsão da próxima fatura</p>
+        <p className="mt-1 text-2xl font-bold text-emerald-700">{brl(consumo.previsaoFatura)}</p>
+        <p className="text-xs text-gray-500">{abaixoDoMinimo ? `faltam ${brl(consumo.minimo - consumo.valor)} de consumo para passar do mínimo` : 'acima do mínimo: paga o consumido'}</p>
+      </div>
+      {consumo.semPreco?.length > 0 && (
+        <p className="text-xs text-amber-700 sm:col-span-3">Sem preço na tabela (não somados): {consumo.semPreco.join(', ')}</p>
+      )}
+    </div>
+  );
+}
+
 // ─── PÁGINA ──────────────────────────────────────────────────────────────────
 export default function HcSpcConsulta() {
   const [status, setStatus] = useState(null);
@@ -592,6 +629,9 @@ export default function HcSpcConsulta() {
           </div>
           <UsoLimite uso={uso} />
         </div>
+
+        {/* consumo do mês sempre à vista (Yago, 08/12/2026) */}
+        <ConsumoMes consumo={uso?.consumo} />
 
         {aba === 'consulta' && (
         <>
