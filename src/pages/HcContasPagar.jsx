@@ -139,6 +139,69 @@ function OpcoesCentro({ centros, vazio }) {
   );
 }
 
+// Multisseleção (empresa, despesa): escolhe uma, várias ou nenhuma (= todas).
+// valor = array de codes (strings); vazio = todas. Dropdown com busca e checkboxes.
+function MultiSelect({ opcoes, valor, onChange, rotuloTodos = 'Todas', busca = false }) {
+  const [aberto, setAberto] = useState(false);
+  const [termo, setTermo] = useState('');
+  const ref = React.useRef(null);
+  useEffect(() => {
+    if (!aberto) return undefined;
+    const fora = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setAberto(false);
+    };
+    document.addEventListener('mousedown', fora);
+    return () => document.removeEventListener('mousedown', fora);
+  }, [aberto]);
+  const sel = new Set((valor || []).map(String));
+  const marcar = (code, sim) => {
+    const s = new Set((valor || []).map(String));
+    if (sim) s.add(String(code));
+    else s.delete(String(code));
+    onChange([...s]);
+  };
+  const filtradas = busca && termo.trim() ? opcoes.filter((o) => `${o.code} ${o.nome || ''}`.toLowerCase().includes(termo.trim().toLowerCase())) : opcoes;
+  const texto =
+    sel.size === 0
+      ? rotuloTodos
+      : sel.size === 1
+        ? (() => {
+            const o = opcoes.find((x) => String(x.code) === [...sel][0]);
+            return o ? `${o.code} — ${o.nome || 'sem nome'}` : [...sel][0];
+          })()
+        : `${sel.size} selecionadas`;
+  return (
+    <div className="relative" ref={ref}>
+      <button type="button" onClick={() => setAberto((x) => !x)} className={`${inputCls} flex items-center justify-between gap-1 text-left`}>
+        <span className="truncate">{texto}</span>
+        <span className="shrink-0 text-gray-400">▾</span>
+      </button>
+      {aberto && (
+        <div className="absolute left-0 z-40 mt-1 w-full min-w-[230px] rounded-lg border border-gray-200 bg-white p-2 shadow-lg">
+          <div className="mb-1 flex items-center gap-2 text-[11px]">
+            <button type="button" onClick={() => onChange([])} className="font-semibold text-[#000638] underline">
+              Todas
+            </button>
+            <span className="ml-auto text-gray-400">{sel.size ? `${sel.size} marcada(s)` : 'todas'}</span>
+          </div>
+          {busca && <input value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="filtrar…" className={`${inputCls} mb-1 h-8`} />}
+          <div className="max-h-56 overflow-y-auto">
+            {filtradas.map((o) => (
+              <label key={o.code} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs hover:bg-indigo-50">
+                <input type="checkbox" checked={sel.has(String(o.code))} onChange={(e) => marcar(o.code, e.target.checked)} />
+                <span className="truncate">
+                  {o.code} — {o.nome || 'sem nome'}
+                </span>
+              </label>
+            ))}
+            {filtradas.length === 0 && <p className="px-1 py-2 text-xs text-gray-400">nada encontrado</p>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const RATEIO_VAZIO = { despesaCode: '', centroCustoCode: '', percentual: '100' };
 const somaPct = (linhas) => Math.round(linhas.reduce((s, l) => s + num(l.percentual), 0) * 10000) / 10000;
 const rateioOk = (linhas) => linhas.length > 0 && linhas.every((l) => l.despesaCode && l.centroCustoCode && num(l.percentual) > 0) && Math.abs(somaPct(linhas) - 100) <= 0.01;
@@ -327,7 +390,7 @@ export default function HcContasPagar() {
   const podeFinanceiro = PERFIS_FINANCEIRO.includes(user?.role);
   const [op, setOp] = useState(null);
   const [aviso, setAviso] = useState(null);
-  const [f, setF] = useState({ empresa: '', campoData: 'vencimento', de: inicioMes(), ate: fimMes(), situacao: '', fornecedor: '', duplicata: '', documentoFiscal: '', despesa: '', centroCusto: '', portador: '', forma: '', origem: '', escrituracao: '', valor: '', rj: '' });
+  const [f, setF] = useState({ empresa: [], campoData: 'vencimento', de: inicioMes(), ate: fimMes(), situacao: '', fornecedor: '', duplicata: '', documentoFiscal: '', despesa: [], centroCusto: '', portador: '', forma: '', origem: '', escrituracao: '', valor: '', rj: '' });
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
@@ -347,7 +410,13 @@ export default function HcContasPagar() {
     setCarregando(true);
     setErro('');
     try {
-      const qs = new URLSearchParams(Object.entries(filtros).filter(([, v]) => v !== '' && v != null)).toString();
+      const params = new URLSearchParams();
+      for (const [k, v] of Object.entries(filtros)) {
+        if (Array.isArray(v)) {
+          if (v.length) params.set(k, v.join(',')); // empresa/despesa em multisseleção: "1,55" — vazio = todas
+        } else if (v !== '' && v != null) params.set(k, v);
+      }
+      const qs = params.toString();
       const j = await apiJson(`${API}/titulos?${qs}`);
       setDados(j.data);
     } catch (e) {
@@ -449,14 +518,7 @@ export default function HcContasPagar() {
           >
             <div className="col-span-2">
               <label className={labelCls}>Empresa</label>
-              <select value={f.empresa} onChange={set('empresa')} className={inputCls}>
-                <option value="">Todas</option>
-                {empresas.map((e) => (
-                  <option key={e.code} value={e.code}>
-                    {e.code} — {e.nome}
-                  </option>
-                ))}
-              </select>
+              <MultiSelect opcoes={empresas} valor={f.empresa} onChange={(v) => setF((x) => ({ ...x, empresa: v }))} rotuloTodos="Todas" busca />
             </div>
             <div>
               <label className={labelCls}>Data de</label>
@@ -523,9 +585,7 @@ export default function HcContasPagar() {
             </div>
             <div className="col-span-2">
               <label className={labelCls}>Despesa</label>
-              <select value={f.despesa} onChange={set('despesa')} className={inputCls}>
-                <Opcoes lista={op?.despesas || []} vazio="Todas" />
-              </select>
+              <MultiSelect opcoes={op?.despesas || []} valor={f.despesa} onChange={(v) => setF((x) => ({ ...x, despesa: v }))} rotuloTodos="Todas" busca />
             </div>
             <div className="col-span-2">
               <label className={labelCls}>Centro de custo</label>
