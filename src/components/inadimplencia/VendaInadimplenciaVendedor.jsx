@@ -53,6 +53,8 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
   const [aviso, setAviso] = useState('');
   const [ajustesAbertos, setAjustesAbertos] = useState(false);
   const timer = useRef(null);
+  const [vendasDe, setVendasDe] = useState(null); // vendedor cujas vendas estão abertas
+  const [historico, setHistorico] = useState(null); // vendedor do gráfico semanal
 
   const carregar = useCallback(async () => {
     setErro('');
@@ -223,9 +225,11 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
                       const tituloPct = v.anterior ? `Semana anterior: ${v.anterior.pct_inadimplencia == null ? '—' : pct2(v.anterior.pct_inadimplencia)}` : undefined;
                       return (
                         <tr key={v.code} className="border-b border-gray-100 hover:bg-gray-50">
-                          <td className="px-4 py-3" title={`${v.nome} · cód. ${v.code}`}>
-                            <div className="font-bold text-[#000638]">{v.chave}</div>
-                            <div className="text-[11px] text-gray-400">desde {dia(v.desde)}</div>
+                          <td className="px-4 py-3">
+                            <button onClick={() => setHistorico(v)} className="text-left" title={`${v.nome} · cód. ${v.code} · clique para ver o gráfico semanal`}>
+                              <div className="font-bold text-[#000638] underline decoration-dotted underline-offset-2 hover:text-indigo-700">{v.chave}</div>
+                              <div className="text-[11px] text-gray-400">desde {dia(v.desde)}</div>
+                            </button>
                           </td>
                           <td className="px-4 py-3 text-right text-base" title={tituloPct}>
                             <Pct valor={a.pct_inadimplencia} />
@@ -243,9 +247,11 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
                               <span className="font-semibold text-gray-400">{brl(a.inadimplencia_final)}</span>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-right text-gray-700" title={tituloFat}>
-                            {brl(a.faturado_final)}
-                            {ajF !== 0 && <span className="text-indigo-600">*</span>}
+                          <td className="px-4 py-3 text-right">
+                            <button onClick={() => setVendasDe(v)} className="text-gray-700 underline decoration-dotted underline-offset-2 hover:text-indigo-700" title={`${tituloFat ? `${tituloFat} · ` : ''}Clique para ver as vendas`}>
+                              {brl(a.faturado_final)}
+                              {ajF !== 0 && <span className="text-indigo-600">*</span>}
+                            </button>
                           </td>
                           <td className="px-4 py-3 text-right text-gray-600">{brl(a.carteira_vencida)}</td>
                           <td className="px-4 py-3 text-center text-gray-600">{a.clientes}</td>
@@ -264,6 +270,8 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
           </div>
         )}
       </div>
+      {vendasDe && <VendasDoVendedor v={vendasDe} onFechar={() => setVendasDe(null)} />}
+      {historico && <HistoricoDoVendedor v={historico} onFechar={() => setHistorico(null)} />}
       {ajustesAbertos && (
         <Ajustes
           vendedores={dados?.vendedoresMtm || []}
@@ -274,6 +282,220 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
         />
       )}
     </div>
+  );
+}
+
+// ─── Vendas do vendedor (clique no faturado · Yago, 08/12/2026) ──────────────
+// Lista as vendas que somam o faturado, ordenável por emissão ou valor.
+// API: GET /api/inadimplencia-mtm/vendas/:cod (lidas de inad_vendas)
+function Modal({ titulo, sub, onFechar, children, largura = 'max-w-4xl' }) {
+  useEffect(() => {
+    const esc = (e) => e.key === 'Escape' && onFechar();
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onFechar]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-3" onClick={onFechar}>
+      <div className={`my-6 w-full ${largura} rounded-xl bg-white p-4 shadow-xl`} onClick={(e) => e.stopPropagation()}>
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-[#000638]">{titulo}</h3>
+            {sub && <p className="mt-0.5 text-xs text-gray-500">{sub}</p>}
+          </div>
+          <button onClick={onFechar} className="rounded p-1 text-gray-500 hover:bg-gray-100">
+            <X size={16} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function VendasDoVendedor({ v, onFechar }) {
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  const [ordem, setOrdem] = useState({ campo: 'data', desc: true });
+  useEffect(() => {
+    apiJson(`${API}/vendas/${v.code}`)
+      .then((j) => setD(j.data))
+      .catch((e) => setErro(e.message));
+  }, [v.code]);
+  const vendas = React.useMemo(() => {
+    const l = [...(d?.vendas || [])];
+    l.sort((a, b) => {
+      const x = ordem.campo === 'valor' ? a.valor - b.valor : String(a.data).localeCompare(String(b.data));
+      return ordem.desc ? -x : x;
+    });
+    return l;
+  }, [d, ordem]);
+  const trocar = (campo) => setOrdem((o) => ({ campo, desc: o.campo === campo ? !o.desc : true }));
+  const Seta = ({ campo }) => (ordem.campo !== campo ? <span className="text-white/50">↕</span> : ordem.desc ? <ArrowDown size={11} weight="bold" /> : <ArrowUp size={11} weight="bold" />);
+  const faturadoSistema = d?.foto ? Number(d.foto.faturado) : null;
+  const dif = faturadoSistema == null ? null : Math.round((d.total - faturadoSistema) * 100) / 100;
+  return (
+    <Modal titulo={`Vendas de ${v.chave}`} sub={`Desde ${dia(v.desde)} · clique em Emissão ou Valor para ordenar`} onFechar={onFechar}>
+      {erro && <p className="mb-2 rounded bg-red-50 px-3 py-2 text-xs text-red-600 ring-1 ring-red-200">{erro}</p>}
+      {!d && !erro && (
+        <div className="flex items-center gap-2 py-8 text-xs text-gray-500">
+          <CircleNotch size={14} className="animate-spin" /> Carregando as vendas...
+        </div>
+      )}
+      {d && (
+        <>
+          <div className="mb-3 flex flex-wrap gap-3 text-xs">
+            <span className="rounded-lg bg-gray-50 px-3 py-2 ring-1 ring-gray-200">
+              <b className="text-[#000638]">{d.qtd}</b> vendas · <b className="text-[#000638]">{brl(d.total)}</b>
+            </span>
+            {faturadoSistema != null && (
+              <span className={`rounded-lg px-3 py-2 ring-1 ${Math.abs(dif) < 1 ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-amber-50 text-amber-800 ring-amber-200'}`} title="Faturado da última foto, antes dos ajustes manuais">
+                Faturado da foto de {dia(d.foto.semana_ref)}: {brl(faturadoSistema)} · {Math.abs(dif) < 1 ? 'confere' : `diferença ${brl(dif)} (vendas depois da foto ou carga pendente)`}
+              </span>
+            )}
+          </div>
+          {d.carga?.rodando && <p className="mb-2 text-[11px] text-amber-700">Carga das vendas em andamento ({d.carga.feitos}/{d.carga.total} meses): a lista pode estar incompleta.</p>}
+          <div className="max-h-[60vh] overflow-auto rounded-lg ring-1 ring-gray-200">
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-[#000638] text-white">
+                <tr>
+                  <th className="cursor-pointer select-none px-3 py-2 text-left font-semibold" onClick={() => trocar('data')}>
+                    <span className="inline-flex items-center gap-1">
+                      Emissão <Seta campo="data" />
+                    </span>
+                  </th>
+                  <th className="px-3 py-2 text-left font-semibold">Cliente</th>
+                  <th className="px-3 py-2 text-left font-semibold">Fatura / pedido</th>
+                  <th className="px-3 py-2 text-center font-semibold">Empresa</th>
+                  <th className="cursor-pointer select-none px-3 py-2 text-right font-semibold" onClick={() => trocar('valor')}>
+                    <span className="inline-flex items-center gap-1">
+                      Valor <Seta campo="valor" />
+                    </span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {vendas.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-8 text-center text-gray-400">
+                      Nenhuma venda carregada para este vendedor.
+                    </td>
+                  </tr>
+                )}
+                {vendas.map((x, i) => (
+                  <tr key={`${x.fatura}-${x.data}-${i}`} className={`hover:bg-gray-50 ${x.valor < 0 ? 'text-rose-700' : ''}`}>
+                    <td className="px-3 py-1.5 tabular-nums">{dia(x.data)}</td>
+                    <td className="max-w-[260px] truncate px-3 py-1.5" title={x.cliente_nome || ''}>
+                      {x.cliente_code ? `${x.cliente_code} · ` : ''}
+                      {x.cliente_nome || '—'}
+                    </td>
+                    <td className="px-3 py-1.5 tabular-nums">{[x.fatura, x.pedido].filter(Boolean).join(' · ') || '—'}</td>
+                    <td className="px-3 py-1.5 text-center">{x.branch_code || '—'}</td>
+                    <td className="px-3 py-1.5 text-right font-semibold tabular-nums">{brl(x.valor)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+// ─── Gráfico semanal do vendedor (clique no nome · Yago, 08/12/2026) ─────────
+// % de inadimplência de cada foto semanal; p.p. = pontos percentuais (a
+// diferença entre dois percentuais: de 8,16% para 8,41% = +0,25 p.p.).
+// API: GET /api/inadimplencia-mtm/historico/:cod
+function HistoricoDoVendedor({ v, onFechar }) {
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  useEffect(() => {
+    apiJson(`${API}/historico/${v.code}`)
+      .then((j) => setD(j.data))
+      .catch((e) => setErro(e.message));
+  }, [v.code]);
+  const s = (d?.semanas || []).filter((x) => x.pct != null);
+  const W = 720;
+  const H = 260;
+  const pad = { l: 56, r: 24, t: 24, b: 36 };
+  const vals = s.map((x) => x.pct);
+  const max = Math.max(10, ...vals) * 1.1;
+  const min = Math.max(0, Math.min(5, ...vals) * 0.85);
+  const x = (i) => pad.l + (s.length <= 1 ? (W - pad.l - pad.r) / 2 : (i * (W - pad.l - pad.r)) / (s.length - 1));
+  const y = (p) => pad.t + ((max - p) / (max - min)) * (H - pad.t - pad.b);
+  const linha = s.map((p, i) => `${x(i)},${y(p.pct)}`).join(' ');
+  const faixa = (p, cor) => (p > min && p < max ? <line x1={pad.l} x2={W - pad.r} y1={y(p)} y2={y(p)} stroke={cor} strokeDasharray="6 6" strokeWidth="1.5" /> : null);
+  const primeira = s[0];
+  const ultima = s[s.length - 1];
+  const totalPp = primeira && ultima && s.length > 1 ? ultima.pct - primeira.pct : null;
+  return (
+    <Modal titulo={`${v.chave} · % de inadimplência por semana`} sub="% = inadimplência (+60 dias) ÷ faturado desde a entrada · p.p. = pontos percentuais (diferença entre dois %)" onFechar={onFechar} largura="max-w-3xl">
+      {erro && <p className="mb-2 rounded bg-red-50 px-3 py-2 text-xs text-red-600 ring-1 ring-red-200">{erro}</p>}
+      {!d && !erro && (
+        <div className="flex items-center gap-2 py-8 text-xs text-gray-500">
+          <CircleNotch size={14} className="animate-spin" /> Carregando o histórico...
+        </div>
+      )}
+      {d && s.length === 0 && <p className="py-6 text-center text-xs text-gray-500">Ainda não há fotos semanais deste vendedor.</p>}
+      {d && s.length > 0 && (
+        <>
+          {totalPp != null && (
+            <p className={`mb-2 text-sm font-bold ${Math.abs(totalPp) < 0.005 ? 'text-gray-600' : totalPp < 0 ? 'text-green-700' : 'text-red-600'}`}>
+              {totalPp < 0 ? '↓ Melhorou' : totalPp > 0 ? '↑ Piorou' : 'Estável'} {Math.abs(totalPp).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} p.p. desde {dia(primeira.semana)} ({pct2(primeira.pct)} → {pct2(ultima.pct)})
+            </p>
+          )}
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`% de inadimplência de ${v.chave} por semana`}>
+            <line x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} stroke="#d1d5db" />
+            {faixa(10, '#fca5a5')}
+            {faixa(5, '#fdba74')}
+            {[min, (min + max) / 2, max].map((p) => (
+              <text key={p} x={pad.l - 8} y={y(p) + 4} textAnchor="end" fontSize="11" fill="#9ca3af">
+                {p.toFixed(1).replace('.', ',')}%
+              </text>
+            ))}
+            {s.length > 1 && <polyline points={linha} fill="none" stroke="#000638" strokeWidth="2.5" strokeLinejoin="round" />}
+            {s.map((p, i) => (
+              <g key={p.semana}>
+                <circle cx={x(i)} cy={y(p.pct)} r="4.5" fill={corPct(p.pct) === 'text-red-600' ? '#dc2626' : corPct(p.pct) === 'text-orange-500' ? '#f97316' : '#15803d'} />
+                <text x={x(i)} y={y(p.pct) - 10} textAnchor="middle" fontSize="11" fontWeight="700" fill="#000638">
+                  {pct2(p.pct)}
+                </text>
+                <text x={x(i)} y={H - pad.b + 18} textAnchor="middle" fontSize="11" fill="#6b7280">
+                  {dia(p.semana).slice(0, 5)}
+                </text>
+              </g>
+            ))}
+          </svg>
+          <table className="mt-3 w-full text-xs">
+            <thead className="bg-gray-50 text-[10px] uppercase tracking-wide text-gray-500">
+              <tr>
+                <th className="px-2 py-1.5 text-left">Semana</th>
+                <th className="px-2 py-1.5 text-right">Inadimplência</th>
+                <th className="px-2 py-1.5 text-right">Faturado</th>
+                <th className="px-2 py-1.5 text-right">%</th>
+                <th className="px-2 py-1.5 text-right">Na semana</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {[...s].reverse().map((p) => (
+                <tr key={p.semana}>
+                  <td className="px-2 py-1.5">{dia(p.semana)}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{brl(p.inadimplencia)}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{brl(p.faturado)}</td>
+                  <td className="px-2 py-1.5 text-right">
+                    <Pct valor={p.pct} />
+                  </td>
+                  <td className={`px-2 py-1.5 text-right font-semibold ${p.pp == null ? 'text-gray-300' : Math.abs(p.pp) < 0.005 ? 'text-gray-500' : p.pp < 0 ? 'text-green-700' : 'text-red-600'}`}>
+                    {p.pp == null ? '—' : `${p.pp > 0 ? '+' : ''}${p.pp.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} p.p.`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[11px] text-gray-400">Linhas tracejadas: 10% (alto) e 5% (atenção). Uma foto por semana, toda segunda às 06:10.</p>
+        </>
+      )}
+    </Modal>
   );
 }
 
