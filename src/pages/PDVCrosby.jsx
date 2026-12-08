@@ -16,7 +16,7 @@
 import { useAoAtivarAba } from '../components/AppTabs/TabContext';
 import { useAtendimentoEmAndamento, AtendimentosModal } from '../components/pdv/AtendimentoEmAndamento';
 import FreteModal, { nomeDaTransportadora } from '../components/pdv/FreteModal';
-import { Truck, Gift } from '@phosphor-icons/react';
+import { Truck, Gift, HandHeart } from '@phosphor-icons/react';
 import { ClockCounterClockwise } from '@phosphor-icons/react';
 import React, {
   useState,
@@ -155,6 +155,20 @@ function operacaoPara(tipoId, branch, cfg = null) {
   if (!emp || emp < 1 || emp > 99) return '';
   return String(EMPRESAS_ESPECIAIS.includes(emp) ? tipo.especial : tipo.padrao);
 }
+
+// BONIFICAÇÃO (Yago, 08/12/2026): referência da autorização — a MESMA conta do servidor
+// (referenciaBonificacao em routes/pdvCrosby.routes.js): a aprovação vale só para este
+// cliente e estas peças.
+function refBonificacao(empresa, cliente, itens) {
+  const qtd = new Map();
+  for (const it of itens || []) qtd.set(Number(it.productCode), (qtd.get(Number(it.productCode)) || 0) + Number(it.quantidade || 0));
+  const pecas = [...qtd.entries()].sort((a, b) => a[0] - b[0]).map(([c, q]) => `${c}x${q}`).join('+');
+  let h = 5381;
+  for (let i = 0; i < pecas.length; i++) h = ((h * 33) ^ pecas.charCodeAt(i)) >>> 0;
+  return `bonificacao:${Number(empresa)}:${Number(cliente)}:${[...qtd.values()].reduce((s, q) => s + q, 0)}:${h.toString(36)}`;
+}
+const JUSTIFICATIVA_BONIF_MIN = 15;
+const letrasDe = (t) => String(t || '').replace(/[^A-Za-zÀ-ÿ]/g, '').length;
 
 const fmtData = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
 
@@ -574,6 +588,14 @@ const PDVCrosby = () => {
   // Não confere compra: entra por NF-e de entrada CFOP 1949 (ICMS CST 00) pelo valor
   // da tabela da loja, e esse valor vira Credev do cliente.
   const [trocaBrinde, setTrocaBrinde] = useState(false);
+  // BONIFICAÇÃO (Yago, 08/12/2026): botão ao lado do NFCE. NF-e CFOP 5910 na operação 9033
+  // (a mais usada pelas lojas nesse CFOP), peças pelo custo médio da loja, sem pagamento.
+  // Ao finalizar, o vendedor justifica e o pedido vai para o financeiro (Autorizações);
+  // aprovado, a venda fecha e a nota sai sozinha.
+  const [bonificacao, setBonificacao] = useState(false);
+  const [custosBonif, setCustosBonif] = useState({ status: 'vazio', custos: {}, erro: null });
+  const [bonifEtapa, setBonifEtapa] = useState(null); // null | 'justificativa' | 'autorizacao'
+  const [bonifJust, setBonifJust] = useState('');
   const [cupomCodigo, setCupomCodigo] = useState('');
   const [cupomBusy, setCupomBusy] = useState(false);
   const [cupomModal, setCupomModal] = useState(null); // dados do cupom + escolha { productCode: qtd }
@@ -1050,6 +1072,46 @@ const PDVCrosby = () => {
   const temTroca = itensTroca.length > 0;
   const temVenda = itensVenda.length > 0;
   const combinado = temTroca && temVenda; // VENDA | TROCA no mesmo atendimento
+
+  // BONIFICAÇÃO: custo médio s/ imposto das peças na loja (é o valor da nota)
+  const codigosBonifKey = bonificacao ? [...new Set(itensVenda.map((i) => Number(i.productCode)))].sort((a, b) => a - b).join(',') : '';
+  useEffect(() => {
+    if (!bonificacao || !branch || !codigosBonifKey) {
+      setCustosBonif({ status: 'vazio', custos: {}, erro: null });
+      return undefined;
+    }
+    let vivo = true;
+    setCustosBonif((c) => ({ ...c, status: 'carregando', erro: null }));
+    fetch(`${API_BASE_URL}/api/pdv-crosby/bonificacao/custos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ empresa: parseInt(branch, 10), codigos: codigosBonifKey.split(',').map(Number) }),
+    })
+      .then((r) => r.json())
+      .then((j) => {
+        if (!vivo) return;
+        if (!j?.success) throw new Error(j?.message || 'falha ao ler o custo');
+        setCustosBonif({ status: 'ok', custos: j.data?.custos || {}, erro: null });
+      })
+      .catch((e) => vivo && setCustosBonif({ status: 'erro', custos: {}, erro: e.message }));
+    return () => {
+      vivo = false;
+    };
+  }, [bonificacao, branch, codigosBonifKey]);
+  const bonifResumo = useMemo(() => {
+    if (!bonificacao) return null;
+    let valor = 0;
+    let pecas = 0;
+    const semCusto = [];
+    for (const i of itensVenda) {
+      const c = Number(custosBonif.custos?.[i.productCode]);
+      const q = qtyOf(i);
+      pecas += q;
+      if (c > 0) valor += c * q;
+      else semCusto.push(i.productCode);
+    }
+    return { valor: r2(valor), pecas, semCusto };
+  }, [bonificacao, itensVenda, custosBonif]);
   const trocaChave = useMemo(
     () =>
       branch && (cupomTroca || customer?.code) && itensTroca.length > 0
@@ -1231,6 +1293,9 @@ const PDVCrosby = () => {
     setDescontoLiberado(null);
     setGlobalDiscount('');
     setTrocaBrinde(false);
+    setBonificacao(false);
+    setBonifJust('');
+    setBonifEtapa(null);
     cashbackGeradoRef.current = false;
     processedEpcs.current = new Set();
   }, []);
@@ -1331,9 +1396,25 @@ const PDVCrosby = () => {
     items.every((i) => qtyOf(i) > 0 && (i.troca || i.unit > 0));
   // venda com frete é entrega: a nota leva o endereço do cliente
   const freteSemCliente = temVenda && totals.frete > 0 && !customer;
-  const canGenerate = prontoBase && !freteSemCliente && (!temVenda || tipoSaida === 'nfce' || customer) && (!temTroca || (customer && trocaOk));
+  // bonificação: NF-e com cliente, sem troca nem frete, e o custo de todas as peças lido
+  const bonifOk = !bonificacao || (!!customer && !temTroca && temVenda && !(totals.frete > 0) && custosBonif.status === 'ok' && bonifResumo?.semCusto.length === 0);
+  const canGenerate = prontoBase && !freteSemCliente && bonifOk && (!temVenda || tipoSaida === 'nfce' || customer) && (!temTroca || (customer && trocaOk));
   // por que o botão está travado (aparece embaixo dele)
-  const motivoBloqueio = !branch || !seller
+  const motivoBloqueio = bonificacao && branch && seller && !bonifOk
+    ? temTroca
+      ? 'Bonificação não vai junto com troca: tire as peças de troca.'
+      : !customer
+        ? 'Bonificação sai em NF-e: selecione o cliente (com endereço no cadastro).'
+        : totals.frete > 0
+          ? 'Bonificação não tem frete: tire o frete.'
+          : custosBonif.status === 'carregando'
+            ? 'Lendo o custo médio das peças…'
+            : custosBonif.status === 'erro'
+              ? `Não consegui ler o custo das peças: ${custosBonif.erro}`
+              : bonifResumo?.semCusto.length
+                ? `Peça sem custo médio na loja: ${bonifResumo.semCusto.join(', ')}`
+                : ''
+    : !branch || !seller
     ? 'Preencha empresa e vendedor.'
     : temVenda && !tipoSaida
       ? 'Escolha NFC-e ou NF-e para as peças da venda.'
@@ -1416,6 +1497,11 @@ const PDVCrosby = () => {
     }
     if (!cx.aberto) {
       setPedirCaixa(true);
+      return;
+    }
+    // bonificação: sem pagamento — pede a justificativa e a aprovação do financeiro
+    if (bonificacao) {
+      setBonifEtapa('justificativa');
       return;
     }
     if (descontoForaDoLimite) {
@@ -1530,7 +1616,7 @@ const PDVCrosby = () => {
   // Registra UMA transação no HeadCoach (troca ou venda). Devolve a venda gravada
   // ou null (o aviso já foi mostrado).
   const registrar = useCallback(
-    async ({ tipo, lista, pagamentos = [], cb = 0, vc = 0, baseVenda = 0, trocaVendaId = null }) => {
+    async ({ tipo, lista, pagamentos = [], cb = 0, vc = 0, baseVenda = 0, trocaVendaId = null, extra = null }) => {
       const empresaSel = branches.find((b) => String(b.cd_empresa) === String(branch));
       const vendedorSel = sellers.find((s) => String(s.code) === String(seller));
       // Cashback e voucher usados entram como desconto proporcional nos itens (igual ao TOTVS)
@@ -1595,6 +1681,8 @@ const PDVCrosby = () => {
         // troca de brinde: sem nota de origem, NF-e de entrada CFOP 1949 pelo valor da tabela da loja
         ...(tipo === 'troca' && trocaBrinde ? { trocaBrinde: true } : {}),
         criadoPor: user?.email || user?.name || null,
+        // bonificação: { bonificacao: { justificativa }, autorizacaoId }
+        ...(extra || {}),
       };
       const r = await fetch(`${API_BASE_URL}/api/pdv-crosby/vendas`, {
         method: 'POST',
@@ -1779,6 +1867,33 @@ const PDVCrosby = () => {
       return true;
     },
     [totals, registrar, tipoSaida, itensVenda, customer, branch, showToast, emitirResultado, espelharNoTotvs, gerarCashback],
+  );
+
+  // BONIFICAÇÃO aprovada pelo financeiro: grava (sem pagamento, peças no custo) e emite a NF-e.
+  // Não consome cashback, não gera cashback e não espelha no TOTVS.
+  const concluirBonificacao = useCallback(
+    async (aut) => {
+      setHcBusy(true);
+      try {
+        const venda = await registrar({
+          tipo: 'nfe',
+          lista: itensVenda,
+          pagamentos: [],
+          extra: { bonificacao: { justificativa: bonifJust.trim() }, autorizacaoId: aut.id },
+        });
+        if (!venda) throw new Error('A bonificação não foi gravada: veja o aviso na tela');
+        atendimentoRef.current?.finalizar(venda.id);
+        setBonifEtapa(null);
+        beep(true);
+        const res = await emitirResultado(venda);
+        setResultado(res);
+        beep(res.nota?.status === 'autorizada');
+        return true;
+      } finally {
+        setHcBusy(false);
+      }
+    },
+    [registrar, itensVenda, bonifJust, emitirResultado],
   );
 
   // VENDA | TROCA, 2º passo — a troca foi autorizada e o Credev existe: fecha a
@@ -2125,15 +2240,16 @@ const PDVCrosby = () => {
         <div className="mb-2 bg-white rounded-xl border border-gray-200 shadow-sm p-2 flex flex-wrap items-center gap-2">
           {['nfe', 'nfce', 'troca'].map((id) => {
             const t = TIPOS_VENDA.find((x) => x.id === id);
-            const ativo = tipoVenda === t.id && !(t.id === 'troca' && trocaBrinde);
+            const ativo = tipoVenda === t.id && !(t.id === 'troca' && trocaBrinde) && !(t.id === 'nfe' && bonificacao);
             const Icon = t.icon;
             return (
+              <React.Fragment key={t.id}>
               <button
-                key={t.id}
                 type="button"
                 onClick={() => {
                   // TROCA normal: as peças de troca voltam a conferir as compras do cliente
                   if (t.id === 'troca') setTrocaBrinde(false);
+                  setBonificacao(false);
                   setTipoVenda(t.id);
                 }}
                 title={`Operação ${operacaoPara(t.id, branch, fiscalCfg) || '—'}`}
@@ -2143,12 +2259,32 @@ const PDVCrosby = () => {
               >
                 <Icon size={14} weight="bold" /> {t.label}
               </button>
+              {t.id === 'nfce' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCupomTroca(null);
+                    setTrocaBrinde(false);
+                    setFrete(null);
+                    setBonificacao(true);
+                    setTipoVenda('nfe');
+                  }}
+                  title="Bonificação: peças dadas ao cliente, sem custo para ele. NF-e CFOP 5910 (operação 9033), pelo custo médio da loja, com justificativa e aprovação do financeiro"
+                  className={`h-9 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 shadow-sm transition-colors ${
+                    bonificacao ? 'bg-amber-500 text-white' : 'bg-white text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50'
+                  }`}
+                >
+                  <HandHeart size={14} weight="bold" /> BONIFICAÇÃO
+                </button>
+              )}
+              </React.Fragment>
             );
           })}
           <button
             type="button"
             onClick={() => {
               setCupomTroca(null);
+              setBonificacao(false);
               setTrocaBrinde(true);
               setTipoVenda('troca');
             }}
@@ -2689,12 +2825,25 @@ const PDVCrosby = () => {
               </div>
             </div>
 
+            {bonificacao && (
+              <div className="rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 ring-1 ring-amber-300">
+                <p className="flex items-center gap-1 font-bold uppercase">
+                  <HandHeart size={13} weight="bold" /> Bonificação · NF-e CFOP 5910 · operação 9033
+                </p>
+                <p className="mt-0.5">
+                  {bonifResumo?.pecas || 0} peça(s) pelo custo médio da loja:{' '}
+                  <b>{custosBonif.status === 'carregando' ? 'lendo…' : fmtBRL(bonifResumo?.valor || 0)}</b>. Sem custo para o cliente e sem pagamento; o preço e o desconto da tela não valem.
+                </p>
+                <p className="mt-0.5 text-amber-800">Ao finalizar: justificativa do vendedor → aprovação do financeiro → a nota sai sozinha.</p>
+              </div>
+            )}
+
             {/* Finalizar */}
             <button
               onClick={iniciarFinalizacao}
               disabled={!canGenerate}
               className={`w-full h-14 rounded-lg text-white font-bold text-sm inline-flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed ${
-                temTroca && !temVenda ? 'bg-purple-700 hover:bg-purple-800' : 'bg-emerald-600 hover:bg-emerald-700'
+                bonificacao ? 'bg-amber-500 hover:bg-amber-600' : temTroca && !temVenda ? 'bg-purple-700 hover:bg-purple-800' : 'bg-emerald-600 hover:bg-emerald-700'
               }`}
             >
               {hcBusy ? (
@@ -2703,7 +2852,7 @@ const PDVCrosby = () => {
                 </>
               ) : (
                 <>
-                  <Cloud size={18} weight="bold" /> {combinado ? 'FINALIZAR VENDA | TROCA' : temTroca ? 'REGISTRAR TROCA' : 'FINALIZAR VENDA'}
+                  <Cloud size={18} weight="bold" /> {bonificacao ? 'FINALIZAR BONIFICAÇÃO' : combinado ? 'FINALIZAR VENDA | TROCA' : temTroca ? 'REGISTRAR TROCA' : 'FINALIZAR VENDA'}
                 </>
               )}
             </button>
@@ -2857,6 +3006,69 @@ const PDVCrosby = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {/* BONIFICAÇÃO: justificativa do vendedor e o pedido ao financeiro */}
+        {bonifEtapa === 'justificativa' && bonifResumo && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" onClick={() => setBonifEtapa(null)}>
+            <div className="w-full max-w-md rounded-xl bg-white p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+              <h3 className="mb-1 flex items-center gap-1.5 text-sm font-bold text-[#000638]">
+                <HandHeart size={18} weight="bold" className="text-amber-500" /> Justificativa da bonificação
+              </h3>
+              <p className="mb-2 text-xs text-gray-600">
+                {bonifResumo.pecas} peça(s) para <b>{customer?.name}</b>, pelo custo médio da loja: <b>{fmtBRL(bonifResumo.valor)}</b>. Sai em NF-e CFOP 5910 (operação 9033), sem pagamento. O pedido vai para o financeiro aprovar.
+              </p>
+              <textarea
+                autoFocus
+                rows={4}
+                value={bonifJust}
+                onChange={(e) => setBonifJust(e.target.value)}
+                placeholder="Por que este cliente está sendo bonificado?"
+                className="mb-1 w-full rounded-lg border border-gray-300 p-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+              />
+              <p className={`mb-3 text-[11px] ${letrasDe(bonifJust) >= JUSTIFICATIVA_BONIF_MIN ? 'text-emerald-600' : 'text-gray-400'}`}>
+                {letrasDe(bonifJust)}/{JUSTIFICATIVA_BONIF_MIN} letras no mínimo
+              </p>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setBonifEtapa(null)} className="h-9 rounded-lg px-3 text-xs font-bold text-gray-600 ring-1 ring-gray-300 hover:bg-gray-50">
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={letrasDe(bonifJust) < JUSTIFICATIVA_BONIF_MIN}
+                  onClick={() => setBonifEtapa('autorizacao')}
+                  className="h-9 rounded-lg bg-amber-500 px-3 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-40"
+                >
+                  Pedir autorização ao financeiro
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {bonifEtapa === 'autorizacao' && bonifResumo && customer && (
+          <PedirAutorizacao
+            tipo="bonificacao_pdv"
+            titulo={`Bonificação de ${bonifResumo.pecas} peça(s) para ${customer.name} — ${fmtBRL(bonifResumo.valor)} no custo`}
+            descricao={
+              <>
+                Bonificação de <b>{bonifResumo.pecas} peça(s)</b> para <b>{customer.name}</b>, pelo custo médio: <b>{fmtBRL(bonifResumo.valor)}</b>. Aprovado, a venda fecha e a NF-e sai sozinha.
+              </>
+            }
+            empresa={parseInt(branch, 10)}
+            empresaNome={branches.find((b) => String(b.cd_empresa) === String(branch))?.nm_grupoempresa || null}
+            detalhes={{
+              cliente: { code: customer.code, nome: customer.name },
+              vendedor: sellers.find((x) => String(x.code) === String(seller))?.name || null,
+              pecas: bonifResumo.pecas,
+              valor: bonifResumo.valor,
+              itens: itensVenda.map((i) => ({ productCode: i.productCode, nome: i.name, quantidade: qtyOf(i), custo: Number(custosBonif.custos?.[i.productCode]) || 0 })),
+            }}
+            referencia={refBonificacao(branch, customer.code, itensVenda.map((i) => ({ productCode: i.productCode, quantidade: qtyOf(i) })))}
+            motivoInicial={bonifJust.trim()}
+            enviarDireto
+            onFechar={() => setBonifEtapa(null)}
+            onAprovada={concluirBonificacao}
+          />
         )}
 
         {/* Pagamento, resultado fiscal, vendas do dia, config */}

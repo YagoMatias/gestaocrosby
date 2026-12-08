@@ -31,6 +31,7 @@ const TIPOS = {
   desconto_faturamento: 'Desconto no faturamento',
   troca_cliente_faturamento: 'Troca de cliente no faturamento',
   aumento_limite: 'Aumento de limite do cliente',
+  bonificacao_pdv: 'Bonificação no PDV',
 };
 const SITUACOES = {
   pendente: { label: 'Pendente', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
@@ -63,6 +64,37 @@ function Detalhes({ detalhes }) {
 }
 
 const brl = (v) => (v == null ? 'sem limite' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+/** Bonificação no PDV (08/12/2026): cliente, vendedor e as peças, pelo custo médio da loja. */
+function DetalhesBonificacao({ d }) {
+  const itens = Array.isArray(d.itens) ? d.itens : [];
+  return (
+    <div className="mt-2 rounded-lg bg-gray-50 p-2 text-xs">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+        <dt className="font-semibold text-gray-500">Cliente</dt>
+        <dd className="text-gray-800">{d.cliente ? `${d.cliente.nome || ''} (${d.cliente.code})` : '—'}</dd>
+        <dt className="font-semibold text-gray-500">Vendedor</dt>
+        <dd className="text-gray-800">{d.vendedor || '—'}</dd>
+        <dt className="font-semibold text-gray-500">Peças</dt>
+        <dd className="text-gray-800">{d.pecas ?? itens.length}</dd>
+        <dt className="font-semibold text-gray-500">Valor (custo médio)</dt>
+        <dd className="font-semibold text-gray-800">{brl(d.valor || 0)}</dd>
+      </dl>
+      {itens.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5 border-t border-gray-200 pt-1.5">
+          {itens.map((i) => (
+            <li key={i.productCode} className="flex justify-between gap-2 text-gray-700">
+              <span className="truncate">
+                {i.quantidade}× {i.nome || i.productCode} <span className="text-gray-400">#{i.productCode}</span>
+              </span>
+              <span className="tabular-nums">{brl((Number(i.custo) || 0) * (Number(i.quantidade) || 0))}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-1.5 text-[10.5px] text-gray-500">NF-e CFOP 5910 (operação 9033), sem pagamento. Aprovado, a venda fecha e a nota sai.</p>
+    </div>
+  );
+}
 /** Aumento de limite (Inadimplência MTM, João 07/12/2026): o que o vendedor pediu e a sugestão da regra. */
 function DetalhesLimite({ d }) {
   const linhas = [
@@ -128,7 +160,7 @@ function CardPendente({ a, onDecidido }) {
         <span className="text-[10.5px] font-bold uppercase tracking-wide text-amber-700">Motivo: </span>
         {a.motivo}
       </p>
-      {ehLimite ? <DetalhesLimite d={a.detalhes || {}} /> : <Detalhes detalhes={a.detalhes} />}
+      {ehLimite ? <DetalhesLimite d={a.detalhes || {}} /> : a.tipo === 'bonificacao_pdv' ? <DetalhesBonificacao d={a.detalhes || {}} /> : <Detalhes detalhes={a.detalhes} />}
       {ehLimite && !negando && (
         <label className="mt-2 flex items-center gap-2 text-xs text-gray-700">
           <span className="font-semibold">Limite a aprovar (R$):</span>

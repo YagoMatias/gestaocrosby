@@ -17,7 +17,7 @@ const hora = (d) => (d ? new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digi
 
 /**
  * @param {object} p
- * @param {string} p.tipo        desconto_pdv | cancelar_transacao | reabrir_contagem | voltar_data | avancar_data | desconto_faturamento | troca_cliente_faturamento
+ * @param {string} p.tipo        desconto_pdv | cancelar_transacao | reabrir_contagem | voltar_data | avancar_data | desconto_faturamento | troca_cliente_faturamento | aumento_limite | bonificacao_pdv
  * @param {string} p.titulo      o que está sendo pedido (vai para o financeiro)
  * @param {React.ReactNode} [p.descricao]
  * @param {number} [p.empresa] @param {string} [p.empresaNome]
