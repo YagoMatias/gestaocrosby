@@ -14,9 +14,10 @@
 // Crosby, pela data do caixa). API: /api/hc/vendedores (services/hcDesempenhoVendedores.js)
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChartLineUp, MagnifyingGlass, Spinner, X, Funnel, ArrowDown, ArrowUp, Storefront, Users } from '@phosphor-icons/react';
+import { ChartLineUp, MagnifyingGlass, Spinner, X, Funnel, ArrowDown, ArrowUp, Storefront, Users, CurrencyDollar, Receipt, TShirt, Tote, ShoppingCart, Tag } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
+import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '../components/ui/cards';
 import { apiJson } from '../utils/apiAuth';
 
 const API = '/api/hc/vendedores';
@@ -86,13 +87,14 @@ const comparar = (atual, anterior, tipo) => {
   });
 };
 
+// card = cores do card de resumo (mesmo padrão dos cards do Ranking Faturamento)
 const COLUNAS = [
-  { k: 'valor', rot: 'Valor vendido', fmt: fmtBRL, cor: 'font-bold text-emerald-700' },
-  { k: 'vendas', rot: 'Qtd. vendas', fmt: fmtInt, cor: 'text-gray-800' },
-  { k: 'pecas', rot: 'Peças', fmt: fmtInt, cor: 'text-gray-800' },
-  { k: 'pa', rot: 'PA', fmt: (v) => fmtNum(v), cor: 'text-purple-700', dica: 'Peças por atendimento (peças ÷ vendas)' },
-  { k: 'ticketMedio', rot: 'Ticket médio', fmt: fmtBRL, cor: 'text-blue-700', dica: 'Valor ÷ vendas' },
-  { k: 'pmpv', rot: 'PMPV', fmt: fmtBRL, cor: 'text-amber-700', dica: 'Preço médio do produto vendido (valor ÷ peças)' },
+  { k: 'valor', rot: 'Valor vendido', fmt: fmtBRL, cor: 'font-bold text-emerald-700', icone: CurrencyDollar, card: ['text-green-600', 'text-green-700'], desc: 'Total vendido no período' },
+  { k: 'vendas', rot: 'Qtd. vendas', fmt: fmtInt, cor: 'text-gray-800', icone: Receipt, card: ['text-slate-600', 'text-slate-700'], desc: 'Atendimentos com venda' },
+  { k: 'pecas', rot: 'Peças', fmt: fmtInt, cor: 'text-gray-800', icone: TShirt, card: ['text-indigo-600', 'text-indigo-700'], desc: 'Peças vendidas' },
+  { k: 'pa', rot: 'PA', fmt: (v) => fmtNum(v), cor: 'text-purple-700', dica: 'Peças por atendimento (peças ÷ vendas)', icone: Tote, card: ['text-purple-600', 'text-purple-700'], desc: 'Peças por atendimento' },
+  { k: 'ticketMedio', rot: 'Ticket médio', fmt: fmtBRL, cor: 'text-blue-700', dica: 'Valor ÷ vendas', icone: ShoppingCart, card: ['text-blue-600', 'text-blue-700'], desc: 'Valor médio por venda' },
+  { k: 'pmpv', rot: 'PMPV', fmt: fmtBRL, cor: 'text-amber-700', dica: 'Preço médio do produto vendido (valor ÷ peças)', icone: Tag, card: ['text-amber-600', 'text-amber-700'], desc: 'Preço médio da peça' },
 ];
 
 const Variacao = ({ atual, ant, className = '' }) => {
@@ -340,23 +342,33 @@ const HcDesempenhoVendedores = () => {
 
   const cartoes = (atual, ant) => (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-      {COLUNAS.map((c) => (
-        <div key={c.k} className="rounded-lg border border-[#000638]/10 bg-white px-2.5 py-2 shadow-sm" title={c.dica}>
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">{c.rot}</div>
-          <div className={`text-base leading-tight tabular-nums ${c.cor}`}>{c.fmt(atual[c.k])}</div>
-          <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px] tabular-nums text-gray-400">
-            <span>
-              {rotAnt}: {c.fmt(ant[c.k])}
-            </span>
-            <Variacao atual={atual[c.k]} ant={ant[c.k]} />
-          </div>
-        </div>
-      ))}
+      {COLUNAS.map((c) => {
+        const Icone = c.icone;
+        return (
+          <Card key={c.k} className="shadow-lg transition-all duration-200 hover:shadow-xl hover:-translate-y-0.5 rounded-xl bg-white" title={c.dica}>
+            <CardHeader className="pb-1 pt-2.5 px-2.5 sm:px-3">
+              <div className="flex items-center gap-1.5">
+                <Icone size={14} weight="bold" className={c.card[0]} />
+                <CardTitle className={`text-[10px] sm:text-xs font-bold font-barlow ${c.card[1]}`}>{c.rot}</CardTitle>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-0 px-2.5 sm:px-3 pb-2.5">
+              <div className={`text-sm sm:text-base font-extrabold break-words font-barlow tabular-nums ${c.card[0]}`}>{c.fmt(atual[c.k])}</div>
+              <CardDescription className="flex items-center justify-between gap-1 text-[10px] sm:text-xs text-gray-500 font-barlow tabular-nums">
+                <span>
+                  {rotAnt}: {c.fmt(ant[c.k])}
+                </span>
+                <Variacao atual={atual[c.k]} ant={ant[c.k]} />
+              </CardDescription>
+            </CardContent>
+          </Card>
+        );
+      })}
     </div>
   );
 
   const secao = (icone, titulo, conteudo, extra = null) => (
-    <div className="mb-3 overflow-hidden rounded-lg border border-[#000638]/10 bg-white shadow-md">
+    <div className="mb-3 min-w-0 overflow-hidden rounded-lg border border-[#000638]/10 bg-white shadow-md">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 px-2.5 py-1.5 text-[11px] text-gray-600">
         <span className="flex items-center gap-1 text-xs font-bold text-[#000638]">
           {icone}
@@ -369,7 +381,7 @@ const HcDesempenhoVendedores = () => {
   );
 
   return (
-    <div className="w-full flex flex-col items-stretch justify-start py-3 px-2" style={{ minHeight: ALTURA_MINIMA }}>
+    <div className="w-full min-w-0 max-w-full flex flex-col items-stretch justify-start py-3 px-3 sm:px-6 font-barlow" style={{ minHeight: ALTURA_MINIMA }}>
       <PageTitle title="Desempenho dos Vendedores" subtitle="Valor vendido, vendas, peças, PA, ticket médio e PMPV de cada vendedor e loja, comparado com o mesmo período do ano anterior" icon={ChartLineUp} iconColor="text-indigo-600" />
 
       <form onSubmit={buscar} className="mb-3 flex flex-col bg-white p-3 rounded-lg shadow-md w-full border border-[#000638]/10">

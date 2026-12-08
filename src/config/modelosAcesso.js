@@ -20,6 +20,9 @@
 //   • NEW FORECAST SÓ CONSULTA: setores VAREJO, REVENDA, MULTIMARCAS e CENTRAL DE
 //     FRANQUIAS veem a página, sem alterar nada (Yago, 07/12/2026). Quem tem acesso
 //     total continua editando (soConsultaNewForecast).
+//   • DESEMPENHO DOS VENDEDORES: além do setor VAREJO (vem no HeadCoach › Varejo) e
+//     de quem tem acesso total, os perfis Gerente (manager) e vendedor (Yago, 08/12/2026).
+//     As lojas que cada um vê seguem a regra da API (utils/empresasUsuario.js).
 //   • Página que vem junto de outra (PAGINAS_JUNTAS): quem tem o PDV Crosby,
 //     pela regra ou pelo Gerenciador, ganha o Link de Pagamento (Yago, 05/12/2026).
 // Quem está em mais de um setor soma as páginas. O que for liberado a mais
@@ -65,6 +68,9 @@ const BASE = ['/home', '/user-panel'];
 // Formulário de Solicitações: liberado para todo mundo, menos franquia (Yago, 07/12/2026)
 const FORMULARIO = '/formulario-solicitacoes';
 const RANKING = '/ranking-faturamento';
+// Desempenho dos Vendedores: também para gerente e vendedor (Yago, 08/12/2026)
+const DESEMPENHO = '/headcoach/varejo/desempenho-vendedores';
+export const PERFIS_DESEMPENHO = ['manager', 'vendedor'];
 
 export const PERFIS_TOTAL = ['owner', 'admin', 'user'];
 export const SETORES_TOTAL = ['FINANCEIRO', 'RH', 'DP-RH'];
@@ -182,5 +188,6 @@ export function paginasDaRegra(role, nomesSetores = []) {
   // Formulário de Solicitações: todo mundo menos franquia, mesmo quem está em setor sem ele no modelo
   if (role === 'franquias') paginas.delete(FORMULARIO);
   else paginas.add(FORMULARIO);
+  if (PERFIS_DESEMPENHO.includes(role)) paginas.add(DESEMPENHO);
   return [...paginas];
 }
