@@ -24,17 +24,7 @@ function Pct({ valor }) {
   return <span className={`font-bold ${corPct(Number(valor))}`}>{pct2(valor)}</span>;
 }
 
-// De onde veio o faturado (João, 25/11/2026): parte do TOTVS e parte do HeadCoach
-function Origem({ l }) {
-  if (l?.faturado_totvs == null || l?.faturado_headcoach == null) return null;
-  return (
-    <div className="text-[10px] font-normal text-gray-500" title="Faturado do sistema dividido por origem (antes dos ajustes)">
-      TOTVS {brl(l.faturado_totvs)} · HeadCoach {brl(l.faturado_headcoach)}
-    </div>
-  );
-}
-
-function Variacao({ v }) {
+function Variacao({ v, compacta = false }) {
   if (!v || v.pp == null) return <span className="text-gray-300">—</span>;
   const pp = Number(v.pp);
   const estavel = Math.abs(pp) < 0.005;
@@ -42,16 +32,14 @@ function Variacao({ v }) {
   const cls = estavel ? 'text-gray-500' : melhorou ? 'text-green-700' : 'text-red-600';
   const Icone = estavel ? Minus : melhorou ? ArrowDown : ArrowUp;
   const sinal = (n) => (n > 0 ? '+' : '');
+  // o detalhe em R$ fica no title (passar o mouse); na tela, só a seta e o p.p.
+  const detalhe = `Contra a semana anterior: inadimplência ${sinal(v.inadimplencia)}${brl(v.inadimplencia)} · faturado ${sinal(v.faturado)}${brl(v.faturado)}`;
   return (
-    <div className={`text-right ${cls}`}>
-      <div className="inline-flex items-center gap-0.5 font-bold">
-        <Icone size={11} weight="bold" />
+    <div className={`${compacta ? '' : 'text-right'} ${cls}`} title={detalhe}>
+      <div className={`inline-flex items-center gap-0.5 font-bold ${compacta ? 'text-sm' : ''}`}>
+        <Icone size={compacta ? 13 : 11} weight="bold" />
         {estavel ? 'estável' : `${sinal(pp)}${pp.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} p.p.`}
-      </div>
-      <div className="text-[10px] font-normal text-gray-500" title="Variação em R$ da inadimplência e do faturado contra a semana anterior">
-        inad. {sinal(v.inadimplencia)}
-        {brl(v.inadimplencia)} · fat. {sinal(v.faturado)}
-        {brl(v.faturado)}
+        <span className="ml-1 font-normal text-gray-500">{estavel ? '' : melhorou ? 'melhorou' : 'piorou'}</span>
       </div>
     </div>
   );
@@ -120,24 +108,39 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
   const totais = dados?.totais;
   const temFoto = Boolean(dados?.semana);
 
-  const LinhaTotal = ({ rotulo, t, destaque }) =>
+  // Visual para reunião (Yago, 08/12/2026): um número por célula; o detalhe (sistema + ajuste,
+  // % anterior, variação em R$) fica no "title" (passar o mouse). Sem a divisão TOTVS/HeadCoach.
+  const LinhaTotal = ({ rotulo, t }) =>
     t ? (
-      <tr className={`${destaque ? 'bg-gray-100' : 'bg-gray-50'} font-bold text-[#000638]`}>
-        <td className="px-3 py-2">{rotulo}</td>
-        <td className="px-3 py-2 text-right">
-          {brl(t.faturado_final)}
-          <Origem l={t} />
-        </td>
-        <td className="px-3 py-2 text-right text-red-600">{brl(t.inadimplencia_final)}</td>
-        <td className="px-3 py-2 text-right">
+      <tr className="bg-gray-50 font-bold text-[#000638]">
+        <td className="px-4 py-3 text-sm">{rotulo}</td>
+        <td className="px-4 py-3 text-right text-base">
           <Pct valor={t.pct_inadimplencia} />
         </td>
-        <td className="px-3 py-2">
+        <td className="px-4 py-3">
           <Variacao v={t.variacao} />
         </td>
-        <td className="px-3 py-2 text-right">{brl(t.carteira_vencida)}</td>
-        <td className="px-3 py-2 text-center">{t.clientes}</td>
+        <td className="px-4 py-3 text-right text-sm text-red-600">{brl(t.inadimplencia_final)}</td>
+        <td className="px-4 py-3 text-right text-sm">{brl(t.faturado_final)}</td>
+        <td className="px-4 py-3 text-right text-sm">{brl(t.carteira_vencida)}</td>
+        <td className="px-4 py-3 text-center text-sm">{t.clientes}</td>
       </tr>
+    ) : null;
+
+  // cartão do topo: o % do grupo em destaque, com a variação e os R$ embaixo
+  const Resumo = ({ titulo, sub, t }) =>
+    t ? (
+      <div className="flex-1 rounded-xl border border-gray-200 bg-gray-50 px-5 py-4">
+        <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">{titulo}</p>
+        <div className="mt-1 flex flex-wrap items-end gap-3">
+          <span className={`text-4xl font-extrabold leading-none ${corPct(Number(t.pct_inadimplencia))}`}>{t.pct_inadimplencia == null ? '—' : pct2(t.pct_inadimplencia)}</span>
+          <Variacao v={t.variacao} compacta />
+        </div>
+        <p className="mt-2 text-xs text-gray-600">
+          {brl(t.inadimplencia_final)} inadimplentes de {brl(t.faturado_final)} faturados · {t.clientes} clientes
+        </p>
+        {sub && <p className="mt-0.5 text-[11px] text-gray-400">{sub}</p>}
+      </div>
     ) : null;
 
   return (
@@ -159,7 +162,7 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
           </div>
         </div>
         <p className="mt-1 text-xs text-gray-500">
-          Faturado de cada vendedor (TOTVS + HeadCoach) desde a data de entrada dele, contra a carteira inadimplente (clientes com mais de 60 dias de atraso). % = inadimplência / faturado × 100, já com os ajustes. Total = média ponderada. Clique no valor da inadimplência para ver os clientes.
+          % = inadimplência (clientes com mais de 60 dias de atraso) ÷ tudo o que o vendedor faturou desde que entrou. Passe o mouse nos números para ver o detalhe; clique na inadimplência para ver os clientes.
         </p>
         {temFoto && (
           <p className="mt-1 text-[11px] text-gray-400">
@@ -178,88 +181,85 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
         ) : !temFoto ? (
           <div className="py-6 text-center text-xs text-gray-500">Ainda não há foto gravada. Clique em Atualizar para apurar a semana.</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-[#000638] text-white">
-                  <th className="px-3 py-2 text-left font-semibold">Vendedor</th>
-                  <th className="px-3 py-2 text-right font-semibold">Faturado</th>
-                  <th className="px-3 py-2 text-right font-semibold">Inadimplência (+60d)</th>
-                  <th className="px-3 py-2 text-right font-semibold">% Inadimplência</th>
-                  <th className="px-3 py-2 text-right font-semibold">Variação semanal</th>
-                  <th className="px-3 py-2 text-right font-semibold">Carteira vencida</th>
-                  <th className="px-3 py-2 text-center font-semibold">Clientes</th>
-                </tr>
-              </thead>
-              {[
-                { id: 'ativos', titulo: 'Principais', lista: linhas.filter((v) => v.ativo), total: totais?.ativos },
-                { id: 'outros', titulo: 'Outros (desligados — carteira continua)', lista: linhas.filter((v) => !v.ativo), total: totais?.outros },
-              ].map((g) => (
-              <tbody key={g.id}>
-                <tr className="bg-[#000638]/5">
-                  <td colSpan={7} className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#000638]">
-                    {g.titulo}
-                  </td>
-                </tr>
-                {g.lista.map((v) => {
-                  const a = v.atual;
-                  if (!a) return null;
-                  const ajF = Number(a.ajuste_faturado) || 0;
-                  const ajI = Number(a.ajuste_inadimplencia) || 0;
-                  const lista = a.clientes_inadimplentes || [];
-                  return (
-                    <tr key={v.code} className="border-b border-gray-100 hover:bg-gray-50">
-                      <td className="px-3 py-2">
-                        <div className="font-bold text-[#000638]">{v.chave}</div>
-                        <div className="text-[10px] text-gray-500">
-                          {v.nome} - cod. {v.code}
-                        </div>
-                        <div className="text-[10px] text-gray-400">desde {dia(v.desde)}</div>
+          <div>
+            {/* resumo: os ativos e a carteira herdada separados (o total geral mistura os dois) */}
+            <div className="mb-4 flex flex-col gap-3 md:flex-row">
+              <Resumo titulo="Vendedores ativos" sub={totais?.ativos?.rotulo} t={totais?.ativos} />
+              <Resumo titulo="Carteira herdada (desligados)" sub={totais?.outros?.rotulo ? `${totais.outros.rotulo} · sem venda nova: só cai com recebimento` : null} t={totais?.outros} />
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-[#000638] text-xs text-white">
+                    <th className="px-4 py-2.5 text-left font-semibold">Vendedor</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">% Inadimplência</th>
+                    <th className="px-4 py-2.5 text-left font-semibold">Na semana</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">Inadimplência (+60d)</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">Faturado</th>
+                    <th className="px-4 py-2.5 text-right font-semibold" title="Todo o saldo vencido dos clientes, inclusive com menos de 60 dias">
+                      Carteira vencida
+                    </th>
+                    <th className="px-4 py-2.5 text-center font-semibold">Clientes</th>
+                  </tr>
+                </thead>
+                {[
+                  { id: 'ativos', titulo: 'Vendedores ativos', lista: linhas.filter((v) => v.ativo), total: totais?.ativos },
+                  { id: 'outros', titulo: 'Carteira herdada (desligados)', lista: linhas.filter((v) => !v.ativo), total: totais?.outros },
+                ].map((g) => (
+                  <tbody key={g.id}>
+                    <tr className="bg-[#000638]/5">
+                      <td colSpan={7} className="px-4 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#000638]">
+                        {g.titulo}
                       </td>
-                      <td className="px-3 py-2 text-right">
-                        <div>{brl(a.faturado_final)}</div>
-                        <Origem l={a} />
-                        {ajF !== 0 && (
-                          <div className="text-[10px] text-indigo-600" title="Sistema + ajustes">
-                            sistema {brl(a.faturado)} {ajF > 0 ? '+' : '−'} ajuste {brl(Math.abs(ajF))}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {lista.length > 0 ? (
-                          <button onClick={() => onVerClientes?.(v, lista)} className="font-semibold text-red-600 underline decoration-dotted underline-offset-2 hover:text-red-700" title={`Ver os ${lista.length} cliente(s) acima de 60 dias`}>
-                            {brl(a.inadimplencia_final)}
-                          </button>
-                        ) : (
-                          <span className="font-semibold text-gray-400">{brl(a.inadimplencia_final)}</span>
-                        )}
-                        {ajI !== 0 && (
-                          <div className="text-[10px] text-indigo-600" title="Sistema + ajustes">
-                            sistema {brl(a.inadimplencia_60d)} {ajI > 0 ? '+' : '−'} ajuste {brl(Math.abs(ajI))}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <Pct valor={a.pct_inadimplencia} />
-                        {v.anterior && <div className="text-[10px] text-gray-400">antes {v.anterior.pct_inadimplencia == null ? '—' : pct2(v.anterior.pct_inadimplencia)}</div>}
-                      </td>
-                      <td className="px-3 py-2">
-                        <Variacao v={v.variacao} />
-                      </td>
-                      <td className="px-3 py-2 text-right text-gray-600">{brl(a.carteira_vencida)}</td>
-                      <td className="px-3 py-2 text-center text-gray-600">{a.clientes}</td>
                     </tr>
-                  );
-                })}
-                <LinhaTotal rotulo={`TOTAL ${g.id === 'ativos' ? 'PRINCIPAIS' : 'OUTROS'} (${g.total?.rotulo || ''})`} t={g.total} />
-              </tbody>
-              ))}
-              <tfoot>
-                <LinhaTotal rotulo="TOTAL GERAL" t={totais?.geral} destaque />
-              </tfoot>
-            </table>
-            <p className="mt-2 text-[10px] text-gray-400">
-              <span className="font-semibold text-green-700">● abaixo de 5%</span> · <span className="font-semibold text-orange-500">● 5% a 10%</span> · <span className="font-semibold text-red-600">● 10% ou mais</span> · variação negativa = melhorou
+                    {g.lista.map((v) => {
+                      const a = v.atual;
+                      if (!a) return null;
+                      const ajF = Number(a.ajuste_faturado) || 0;
+                      const ajI = Number(a.ajuste_inadimplencia) || 0;
+                      const lista = a.clientes_inadimplentes || [];
+                      const tituloFat = ajF !== 0 ? `Sistema ${brl(a.faturado)} ${ajF > 0 ? '+' : '−'} ajuste ${brl(Math.abs(ajF))}` : undefined;
+                      const tituloInad = ajI !== 0 ? `Sistema ${brl(a.inadimplencia_60d)} ${ajI > 0 ? '+' : '−'} ajuste ${brl(Math.abs(ajI))}` : `Ver os ${lista.length} cliente(s) acima de 60 dias`;
+                      const tituloPct = v.anterior ? `Semana anterior: ${v.anterior.pct_inadimplencia == null ? '—' : pct2(v.anterior.pct_inadimplencia)}` : undefined;
+                      return (
+                        <tr key={v.code} className="border-b border-gray-100 hover:bg-gray-50">
+                          <td className="px-4 py-3" title={`${v.nome} · cód. ${v.code}`}>
+                            <div className="font-bold text-[#000638]">{v.chave}</div>
+                            <div className="text-[11px] text-gray-400">desde {dia(v.desde)}</div>
+                          </td>
+                          <td className="px-4 py-3 text-right text-base" title={tituloPct}>
+                            <Pct valor={a.pct_inadimplencia} />
+                          </td>
+                          <td className="px-4 py-3">
+                            <Variacao v={v.variacao} compacta />
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {lista.length > 0 ? (
+                              <button onClick={() => onVerClientes?.(v, lista)} className="font-semibold text-red-600 underline decoration-dotted underline-offset-2 hover:text-red-700" title={tituloInad}>
+                                {brl(a.inadimplencia_final)}
+                                {ajI !== 0 && <span className="text-indigo-600">*</span>}
+                              </button>
+                            ) : (
+                              <span className="font-semibold text-gray-400">{brl(a.inadimplencia_final)}</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right text-gray-700" title={tituloFat}>
+                            {brl(a.faturado_final)}
+                            {ajF !== 0 && <span className="text-indigo-600">*</span>}
+                          </td>
+                          <td className="px-4 py-3 text-right text-gray-600">{brl(a.carteira_vencida)}</td>
+                          <td className="px-4 py-3 text-center text-gray-600">{a.clientes}</td>
+                        </tr>
+                      );
+                    })}
+                    <LinhaTotal rotulo={`Total ${g.id === 'ativos' ? 'dos ativos' : 'da carteira herdada'}`} t={g.total} />
+                  </tbody>
+                ))}
+              </table>
+            </div>
+            <p className="mt-2 text-[11px] text-gray-400">
+              <span className="font-semibold text-green-700">● abaixo de 5%</span> · <span className="font-semibold text-orange-500">● 5% a 10%</span> · <span className="font-semibold text-red-600">● 10% ou mais</span> ·{' '}
+              <span className="text-indigo-600">*</span> com ajuste manual (passe o mouse) · total geral (ativos + herdada): {totais?.geral?.pct_inadimplencia == null ? '—' : pct2(totais.geral.pct_inadimplencia)}
             </p>
           </div>
         )}
