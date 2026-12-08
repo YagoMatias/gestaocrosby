@@ -318,7 +318,7 @@ const RankingFaturamento = () => {
 
   // ==========================================
   // VENDEDORES: um por código, somando as lojas em que vendeu (só as lojas do filtro)
-  // PA = peças ÷ atendimentos · Ticket médio = valor ÷ atendimentos
+  // PA = peças ÷ vendas · Ticket médio = valor ÷ vendas · PMPV (preço médio do produto vendido) = valor ÷ peças
   // ==========================================
   const rankingVendedores = useMemo(() => {
     const lojasDoFiltro = new Set(
@@ -358,6 +358,7 @@ const RankingFaturamento = () => {
           lojasTodas: lojas.join(', '),
           pa: v.atendimentos > 0 ? v.pecas / v.atendimentos : 0,
           ticketMedio: v.atendimentos > 0 ? v.valor / v.atendimentos : 0,
+          pmpv: v.pecas > 0 ? v.valor / v.pecas : 0, // preço médio do produto vendido (≠ ticket médio, que é por venda)
         };
       })
       .sort((a, b) => b.valor - a.valor);
@@ -758,7 +759,7 @@ const RankingFaturamento = () => {
               </h2>
               <span className="ml-auto text-[10px] sm:text-xs text-gray-400 font-barlow">
                 {rankingVendedores.length > 0 && `${rankingVendedores.length} vendedores · `}
-                PA = peças por atendimento
+                PA = peças por venda · PMPV = preço médio do produto vendido
               </span>
             </div>
 
@@ -776,13 +777,14 @@ const RankingFaturamento = () => {
               <>
                 <div className="hidden md:grid grid-cols-12 gap-2 px-4 py-2 bg-[#000638] text-white text-[10px] font-bold uppercase tracking-wider font-barlow">
                   <div className="col-span-1 text-center">#</div>
-                  <div className="col-span-3">Vendedor</div>
+                  <div className="col-span-2">Vendedor</div>
                   <div className="col-span-2">Loja</div>
                   <div className="col-span-2 text-right">Valor vendido</div>
-                  <div className="col-span-1 text-right">Atend.</div>
+                  <div className="col-span-1 text-right">Qtd. vendas</div>
                   <div className="col-span-1 text-right">Peças</div>
                   <div className="col-span-1 text-right">PA</div>
                   <div className="col-span-1 text-right">Ticket médio</div>
+                  <div className="col-span-1 text-right">PMPV</div>
                 </div>
                 {rankingVendedores.map((v, index) => (
                   <div
@@ -801,7 +803,8 @@ const RankingFaturamento = () => {
                         <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-[10px] text-gray-500 font-barlow">
                           <span>TM: <strong className="text-blue-700">R$ {formatBRL(v.ticketMedio)}</strong></span>
                           <span>PA: <strong className="text-purple-700">{v.pa.toFixed(2)}</strong></span>
-                          <span>Atend.: <strong className="text-gray-700">{v.atendimentos}</strong></span>
+                          <span>PMPV: <strong className="text-amber-700">R$ {formatBRL(v.pmpv)}</strong></span>
+                          <span>Vendas: <strong className="text-gray-700">{v.atendimentos}</strong></span>
                           <span>Peças: <strong className="text-gray-700">{v.pecas}</strong></span>
                         </div>
                       </div>
@@ -809,7 +812,7 @@ const RankingFaturamento = () => {
                     {/* Desktop */}
                     <div className="hidden md:grid grid-cols-12 gap-2 px-4 py-2 items-center text-sm">
                       <div className="col-span-1 text-center">{getPositionBadge(index)}</div>
-                      <div className="col-span-3 truncate">
+                      <div className="col-span-2 truncate" title={v.nome}>
                         <span className={`font-semibold font-barlow ${index < 3 ? 'text-[#000638]' : 'text-gray-700'}`}>{v.nome}</span>
                         <span className="text-[10px] text-gray-400 ml-1">#{v.code}</span>
                       </div>
@@ -821,6 +824,7 @@ const RankingFaturamento = () => {
                       <div className="col-span-1 text-right text-gray-600 font-mono text-xs">{v.pecas}</div>
                       <div className="col-span-1 text-right text-purple-700 font-mono font-medium text-xs">{v.pa.toFixed(2)}</div>
                       <div className="col-span-1 text-right text-blue-700 font-mono font-medium text-xs whitespace-nowrap">R$ {formatBRL(v.ticketMedio)}</div>
+                      <div className="col-span-1 text-right text-amber-700 font-mono font-medium text-xs whitespace-nowrap">R$ {formatBRL(v.pmpv)}</div>
                     </div>
                   </div>
                 ))}

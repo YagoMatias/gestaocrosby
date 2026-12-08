@@ -476,6 +476,7 @@ const PAGINAS_CADASTRADAS = [
   { path: '/headcoach/carta-correcao', name: 'Carta de Correção — envia à SEFAZ a CC-e de NF-e do HeadCoach e do TOTVS e imprime (HeadCoach; a API só libera owner e liberados)', category: 'HeadCoach' },
   { path: '/headcoach/estoque', name: 'Estoque da loja (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/kardex', name: 'Kardex (movimentação de mercadoria)', category: 'HeadCoach' },
+  { path: '/headcoach/varejo/desempenho-vendedores', name: 'Desempenho dos Vendedores (PA, ticket médio, PMPV por mês)', category: 'HeadCoach' },
   { path: '/headcoach/mapa-rfid', name: 'Mapa de Calor RFID (em que colmeia do estoque está cada peça)', category: 'HeadCoach' },
   { path: '/headcoach/estoque-dryland', name: 'Estoque Dryland (saldo oficial, só consulta)', category: 'HeadCoach' },
   { path: '/headcoach/api', name: 'API HeadCoach — documentação das rotas de consulta (Dryland)', category: 'HeadCoach' },

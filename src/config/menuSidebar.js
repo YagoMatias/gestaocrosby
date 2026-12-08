@@ -762,6 +762,8 @@ export const headcoach = [
     color: 'text-indigo-600',
     children: [
       { name: 'PDV Crosby', href: '/tecnologia/pdv-crosby', icon: Storefront, color: 'text-emerald-600' },
+      // valor, vendas, peças, PA, ticket médio e PMPV de cada vendedor das lojas, por mês (sem a 99)
+      { name: 'Desempenho dos Vendedores', href: '/headcoach/varejo/desempenho-vendedores', icon: ChartLineUp, color: 'text-indigo-600' },
     ],
   },
   {
