@@ -164,13 +164,6 @@ export const financeiro = [
         roles: ['owner', 'admin', 'manager', 'user'],
       },
       {
-        name: 'Dashboard',
-        href: '/dash-contas-a-receber',
-        icon: ChartBar,
-        color: 'text-green-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
         name: 'Fluxo de Caixa',
         href: '/fluxo-caixa',
         icon: Wallet,
@@ -189,13 +182,6 @@ export const financeiro = [
         href: '/previsao-recebimento',
         icon: CalendarCheck,
         color: 'text-emerald-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Metas Inadimplência',
-        href: '/metas-inadimplencia',
-        icon: Target,
-        color: 'text-red-600',
         roles: ['owner', 'admin', 'manager', 'user'],
       },
       {
@@ -233,33 +219,8 @@ export const financeiro = [
         color: 'text-green-600',
         roles: ['owner', 'admin', 'manager', 'user'],
       },
-      {
-        name: 'Solicitação de Baixa',
-        href: '/solicitacao-baixa',
-        icon: Receipt,
-        color: 'text-indigo-600',
-        roles: ['owner', 'admin', 'manager', 'user'],
-      },
-      {
-        name: 'Remessa Boletos',
-        href: '#',
-        icon: Barcode,
-        color: 'text-green-600',
-        children: [
-          {
-            name: 'Envio de Remessa',
-            href: '/remessa-boletos',
-            icon: Barcode,
-            color: 'text-green-600',
-          },
-          {
-            name: 'Retorno Boleto',
-            href: '/retorno-boleto',
-            icon: Receipt,
-            color: 'text-green-600',
-          },
-        ],
-      },
+      // Solicitação de Baixa, Metas Inadimplência, Dashboard e Remessa de Boletos foram para
+      // HeadCoach › Financeiro › Contas a Receber (Yago, 08/12/2026)
       {
         name: 'Inadimplência',
         href: '#',
@@ -633,6 +594,20 @@ export const headcoach = [
           { name: 'Limite de Clientes', href: '/headcoach/limite-clientes', icon: LockKey, color: 'text-indigo-600' },
           // Recebimento de Título (João, 07/12/2026): baixa com CREDEV, adiantamento ou dinheiro no caixa
           { name: 'Recebimento de Título', href: '/headcoach/recebimento-titulo', icon: Money, color: 'text-indigo-600' },
+          // vieram do Contas a Receber antigo (Yago, 08/12/2026)
+          { name: 'Solicitações de Baixa', href: '/solicitacao-baixa', icon: Receipt, color: 'text-indigo-600' },
+          { name: 'Dashboard', href: '/dash-contas-a-receber', icon: ChartBar, color: 'text-indigo-600' },
+          { name: 'Metas Inadimplência', href: '/metas-inadimplencia', icon: Target, color: 'text-rose-600' },
+          {
+            name: 'Remessa de Boletos',
+            href: '#',
+            icon: Barcode,
+            color: 'text-indigo-600',
+            children: [
+              { name: 'Envio de Remessa', href: '/remessa-boletos', icon: Barcode, color: 'text-indigo-600' },
+              { name: 'Retorno Boleto', href: '/retorno-boleto', icon: Receipt, color: 'text-indigo-600' },
+            ],
+          },
           // SPC Brasil (Yago, 07/12/2026): consulta de CPF/CNPJ e negativação dos inadimplentes +60 dias
           {
             name: 'SPC',

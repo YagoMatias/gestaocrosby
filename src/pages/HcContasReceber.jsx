@@ -23,6 +23,7 @@ import {
 } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
+import useLojasPrincipais, { propsPrincipais } from '../hooks/useLojasPrincipais';
 import { useAuth } from '../components/AuthContext';
 import { apiJson } from '../utils/apiAuth';
 import { API_BASE_URL } from '../config/constants';
@@ -105,6 +106,8 @@ function Situacao({ t }) {
       </span>
     );
   if (t.situacao === 'cancelado') return <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-500 ring-1 ring-gray-200">CANCELADO</span>;
+  // reparcelamento no Recebimento de Título (João, 08/12/2026)
+  if (t.situacao === 'renegociado') return <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-violet-200">RENEGOCIADO</span>;
   if (t.situacao === 'pago')
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
@@ -210,7 +213,7 @@ export default function HcContasReceber() {
   return (
     <div className="flex-1 overflow-y-auto bg-gray-100 p-3 lg:p-4" style={{ minHeight: ALTURA_MINIMA }}>
       <div className="mx-auto max-w-7xl">
-        <PageTitle title="Contas a Receber" subtitle="Títulos do HeadCoach (fatura 9.000.000.000 + nº da transação) — baixa com juros e multa. Os pagos de 2026 e a inadimplência do TOTVS (Franquias, Multimarcas, Revenda e BlueCard) estão aqui também, com o selo TOTVS (só consulta)" icon={HandCoins} />
+        <PageTitle title="Contas a Receber" subtitle="Todos os títulos do contas a receber do HeadCoach — consulta e baixa com juros e multa" icon={HandCoins} />
         {aviso && (
           <p className={`mb-3 rounded-xl px-3 py-2 text-sm ring-1 ${aviso.tipo === 'ok' ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-rose-50 text-rose-700 ring-rose-200'}`}>{aviso.msg}</p>
         )}
@@ -226,7 +229,9 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
   const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]); // FiltroEmpresa: { cd_empresa, nm_grupoempresa }
   // empresas que a pessoa pode ver: as lojas + as que só existem no histórico do TOTVS
   const codigosPermitidos = useMemo(() => [...empresas, ...outrasEmpresas].map((e) => String(e.code)), [empresas, outrasEmpresas]);
-  const presets = useMemo(() => (empresas.length ? [{ nome: 'Lojas próprias', codigos: empresas.map((e) => e.code), cor: 'bg-[#000638] hover:bg-[#000638]/80' }] : []), [empresas]);
+  const presets = useMemo(() => (empresas.length ? [{ nome: 'Lojas próprias', codigos: empresas.map((e) => e.code), cor: 'bg-indigo-600 hover:bg-indigo-700' }] : []), [empresas]);
+  // abre com as 20 lojas principais do HeadCoach marcadas (as do Histórico de Caixa — Yago, 08/12/2026)
+  const principais = useLojasPrincipais();
   const [consultado, setConsultado] = useState(null); // filtros da última busca: as outras páginas usam os mesmos
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
@@ -276,8 +281,8 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
         className="grid grid-cols-2 gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:grid-cols-4 lg:grid-cols-8"
       >
         <div className="col-span-2" data-filtro-empresa>
-          {codigosPermitidos.length > 0 ? (
-            <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} autoSelectAll presets={presets} />
+          {codigosPermitidos.length > 0 && principais !== null ? (
+            <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} {...propsPrincipais(principais, presets)} />
           ) : (
             <>
               <label className={labelCls}>Empresas</label>
@@ -311,6 +316,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
             <option value="vencido">Vencidos</option>
             <option value="pago">Pagos</option>
             <option value="cancelado">Cancelados</option>
+            <option value="renegociado">Renegociados</option>
           </select>
         </div>
         <div>
@@ -440,7 +446,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
                 {dados.titulos.map((t) => {
                   const jm = t.situacao === 'aberto' ? round2(t.atualizado.juros + t.atualizado.multa) : round2(Number(t.juros) + Number(t.multa));
                   return (
-                    <tr key={t.id} onClick={() => setAberto(t.id)} className={`cursor-pointer hover:bg-indigo-50/50 ${t.situacao === 'cancelado' ? 'text-gray-400 line-through' : ''}`}>
+                    <tr key={t.id} onClick={() => setAberto(t.id)} className={`cursor-pointer hover:bg-indigo-50/50 ${t.situacao === 'cancelado' || t.situacao === 'renegociado' ? 'text-gray-400 line-through' : ''}`}>
                       <td className="px-2 py-1.5 font-semibold tabular-nums text-[#000638]">
                         {t.fatura}/{t.parcela}
                         {t.origem === 'totvs' && <SeloTotvs />}
@@ -745,7 +751,7 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
                 <div className="flex flex-wrap gap-1.5">
                   {d.parcelas.map((p) => (
                     <span key={p.id} className={`rounded-lg px-2 py-1 text-[11px] ring-1 ${p.id === t.id ? 'bg-indigo-50 font-bold text-[#000638] ring-indigo-300' : 'bg-white text-gray-600 ring-gray-200'}`}>
-                      {p.parcela} · {FORMAS[p.forma] || p.forma} · {fmtBRL(p.valor)} · {p.situacao === 'pago' ? `pago ${fmtData(p.data_pagamento)}` : p.situacao === 'cancelado' ? 'cancelado' : `vence ${fmtData(p.vencimento)}`}
+                      {p.parcela} · {FORMAS[p.forma] || p.forma} · {fmtBRL(p.valor)} · {p.situacao === 'pago' ? `pago ${fmtData(p.data_pagamento)}` : p.situacao === 'cancelado' ? 'cancelado' : p.situacao === 'renegociado' ? 'renegociado' : `vence ${fmtData(p.vencimento)}`}
                     </span>
                   ))}
                 </div>

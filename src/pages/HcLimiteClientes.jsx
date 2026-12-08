@@ -10,17 +10,21 @@
 // Cards LIMITE LIBERADO e LIMITE ESTOURADO somam quem está na lista; clicar filtra a tabela.
 // Clicar no cliente abre os boletos em aberto e o histórico; ali também se tira da lista.
 // API: /api/hc/limites-clientes (exige login) — services/hcLimiteClientes.js
+// 08/12/2026 (Yago): em aberto só do contas a receber do HeadCoach (o sistema antigo somava os
+// mesmos boletos em dobro) — saiu o botão ATUALIZAR EM ABERTO; visual no padrão HeadCoach.
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { LockKey, LockKeyOpen, MagnifyingGlass, Spinner, X, ArrowsClockwise, FloppyDisk, Funnel, Storefront, ArrowUUpLeft } from '@phosphor-icons/react';
+import { LockKey, LockKeyOpen, MagnifyingGlass, Spinner, X, FloppyDisk, Storefront, ArrowUUpLeft } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import { apiJson } from '../utils/apiAuth';
 
 const API = '/api/hc/limites-clientes';
 const ALTURA_MINIMA = 'max(600px, calc(100vh - 130px))';
-const labelCls = 'block text-xs font-semibold mb-0.5 text-[#000638]';
-const inputCls = 'mb-0 border border-[#000638]/30 rounded-lg px-2 py-1.5 w-full focus:outline-none focus:ring-2 focus:ring-[#000638] bg-[#f8f9fb] text-[#000638] placeholder:text-gray-400 text-xs';
-const btnMini = 'inline-flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-semibold disabled:opacity-50';
+// visual do HeadCoach (mesmo padrão do Contas a Receber)
+const labelCls = 'mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-gray-500';
+const inputCls = 'mb-0 h-9 w-full rounded-lg border border-gray-300 bg-white px-2 py-0 text-sm text-[#000638] placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#000638]/30';
+const btnMini = 'inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold disabled:opacity-50';
+const card = 'rounded-xl border border-gray-200 bg-white shadow-sm';
 
 const fmtBRL = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
 const fmtNum = (v) => (v == null ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -52,7 +56,7 @@ const TIPOS = { franquia: { label: 'Franquia', plural: 'franquia(s)', fora: 'loj
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 // etiqueta da situação: fora da lista vem antes do limite
 const etiqueta = (x) => (x.fechada ? (x.tipo === 'franquia' ? FECHADA : TIRADO) : x.naLista === false ? FORA : SITUACOES[x.situacao] || SITUACOES['sem limite']);
-const Chip = ({ cls, children }) => <span className={`inline-flex items-center rounded-full px-1.5 py-px text-[10px] font-bold ring-1 ${cls}`}>{children}</span>;
+const Chip = ({ cls, children }) => <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${cls}`}>{children}</span>;
 
 // card do resumo: clicar filtra a tabela (clicar de novo tira o filtro)
 function Card({ nome, rotulo, valor, sub, cls, ativo, onClick }) {
@@ -100,7 +104,7 @@ function DetalheLimite({ code, onFechar, pode, onListaMudou }) {
   const S = d ? etiqueta(d) : null;
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/40 p-3" onClick={onFechar}>
-      <div className="my-4 w-full max-w-4xl rounded-xl bg-gray-50 shadow-2xl" onClick={(e) => e.stopPropagation()} data-detalhe-limite>
+      <div className="my-4 w-full max-w-4xl rounded-2xl bg-gray-50 shadow-2xl" onClick={(e) => e.stopPropagation()} data-detalhe-limite>
         <div className="flex items-center justify-between gap-3 rounded-t-xl border-b border-gray-200 bg-white px-3 py-2">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-bold text-[#000638]">{d ? d.cliente.nome : 'Limite do cliente'}</h3>
@@ -162,7 +166,6 @@ function DetalheLimite({ code, onFechar, pode, onListaMudou }) {
                         <tr className="border-b border-gray-200">
                           <th className="py-1 pr-2 text-left">Vencimento</th>
                           <th className="py-1 pr-2 text-left">Situação</th>
-                          <th className="py-1 pr-2 text-left">Base</th>
                           <th className="py-1 pr-2 text-right">Empresa</th>
                           <th className="py-1 pr-2 text-right">Fatura</th>
                           <th className="py-1 pr-2 text-right">Parcela</th>
@@ -173,10 +176,9 @@ function DetalheLimite({ code, onFechar, pode, onListaMudou }) {
                       </thead>
                       <tbody className="divide-y divide-gray-100">
                         {d.titulos.map((t) => (
-                          <tr key={`${t.base}-${t.fatura}-${t.parcela}`} className={t.situacao === 'vencido' ? 'text-rose-700' : ''}>
+                          <tr key={`${t.empresa}-${t.fatura}-${t.parcela}`} className={t.situacao === 'vencido' ? 'text-rose-700' : ''}>
                             <td className="py-1 pr-2 tabular-nums">{fmtDia(t.vencimento)}</td>
                             <td className="py-1 pr-2">{t.situacao}</td>
-                            <td className="py-1 pr-2">{t.base}</td>
                             <td className="py-1 pr-2 text-right tabular-nums">{t.empresa}</td>
                             <td className="py-1 pr-2 text-right tabular-nums">{t.fatura}</td>
                             <td className="py-1 pr-2 text-right tabular-nums">{t.parcela}</td>
@@ -218,7 +220,6 @@ function DetalheLimite({ code, onFechar, pode, onListaMudou }) {
 export default function HcLimiteClientes() {
   const [d, setD] = useState(null);
   const [carregando, setCarregando] = useState(false);
-  const [atualizando, setAtualizando] = useState(false);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState(null);
   const [tipo, setTipo] = useState('multimarcas');
@@ -231,21 +232,19 @@ export default function HcLimiteClientes() {
   const [aberto, setAberto] = useState(null);
 
   // só carrega quando clicar em BUSCAR (ou Enter no campo)
-  const buscar = useCallback(async (q, atualizar = false) => {
-    atualizar ? setAtualizando(true) : setCarregando(true);
+  const buscar = useCallback(async (q) => {
+    setCarregando(true);
     setErro('');
     setConsulta(q);
     try {
       const qs = new URLSearchParams({ tipo: q.tipo });
       if (q.busca) qs.set('busca', q.busca);
-      if (atualizar) qs.set('atualizar', '1');
       const j = await apiJson(`${API}?${qs}`, { timeoutMs: 180000 });
       setD(j.data);
     } catch (e) {
       setErro(e.message);
     } finally {
       setCarregando(false);
-      setAtualizando(false);
     }
   }, []);
   const clicarBuscar = () => {
@@ -335,26 +334,19 @@ export default function HcLimiteClientes() {
   };
 
   const r = d?.resumo;
-  const th = 'px-2 py-1.5 text-left font-semibold';
-  const thN = 'px-2 py-1.5 text-right font-semibold';
-  const td = 'px-2 py-[3px]';
-  const tdN = 'px-2 py-[3px] text-right tabular-nums';
+  const th = 'px-2 py-2 text-left font-semibold';
+  const thN = 'px-2 py-2 text-right font-semibold';
+  const td = 'px-2 py-1.5';
+  const tdN = 'px-2 py-1.5 text-right tabular-nums';
   const pode = !!d?.podeAlterar && !d?.pendente;
-  const btnBuscar = 'flex items-center gap-1 px-3 py-1 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors h-7 text-xs font-bold shadow-md tracking-wide uppercase';
+  const btnBuscar = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-5 text-sm font-bold disabled:opacity-40';
 
   return (
-    <div className="w-full flex flex-col items-stretch justify-start py-3 px-2" style={{ minHeight: ALTURA_MINIMA }}>
+    <div className="mx-auto w-full max-w-[1500px] space-y-3 p-3 lg:p-4" style={{ minHeight: ALTURA_MINIMA }}>
       <PageTitle title="Limite de Clientes" subtitle="Limite de compra em boleto de franquias e multimarcas: fora da lista não fatura em boleto; com a trava, só fatura dentro do limite" icon={LockKey} iconColor="text-indigo-600" />
 
-      <div className="mb-3 flex flex-col bg-white p-3 rounded-lg shadow-md w-full border border-[#000638]/10" data-filtros>
-        <div className="mb-2">
-          <span className="text-lg font-bold text-[#000638] flex items-center gap-1">
-            <Funnel size={18} weight="bold" />
-            Filtros
-          </span>
-          <span className="text-xs text-gray-500 mt-1">Escolha o tipo (Multimarcas, Franquias ou Todos) e clique em Buscar — ou digite o cliente: a busca procura nas franquias, nos multimarcas e no cadastro</span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[200px_minmax(240px,1.5fr)_auto] gap-2">
+      <div className={`${card} p-3`} data-filtros>
+        <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[200px_minmax(240px,1fr)_auto]">
           <div>
             <label className={labelCls}>Tipo</label>
             <select data-tipo className={inputCls} value={tipo} onChange={(e) => setTipo(e.target.value)}>
@@ -366,38 +358,33 @@ export default function HcLimiteClientes() {
           <div>
             <label className={labelCls}>Cliente (código, CPF/CNPJ, nome ou nome fantasia)</label>
             <div className="relative">
-              <MagnifyingGlass size={14} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input data-busca className={`${inputCls} pl-7`} value={termo} onChange={(e) => setTermo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !carregando && clicarBuscar()} placeholder="opcional — ex.: 94385, 62.701.664/0001-35, Belém" />
+              <MagnifyingGlass size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input data-busca className={`${inputCls} pl-8`} value={termo} onChange={(e) => setTermo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !carregando && clicarBuscar()} placeholder="opcional — ex.: 94385, 62.701.664/0001-35, Belém" />
             </div>
           </div>
-          <div className="flex items-end gap-2">
-            <button type="button" data-buscar onClick={clicarBuscar} disabled={carregando || atualizando} className={`${btnBuscar} bg-[#000638] text-white hover:bg-[#fe0000]`}>
-              {carregando ? <Spinner size={12} className="animate-spin" /> : <MagnifyingGlass size={12} weight="bold" />}
-              <span>{carregando ? 'Buscando…' : 'Buscar'}</span>
-            </button>
-            <button type="button" data-atualizar onClick={() => consulta && buscar(consulta, true)} disabled={!d || atualizando || carregando} className={`${btnBuscar} bg-white text-[#000638] ring-1 ring-[#000638]/30 hover:bg-indigo-50`} title="Lê de novo, no sistema antigo, o que cada cliente desta lista tem em aberto">
-              {atualizando ? <Spinner size={12} className="animate-spin" /> : <ArrowsClockwise size={12} weight="bold" />}
-              <span>{atualizando ? 'Atualizando…' : 'Atualizar em aberto'}</span>
+          <div>
+            <button type="button" data-buscar onClick={clicarBuscar} disabled={carregando} className={`${btnBuscar} w-full bg-[#000638] text-white hover:bg-[#000638]/90`}>
+              {carregando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />}
+              <span>{carregando ? 'BUSCANDO…' : 'BUSCAR'}</span>
             </button>
           </div>
         </div>
       </div>
 
-      {d?.pendente && <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200" data-pendente>{d.pendente}</div>}
-      {d?.avisoAnalise && <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">{d.avisoAnalise}</div>}
-      {d?.avisoAntigo && <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">{d.avisoAntigo}</div>}
-      {d && !d.podeAlterar && <div className="mb-2 rounded-lg bg-gray-100 px-3 py-2 text-xs text-gray-700 ring-1 ring-gray-200">Seu usuário só consulta: quem altera limite é o financeiro, o admin e o owner.</div>}
+      {d?.pendente && <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200" data-pendente>{d.pendente}</div>}
+      {d?.avisoAnalise && <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">{d.avisoAnalise}</div>}
+      {d && !d.podeAlterar && <div className="rounded-xl bg-gray-100 px-3 py-2 text-sm text-gray-700 ring-1 ring-gray-200">Seu usuário só consulta: quem altera limite é o financeiro, o admin e o owner.</div>}
       {aviso && (
-        <div data-aviso className={`mb-2 flex items-start justify-between gap-3 rounded-lg px-3 py-2 text-xs ring-1 ${aviso.ok ? 'bg-emerald-50 text-emerald-900 ring-emerald-200' : 'bg-rose-50 text-rose-900 ring-rose-200'}`}>
+        <div data-aviso className={`flex items-start justify-between gap-3 rounded-xl px-3 py-2 text-sm ring-1 ${aviso.ok ? 'bg-emerald-50 text-emerald-900 ring-emerald-200' : 'bg-rose-50 text-rose-900 ring-rose-200'}`}>
           <span>{aviso.texto}</span>
           <button type="button" className="rounded p-0.5 opacity-60 hover:opacity-100" onClick={() => setAviso(null)}>
             <X size={13} />
           </button>
         </div>
       )}
-      {erro && <div className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-900 ring-1 ring-rose-200" data-erro>{erro}</div>}
+      {erro && <div className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-900 ring-1 ring-rose-200" data-erro>{erro}</div>}
       {!d && !erro && (
-        <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-white py-10 text-xs text-gray-500" data-vazio>
+        <div className="flex items-center justify-center gap-2 rounded-xl bg-white px-3 py-8 text-center text-sm text-gray-400 ring-1 ring-gray-200" data-vazio>
           {carregando ? (
             <>
               <Spinner size={14} className="animate-spin" /> Buscando…
@@ -409,15 +396,15 @@ export default function HcLimiteClientes() {
       )}
 
       {d && cards && (
-        <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2" data-cards>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-cards>
           <Card nome="liberado" rotulo="Limite liberado" valor={fmtBRL(cards.liberado.valor)} cls="text-emerald-700" ativo={soCard === 'liberado'} onClick={() => filtrarCard('liberado')} sub={`${cards.liberado.clientes} cliente(s) com limite · ainda disponível ${fmtBRL(cards.liberado.disponivel)}`} />
           <Card nome="estourado" rotulo="Limite estourado" valor={fmtBRL(cards.estourado.valor)} cls={cards.estourado.clientes ? 'text-rose-700' : 'text-[#000638]'} ativo={soCard === 'estourado'} onClick={() => filtrarCard('estourado')} sub={cards.estourado.clientes ? `${cards.estourado.clientes} cliente(s) acima do limite · em aberto ${fmtBRL(cards.estourado.emAberto)} para limite de ${fmtBRL(cards.estourado.limite)}` : 'nenhum cliente acima do limite'} />
         </div>
       )}
 
       {d && (
-        <div className="overflow-hidden rounded-lg border border-[#000638]/10 bg-white shadow-md" data-resultado>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 px-2.5 py-1.5 text-[11px] text-gray-600" data-total>
+        <div className={`${card} overflow-hidden`} data-resultado>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-100 px-3 py-2 text-xs text-gray-600" data-total>
             {soCard ? (
               <span data-filtro-card>
                 <b className="text-[#000638]">{linhas.length}</b> {soCard === 'estourado' ? 'com o limite estourado' : 'com limite liberado'}{' '}
@@ -451,12 +438,11 @@ export default function HcLimiteClientes() {
             <span>
               em aberto <b className="text-[#000638]">{fmtBRL(r.emAberto)}</b> (a vencer {fmtBRL(r.aVencer)} · vencido <b className="text-rose-700">{fmtBRL(r.vencido)}</b>)
             </span>
-            <span className="text-gray-400">sistema antigo lido em {fmtDataHora(d.antigoConferidoEm)}</span>
             {carregando && <Spinner size={13} className="animate-spin text-indigo-600" />}
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full whitespace-nowrap text-[11px] leading-tight" data-tabela>
-              <thead className="bg-[#000638] text-[10px] uppercase tracking-wide text-white">
+            <table className="w-full whitespace-nowrap text-xs" data-tabela>
+              <thead className="bg-gray-50 text-[10px] uppercase tracking-wide text-gray-500">
                 <tr>
                   <th className={th}>Código</th>
                   <th className={th}>Tipo</th>
@@ -507,12 +493,12 @@ export default function HcLimiteClientes() {
                           onChange={(e) => editar(f, { limite: e.target.value })}
                           onKeyDown={(e) => e.key === 'Enter' && alterado && salvar(f)}
                           placeholder="sem limite"
-                          className="mb-0 block h-5 w-28 rounded border border-[#000638]/30 bg-[#f8f9fb] px-1.5 text-right text-[11px] tabular-nums text-[#000638] placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#000638] disabled:opacity-60"
+                          className="mb-0 block h-7 w-28 rounded-md border border-gray-300 bg-white px-2 py-0 text-right text-xs tabular-nums text-[#000638] placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#000638]/30 disabled:opacity-60"
                         />
                       </td>
                       <td className={td} onClick={parar}>
-                        <label className={`flex h-5 items-center gap-1 ${pode ? 'cursor-pointer' : 'opacity-60'}`} title="Com a trava, o faturamento em boleto só passa dentro do limite">
-                          <input data-travar type="checkbox" className="mb-0 h-3.5 w-3.5" disabled={!pode || f.fechada} checked={v.travado} onChange={(e) => editar(f, { travado: e.target.checked })} />
+                        <label className={`flex h-7 items-center gap-1 ${pode ? 'cursor-pointer' : 'opacity-60'}`} title="Com a trava, o faturamento em boleto só passa dentro do limite">
+                          <input data-travar type="checkbox" className="mb-0 h-4 w-4 p-0" disabled={!pode || f.fechada} checked={v.travado} onChange={(e) => editar(f, { travado: e.target.checked })} />
                           {v.travado ? <LockKey size={12} weight="fill" className="text-[#000638]" /> : <LockKeyOpen size={12} className="text-gray-400" />}
                         </label>
                       </td>
@@ -548,8 +534,8 @@ export default function HcLimiteClientes() {
         </div>
       )}
       {d && (
-        <p className="mt-1.5 text-[10.5px] text-gray-400">
-          Em aberto = boletos a vencer + vencidos (HeadCoach e sistema antigo). Cliente fora da lista não fatura em boleto no Faturamento nem no Faturamento Brejinho. Com a trava, a venda em boleto só passa se em aberto + a venda couber no limite; limite 0 travado = não compra em boleto. Multimarcas entra na lista com o limite aprovado na Análise de Crédito, já travado; para incluir outro cliente, busque por ele e digite o limite.
+        <p className="text-[11px] text-gray-400">
+          Em aberto = boletos a vencer + vencidos do contas a receber do HeadCoach. Cliente fora da lista não fatura em boleto no Faturamento nem no Faturamento Brejinho. Com a trava, a venda em boleto só passa se em aberto + a venda couber no limite; limite 0 travado = não compra em boleto. Multimarcas entra na lista com o limite aprovado na Análise de Crédito, já travado; para incluir outro cliente, busque por ele e digite o limite.
         </p>
       )}
 

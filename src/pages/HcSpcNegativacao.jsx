@@ -14,6 +14,7 @@ import { Prohibit, MagnifyingGlass, Spinner, X, DownloadSimple, PaperPlaneTilt, 
 import * as XLSX from 'xlsx';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
+import useLojasPrincipais, { propsPrincipais } from '../hooks/useLojasPrincipais';
 import { apiJson } from '../utils/apiAuth';
 
 const API = '/api/hc/spc';
@@ -241,6 +242,8 @@ export default function HcSpcNegativacao() {
       .catch((e) => setErro(e.message));
   }, []);
   const codigosPermitidos = useMemo(() => empresas.map((e) => String(e.code)), [empresas]);
+  // abre com as 20 lojas principais do HeadCoach marcadas (as do Histórico de Caixa — Yago, 08/12/2026)
+  const principais = useLojasPrincipais();
   const nomeEmpresa = useMemo(() => Object.fromEntries(empresas.map((e) => [e.code, e.nome])), [empresas]);
   const [empresasUsadas, setEmpresasUsadas] = useState('');
 
@@ -392,7 +395,11 @@ export default function HcSpcNegativacao() {
           <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-6 lg:grid-cols-12">
             <div className="col-span-2 md:col-span-4 lg:col-span-5">
               <label className={labelCls}>Empresas</label>
-              <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} autoSelectAll />
+              {codigosPermitidos.length > 0 && principais !== null ? (
+                <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} {...propsPrincipais(principais)} />
+              ) : (
+                <div className="h-9 rounded-lg border border-gray-300 px-2 text-sm leading-9 text-gray-400">Carregando empresas...</div>
+              )}
             </div>
             <div className="col-span-2 md:col-span-2 lg:col-span-2">
               <button type="button" onClick={buscar} disabled={carregando || !codigosPermitidos.length} className={`${btnBuscar} w-full`}>

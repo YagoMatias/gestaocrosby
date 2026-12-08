@@ -3,21 +3,22 @@
 // que puxa os dados direto do HeadCoach, infinitamente mais rápido, com todos os
 // inadimplentes separados por canal e os históricos do Dashboard de inadimplência".
 //   • Lê só o banco do HeadCoach: a inadimplência do TOTVS importada (Franquias,
-//     Multimarcas, Revenda, BlueCard — carga todo dia às 06:50 e 13:20 ou pelo
-//     botão ATUALIZAR DO TOTVS) + os títulos próprios do HeadCoach vencidos.
+//     Multimarcas, Revenda, BlueCard — carga todo dia às 06:50 e 13:20) + os
+//     títulos próprios do HeadCoach vencidos. O botão ATUALIZAR DO TOTVS saiu
+//     em 08/12/2026 (Yago): tudo está no HeadCoach. Visual no padrão HeadCoach.
 //   • Carrega no BUSCAR (empresas do FiltroEmpresa); canal, situação, cliente e
 //     a visão (por cliente / por título) filtram na hora, sem ir ao servidor.
 //   • Histórico: foto diária do HeadCoach + o histórico do Dashboard.
 // API: /api/hc/inadimplencia (exige login) — services/hcInadimplencia.js
 // ============================================================================
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Warning, MagnifyingGlass, Spinner, X, CaretLeft, CaretRight, ArrowsClockwise, DownloadSimple, CaretUp, CaretDown } from '@phosphor-icons/react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Warning, MagnifyingGlass, Spinner, X, CaretLeft, CaretRight, DownloadSimple, CaretUp, CaretDown } from '@phosphor-icons/react';
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip, Legend } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import * as XLSX from 'xlsx';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
-import { useAuth } from '../components/AuthContext';
+import useLojasPrincipais, { propsPrincipais } from '../hooks/useLojasPrincipais';
 import { apiJson } from '../utils/apiAuth';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip, Legend);
@@ -51,10 +52,13 @@ const fmtDoc = (d) => {
   return s || '—';
 };
 const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const labelCls = 'mb-0.5 block text-xs font-semibold text-[#000638]';
-const inputCls = 'h-7 w-full rounded border border-gray-300 bg-[#f8f9fb] px-2 text-xs focus:outline-none focus:ring-1 focus:ring-[#000638]/40';
-const btnBuscar = 'inline-flex h-7 items-center justify-center gap-1.5 rounded bg-[#000638] px-4 text-xs font-bold text-white hover:bg-[#fe0000] disabled:opacity-40';
-const btnPeq = 'inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-semibold ring-1 ring-gray-300 bg-white text-[#000638] hover:bg-gray-50 disabled:opacity-40';
+// visual do HeadCoach (mesmo padrão do Contas a Receber e do Recebimento de Título)
+const labelCls = 'mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-gray-500';
+const inputCls = 'mb-0 h-9 w-full rounded-lg border border-gray-300 bg-white px-2 py-0 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30';
+const btnBuscar = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#000638] px-4 text-sm font-bold text-white hover:bg-[#000638]/90 disabled:opacity-40';
+const btnPeq = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-[#000638] ring-1 ring-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40';
+const card = 'rounded-xl border border-gray-200 bg-white shadow-sm';
+const thead = 'bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500';
 
 function SeloCanal({ canal }) {
   const c = CANAIS.find((x) => x.k === canal);
@@ -150,7 +154,7 @@ function Th({ children, campo, ordem, setOrdem, direita }) {
   return (
     <th
       onClick={campo ? () => setOrdem((o) => ({ campo, desc: o.campo === campo ? !o.desc : true })) : undefined}
-      className={`px-2 py-1.5 ${direita ? 'text-right' : 'text-left'} ${campo ? 'cursor-pointer select-none hover:bg-white/10' : ''}`}
+      className={`px-2 py-2 font-semibold ${direita ? 'text-right' : 'text-left'} ${campo ? 'cursor-pointer select-none hover:bg-gray-100 hover:text-[#000638]' : ''}`}
     >
       <span className="inline-flex items-center gap-0.5">
         {children}
@@ -230,9 +234,9 @@ function Historico({ historico }) {
       </span>
     ) : null;
   return (
-    <div data-historico className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+    <div data-historico className={`${card} p-3`}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-bold text-[#000638]">Histórico da inadimplência</h3>
+        <h3 className="text-xs font-bold uppercase tracking-wide text-[#000638]">Histórico da inadimplência</h3>
         <span className="text-[11px] text-gray-500">
           {historico.length} dia(s) · desde {fmtData(historico[0].data)} · o Dashboard de inadimplência até {fmtData([...historico].reverse().find((h) => h.fonte === 'dashboard')?.data)}, depois a foto diária do HeadCoach
         </span>
@@ -241,21 +245,24 @@ function Historico({ historico }) {
           <Var v={v30} rot="30 dias" />
         </div>
       </div>
-      <div className="mb-2 flex flex-wrap items-center gap-1">
-        {PERIODOS.map((p) => (
-          <button key={p.k} type="button" data-periodo={p.k} onClick={() => setPeriodo(p.k)} className={`h-6 rounded px-2 text-[11px] font-semibold ${periodo === p.k ? 'bg-[#000638] text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-            {p.nome}
-          </button>
-        ))}
-        <span className="mx-1 h-4 w-px bg-gray-300" />
-        {[
-          ['canal', 'Por canal'],
-          ['total', 'Total'],
-        ].map(([k, n]) => (
-          <button key={k} type="button" data-serie={k} onClick={() => setSerie(k)} className={`h-6 rounded px-2 text-[11px] font-semibold ${serie === k ? 'bg-[#000638] text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-            {n}
-          </button>
-        ))}
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg bg-gray-100 p-1">
+          {PERIODOS.map((p) => (
+            <button key={p.k} type="button" data-periodo={p.k} onClick={() => setPeriodo(p.k)} className={`h-7 rounded-md px-3 text-[11px] font-bold transition ${periodo === p.k ? 'bg-white text-[#000638] shadow-sm' : 'text-gray-500 hover:text-[#000638]'}`}>
+              {p.nome}
+            </button>
+          ))}
+        </div>
+        <div className="inline-flex rounded-lg bg-gray-100 p-1">
+          {[
+            ['canal', 'Por canal'],
+            ['total', 'Total'],
+          ].map(([k, n]) => (
+            <button key={k} type="button" data-serie={k} onClick={() => setSerie(k)} className={`h-7 rounded-md px-3 text-[11px] font-bold transition ${serie === k ? 'bg-white text-[#000638] shadow-sm' : 'text-gray-500 hover:text-[#000638]'}`}>
+              {n}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="h-64">
         <Line data={dados} options={opcoes} />
@@ -269,7 +276,7 @@ function DetalheCliente({ c, nomeEmpresa, onFechar }) {
   const titulos = [...c.titulos].sort((a, b) => (a.vencimento < b.vencimento ? -1 : 1));
   return (
     <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={onFechar}>
-      <div data-modal-cliente className="my-6 w-full max-w-4xl rounded-xl bg-white p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div data-modal-cliente className="my-6 w-full max-w-4xl rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <h3 className="truncate text-base font-bold text-[#000638]">
@@ -284,38 +291,38 @@ function DetalheCliente({ c, nomeEmpresa, onFechar }) {
             <X size={18} />
           </button>
         </div>
-        <div className="overflow-x-auto rounded border border-gray-200">
-          <table className="w-full whitespace-nowrap text-[11px]">
-            <thead className="bg-[#000638] text-left text-white">
+        <div className="overflow-x-auto rounded-xl border border-gray-200">
+          <table className="w-full whitespace-nowrap text-xs">
+            <thead className={thead}>
               <tr>
-                <th className="px-2 py-1.5">Fatura / parc.</th>
-                <th className="px-2 py-1.5">Empresa</th>
-                <th className="px-2 py-1.5">Emissão</th>
-                <th className="px-2 py-1.5">Vencimento</th>
-                <th className="px-2 py-1.5 text-right">Atraso</th>
-                <th className="px-2 py-1.5 text-right">Valor</th>
-                <th className="px-2 py-1.5">Portador</th>
-                <th className="px-2 py-1.5">Situação</th>
+                <th className="px-2 py-2">Fatura / parc.</th>
+                <th className="px-2 py-2">Empresa</th>
+                <th className="px-2 py-2">Emissão</th>
+                <th className="px-2 py-2">Vencimento</th>
+                <th className="px-2 py-2 text-right">Atraso</th>
+                <th className="px-2 py-2 text-right">Valor</th>
+                <th className="px-2 py-2">Portador</th>
+                <th className="px-2 py-2">Situação</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {titulos.map((t) => (
-                <tr key={t.id}>
-                  <td className="px-2 py-1 font-semibold tabular-nums">
+                <tr key={t.id} className="hover:bg-gray-50">
+                  <td className="px-2 py-1.5 font-semibold tabular-nums text-[#000638]">
                     {t.fatura}/{t.parcela}{' '}
                     <span className={`rounded px-1 text-[9px] font-bold ring-1 ${t.origem === 'totvs' ? 'bg-amber-100 text-amber-800 ring-amber-300' : 'bg-indigo-50 text-indigo-700 ring-indigo-200'}`}>{t.origem === 'totvs' ? 'TOTVS' : 'HEADCOACH'}</span>
                   </td>
-                  <td className="px-2 py-1" title={nomeEmpresa[t.empresa]}>
+                  <td className="px-2 py-1.5" title={nomeEmpresa[t.empresa]}>
                     {t.empresa}
                   </td>
-                  <td className="px-2 py-1 tabular-nums">{fmtData(t.emissao)}</td>
-                  <td className="px-2 py-1 tabular-nums">{fmtData(t.vencimento)}</td>
-                  <td className="px-2 py-1 text-right tabular-nums">{t.dias}d</td>
-                  <td className="px-2 py-1 text-right font-semibold tabular-nums">{fmtBRL(t.valor)}</td>
-                  <td className="max-w-[200px] truncate px-2 py-1 text-gray-500" title={t.portador || ''}>
+                  <td className="px-2 py-1.5 tabular-nums">{fmtData(t.emissao)}</td>
+                  <td className="px-2 py-1.5 tabular-nums">{fmtData(t.vencimento)}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{t.dias}d</td>
+                  <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{fmtBRL(t.valor)}</td>
+                  <td className="max-w-[200px] truncate px-2 py-1.5 text-gray-500" title={t.portador || ''}>
                     {t.portador || '—'}
                   </td>
-                  <td className="px-2 py-1">
+                  <td className="px-2 py-1.5">
                     <SeloSituacao dias={t.dias} />
                   </td>
                 </tr>
@@ -330,8 +337,6 @@ function DetalheCliente({ c, nomeEmpresa, onFechar }) {
 
 // ─── PÁGINA ──────────────────────────────────────────────────────────────────
 export default function HcInadimplencia() {
-  const { user } = useAuth();
-  const podeAtualizar = ['owner', 'admin', 'user'].includes(user?.role);
   const [empresas, setEmpresas] = useState([]); // [{ code, nome }]
   const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]);
   const [dados, setDados] = useState(null); // { titulos, hoje, atualizadoEm, carga }
@@ -345,8 +350,6 @@ export default function HcInadimplencia() {
   const [pagina, setPagina] = useState(1);
   const [ordem, setOrdem] = useState({ campo: 'valor', desc: true });
   const [aberto, setAberto] = useState(null);
-  const [carga, setCarga] = useState(null);
-  const filtrosUsados = useRef(null);
 
   useEffect(() => {
     apiJson('/api/hc/contas-receber/empresas')
@@ -358,6 +361,8 @@ export default function HcInadimplencia() {
       .catch((e) => setErro(e.message));
   }, []);
   const codigosPermitidos = useMemo(() => empresas.map((e) => String(e.code)), [empresas]);
+  // abre com as 20 lojas principais do HeadCoach marcadas (as do Histórico de Caixa — Yago, 08/12/2026)
+  const principais = useLojasPrincipais();
   const nomeEmpresa = useMemo(() => Object.fromEntries(empresas.map((e) => [e.code, e.nome])), [empresas]);
 
   const consultar = useCallback(async (empresasTexto) => {
@@ -367,10 +372,8 @@ export default function HcInadimplencia() {
       const qs = empresasTexto ? `?empresas=${empresasTexto}` : '';
       const [t, h] = await Promise.all([apiJson(`${API}/titulos${qs}`), apiJson(`${API}/historico`)]);
       setDados(t.data);
-      setCarga(t.data.carga || null);
       setHistorico(h.data || []);
       setPagina(1);
-      filtrosUsados.current = empresasTexto;
     } catch (e) {
       setErro(e.message);
     } finally {
@@ -383,33 +386,6 @@ export default function HcInadimplencia() {
     if (!marcadas.length) return setErro('Selecione ao menos uma empresa.');
     consultar(marcadas.length === codigosPermitidos.length ? '' : marcadas.join(','));
   };
-
-  // atualização do TOTVS em segundo plano: acompanha até terminar e recarrega
-  const atualizarDoTotvs = async () => {
-    setErro('');
-    try {
-      const j = await apiJson(`${API}/carga`, { method: 'POST' });
-      setCarga(j.data);
-    } catch (e) {
-      setErro(e.message);
-    }
-  };
-  useEffect(() => {
-    if (!carga?.rodando) return undefined;
-    const id = setInterval(async () => {
-      try {
-        const j = await apiJson(`${API}/carga`);
-        setCarga(j.data);
-        if (!j.data.rodando) {
-          clearInterval(id);
-          if (!j.data.erro && filtrosUsados.current != null) consultar(filtrosUsados.current);
-        }
-      } catch {
-        /* tenta de novo no próximo ciclo */
-      }
-    }, 5000);
-    return () => clearInterval(id);
-  }, [carga?.rodando, consultar]);
 
   // filtros locais (instantâneos)
   const titulosFiltrados = useMemo(() => {
@@ -476,25 +452,21 @@ export default function HcInadimplencia() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-gray-100 p-3 lg:p-4" style={{ minHeight: ALTURA_MINIMA }}>
+    <div className="flex-1 overflow-y-auto p-3 lg:p-4" style={{ minHeight: ALTURA_MINIMA }}>
       <div className="mx-auto max-w-[1500px] space-y-3">
-        <PageTitle
-          title="Inadimplência"
-          subtitle="Faturas vencidas em aberto, lidas direto do HeadCoach: a inadimplência do TOTVS (Franquias, Multimarcas, Revenda e BlueCard — atualizada todo dia às 06:50 e 13:20) e os títulos do HeadCoach vencidos. Mais de 60 dias de atraso = INADIMPLENTE."
-          icon={Warning}
-        />
+        <PageTitle title="Inadimplência" subtitle="Faturas vencidas em aberto de Franquias, Multimarcas, Revenda e BlueCard. Mais de 60 dias de atraso = INADIMPLENTE." icon={Warning} />
 
         <form
           onSubmit={(e) => {
             e.preventDefault();
             buscar();
           }}
-          className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm"
+          className={`${card} p-3`}
         >
           <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-4 lg:grid-cols-8">
             <div className="col-span-2" data-filtro-empresa>
-              {codigosPermitidos.length > 0 ? (
-                <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} autoSelectAll />
+              {codigosPermitidos.length > 0 && principais !== null ? (
+                <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} {...propsPrincipais(principais)} />
               ) : (
                 <>
                   <label className={labelCls}>Empresas</label>
@@ -539,25 +511,16 @@ export default function HcInadimplencia() {
               </button>
             </div>
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
-            {dados?.atualizadoEm && <span data-atualizado>Dados do TOTVS de {fmtDataHora(dados.atualizadoEm)}</span>}
-            {carga?.rodando && (
-              <span data-carga-rodando className="inline-flex items-center gap-1 text-indigo-700">
-                <Spinner size={11} className="animate-spin" /> atualizando do TOTVS (cerca de 2 a 3 minutos)…
-              </span>
-            )}
-            {carga && !carga.rodando && carga.erro && <span className="text-rose-700">última atualização falhou: {carga.erro}</span>}
-            {podeAtualizar && (
-              <button type="button" data-atualizar onClick={atualizarDoTotvs} disabled={!!carga?.rodando} className={`${btnPeq} ml-auto`} title="Busca de novo a inadimplência no TOTVS (as telas de inadimplência) e grava no HeadCoach">
-                <ArrowsClockwise size={12} /> ATUALIZAR DO TOTVS
-              </button>
-            )}
-          </div>
+          {dados?.atualizadoEm && (
+            <p data-atualizado className="mt-2 text-[11px] text-gray-400">
+              Atualizado em {fmtDataHora(dados.atualizadoEm)}
+            </p>
+          )}
         </form>
 
-        {erro && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 ring-1 ring-rose-200">{erro}</p>}
+        {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-200">{erro}</p>}
         {!dados && !carregando && !erro && (
-          <p data-antes-de-buscar className="rounded-lg bg-white px-3 py-8 text-center text-sm text-gray-400 ring-1 ring-gray-200">
+          <p data-antes-de-buscar className="rounded-xl bg-white px-3 py-8 text-center text-sm text-gray-400 ring-1 ring-gray-200">
             Escolha as empresas e clique em BUSCAR.
           </p>
         )}
@@ -565,7 +528,7 @@ export default function HcInadimplencia() {
         {dados && porCanal && (
           <>
             {/* um bloco por canal: clicar filtra */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            <div className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${porCanal.SEM ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}>
               {[{ k: '', nome: 'Todos os canais', cor: '#000638' }, ...CANAIS, ...(porCanal.SEM ? [{ k: 'SEM', nome: 'Sem canal', cor: '#9ca3af' }] : [])].map((c) => {
                 const r = porCanal[c.k];
                 const ativo = canal === c.k;
@@ -575,13 +538,13 @@ export default function HcInadimplencia() {
                     type="button"
                     data-bloco-canal={c.k || 'TODOS'}
                     onClick={() => setCanal(c.k)}
-                    className={`rounded-lg border bg-white px-3 py-2 text-left shadow-sm transition ${ativo ? 'ring-2' : 'hover:bg-gray-50'}`}
-                    style={{ borderColor: c.cor, ...(ativo ? { '--tw-ring-color': c.cor } : {}) }}
+                    className={`rounded-xl border border-l-4 border-gray-200 bg-white px-3 py-2 text-left shadow-sm transition ${ativo ? 'ring-2' : 'hover:bg-gray-50'}`}
+                    style={{ borderLeftColor: c.cor, ...(ativo ? { '--tw-ring-color': c.cor } : {}) }}
                   >
                     <p className="text-[10px] font-bold uppercase tracking-wide" style={{ color: c.cor }}>
                       {c.nome}
                     </p>
-                    <p className="text-base font-bold tabular-nums text-[#000638]">{fmtBRL(r.valor)}</p>
+                    <p className="text-lg font-bold tabular-nums text-[#000638]">{fmtBRL(r.valor)}</p>
                     <p className="text-[10.5px] text-gray-500">
                       {fmtInt(r.clientes)} cliente(s) · {fmtInt(r.titulos)} título(s)
                     </p>
@@ -593,8 +556,8 @@ export default function HcInadimplencia() {
               })}
             </div>
 
-            <div className="rounded-lg border border-gray-200 bg-white shadow-sm">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-gray-200 px-3 py-2 text-[11px] text-gray-600">
+            <div className={`${card} overflow-hidden`}>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-gray-100 px-3 py-2 text-xs text-gray-600">
                 <span data-totais>
                   <b className="text-[#000638]">{fmtInt(tot.clientes)}</b> cliente(s) · <b className="text-[#000638]">{fmtInt(tot.titulos)}</b> título(s) · vencido <b className="text-rose-700">{fmtBRL(tot.valor)}</b> · até 60 dias {fmtBRL(tot.ate60)} · +60 dias <b className="text-rose-700">{fmtBRL(tot.mais60)}</b>
                 </span>
@@ -604,8 +567,8 @@ export default function HcInadimplencia() {
               </div>
               <div className="overflow-x-auto">
                 {visao === 'clientes' ? (
-                  <table data-tabela="clientes" className="w-full whitespace-nowrap text-[11px]">
-                    <thead className="bg-[#000638] text-white">
+                  <table data-tabela="clientes" className="w-full whitespace-nowrap text-xs">
+                    <thead className={thead}>
                       <tr>
                         <Th campo="canal" ordem={ordem} setOrdem={setOrdem}>Canal</Th>
                         <Th campo="cliente_nome" ordem={ordem} setOrdem={setOrdem}>Cliente</Th>
@@ -629,26 +592,26 @@ export default function HcInadimplencia() {
                         </tr>
                       )}
                       {pagina50.map((c) => (
-                        <tr key={c.chave} onClick={() => setAberto(c)} className="cursor-pointer hover:bg-indigo-50/60">
-                          <td className="px-2 py-1">
+                        <tr key={c.chave} onClick={() => setAberto(c)} className="cursor-pointer hover:bg-indigo-50/50">
+                          <td className="px-2 py-1.5">
                             <SeloCanal canal={c.canal} />
                           </td>
-                          <td className="max-w-[300px] truncate px-2 py-1 font-semibold text-[#000638]" title={c.cliente_nome || ''}>
+                          <td className="max-w-[300px] truncate px-2 py-1.5 font-semibold text-[#000638]" title={c.cliente_nome || ''}>
                             {c.cliente_code ? `${c.cliente_code} · ` : ''}
                             {c.cliente_nome || '—'}
                             {c.temHc && <span className="ml-1 rounded bg-indigo-50 px-1 text-[9px] font-bold text-indigo-700 ring-1 ring-indigo-200">HEADCOACH</span>}
                           </td>
-                          <td className="px-2 py-1 tabular-nums text-gray-600">{fmtDoc(c.cliente_cpf_cnpj)}</td>
-                          <td className="max-w-[120px] truncate px-2 py-1 text-gray-600" title={[...c.empresas].map((e) => `${e} ${nomeEmpresa[e] || ''}`).join(', ')}>
+                          <td className="px-2 py-1.5 tabular-nums text-gray-600">{fmtDoc(c.cliente_cpf_cnpj)}</td>
+                          <td className="max-w-[120px] truncate px-2 py-1.5 text-gray-600" title={[...c.empresas].map((e) => `${e} ${nomeEmpresa[e] || ''}`).join(', ')}>
                             {[...c.empresas].join(', ')}
                           </td>
-                          <td className="px-2 py-1 text-right tabular-nums">{c.titulos.length}</td>
-                          <td className="px-2 py-1 text-right font-bold tabular-nums text-rose-700">{fmtBRL(c.valor)}</td>
-                          <td className="px-2 py-1 text-right tabular-nums">{c.ate60 ? fmtBRL(c.ate60) : '—'}</td>
-                          <td className="px-2 py-1 text-right tabular-nums">{c.mais60 ? fmtBRL(c.mais60) : '—'}</td>
-                          <td className="px-2 py-1 text-right tabular-nums">{c.maiorAtraso}d</td>
-                          <td className="px-2 py-1 tabular-nums">{fmtData(c.maisAntigo)}</td>
-                          <td className="px-2 py-1">
+                          <td className="px-2 py-1.5 text-right tabular-nums">{c.titulos.length}</td>
+                          <td className="px-2 py-1.5 text-right font-bold tabular-nums text-rose-700">{fmtBRL(c.valor)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{c.ate60 ? fmtBRL(c.ate60) : '—'}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{c.mais60 ? fmtBRL(c.mais60) : '—'}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{c.maiorAtraso}d</td>
+                          <td className="px-2 py-1.5 tabular-nums">{fmtData(c.maisAntigo)}</td>
+                          <td className="px-2 py-1.5">
                             <SeloSituacao dias={c.maiorAtraso} />
                           </td>
                         </tr>
@@ -656,8 +619,8 @@ export default function HcInadimplencia() {
                     </tbody>
                   </table>
                 ) : (
-                  <table data-tabela="titulos" className="w-full whitespace-nowrap text-[11px]">
-                    <thead className="bg-[#000638] text-white">
+                  <table data-tabela="titulos" className="w-full whitespace-nowrap text-xs">
+                    <thead className={thead}>
                       <tr>
                         <Th campo="canal" ordem={ordem} setOrdem={setOrdem}>Canal</Th>
                         <Th campo="fatura" ordem={ordem} setOrdem={setOrdem}>Fatura / parc.</Th>
@@ -683,30 +646,30 @@ export default function HcInadimplencia() {
                         <tr
                           key={t.id + t.origem}
                           onClick={() => setAberto(agruparClientes(dados.titulos.filter((x) => (t.cliente_code != null ? x.cliente_code === t.cliente_code : x.cliente_cpf_cnpj === t.cliente_cpf_cnpj)))[0])}
-                          className="cursor-pointer hover:bg-indigo-50/60"
+                          className="cursor-pointer hover:bg-indigo-50/50"
                         >
-                          <td className="px-2 py-1">
+                          <td className="px-2 py-1.5">
                             <SeloCanal canal={t.canal} />
                           </td>
-                          <td className="px-2 py-1 font-semibold tabular-nums text-[#000638]">
+                          <td className="px-2 py-1.5 font-semibold tabular-nums text-[#000638]">
                             {t.fatura}/{t.parcela}{' '}
                             <span className={`rounded px-1 text-[9px] font-bold ring-1 ${t.origem === 'totvs' ? 'bg-amber-100 text-amber-800 ring-amber-300' : 'bg-indigo-50 text-indigo-700 ring-indigo-200'}`}>{t.origem === 'totvs' ? 'TOTVS' : 'HEADCOACH'}</span>
                           </td>
-                          <td className="px-2 py-1" title={nomeEmpresa[t.empresa]}>
+                          <td className="px-2 py-1.5" title={nomeEmpresa[t.empresa]}>
                             {t.empresa}
                           </td>
-                          <td className="max-w-[280px] truncate px-2 py-1" title={t.cliente_nome || ''}>
+                          <td className="max-w-[280px] truncate px-2 py-1.5" title={t.cliente_nome || ''}>
                             {t.cliente_code ? `${t.cliente_code} · ` : ''}
                             {t.cliente_nome || '—'}
                           </td>
-                          <td className="px-2 py-1 tabular-nums">{fmtData(t.emissao)}</td>
-                          <td className="px-2 py-1 tabular-nums">{fmtData(t.vencimento)}</td>
-                          <td className="px-2 py-1 text-right tabular-nums">{t.dias}d</td>
-                          <td className="px-2 py-1 text-right font-semibold tabular-nums">{fmtBRL(t.valor)}</td>
-                          <td className="max-w-[160px] truncate px-2 py-1 text-gray-500" title={t.portador || ''}>
+                          <td className="px-2 py-1.5 tabular-nums">{fmtData(t.emissao)}</td>
+                          <td className="px-2 py-1.5 tabular-nums">{fmtData(t.vencimento)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{t.dias}d</td>
+                          <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{fmtBRL(t.valor)}</td>
+                          <td className="max-w-[160px] truncate px-2 py-1.5 text-gray-500" title={t.portador || ''}>
                             {t.portador || '—'}
                           </td>
-                          <td className="px-2 py-1">
+                          <td className="px-2 py-1.5">
                             <SeloSituacao dias={t.dias} />
                           </td>
                         </tr>

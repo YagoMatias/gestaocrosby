@@ -1,13 +1,18 @@
 // ============================================================================
 // HEADCOACH › FINANCEIRO › CONTAS A RECEBER › RECEBIMENTO DE TÍTULO
 // (João, 07/12/2026, aprovado pelo Yago) — o equivalente ao FCRFP002 do TOTVS.
-// Baixa títulos em aberto do Contas a Receber HC com CREDEV e/ou adiantamento
-// do cliente (o saldo diminui) e/ou dinheiro (entra como suprimento no caixa
-// aberto do PDV escolhido). Só o financeiro.
+// RECEBER: baixa títulos em aberto do Contas a Receber HC com CREDEV e/ou
+// adiantamento do cliente (o saldo diminui) e/ou dinheiro (entra como
+// suprimento no caixa aberto do PDV escolhido).
+// REPARCELAR (João, 08/12/2026, aprovado pelo Yago): soma os títulos marcados,
+// o financeiro digita o valor do acordo (maior = juros, menor = desconto) e as
+// parcelas; os títulos antigos viram RENEGOCIADO e nasce uma fatura nova
+// (9.500.000.000 + nº do acordo). Os boletos pendentes dos antigos são cancelados.
+// Busca do cliente por código, nome ou CPF/CNPJ. Só o financeiro.
 // API: /api/hc/recebimento-titulos (services/hcRecebimentoTitulos.js)
 // ============================================================================
-import React, { useMemo, useState } from 'react';
-import { MagnifyingGlass, Spinner, CheckCircle, HandCoins } from '@phosphor-icons/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MagnifyingGlass, Spinner, CheckCircle, HandCoins, ArrowsClockwise, UserCircle, X, CalendarBlank } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import { apiJson } from '../utils/apiAuth';
 
@@ -19,44 +24,136 @@ const num = (v) => {
   return Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) || 0;
 };
 const r2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
+const txt = (v) => String(r2(v).toFixed(2)).replace('.', ',');
 const dataBR = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
 const hojeISO = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
 const chave = (t) => `${t._cliente || ''}-${t.branchCode}-${t.receivableCode}-${t.installmentCode}`;
 const NOME = { credev: 'CREDEV', adiantamento: 'Adiantamento' };
+const diasAtraso = (d) => Math.max(0, Math.floor((Date.parse(hojeISO()) - Date.parse(String(d).slice(0, 10))) / 864e5));
+// próximo dia 7 (o vencimento padrão dos acordos) e meses seguintes
+const proximoDia7 = () => {
+  const [a, m, d] = hojeISO().split('-').map(Number);
+  const dt = new Date(Date.UTC(a, m - 1 + (d > 7 ? 1 : 0), 7));
+  return dt.toISOString().slice(0, 10);
+};
+const somaMeses = (iso, n) => {
+  const [a, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(a, m - 1 + n, 1));
+  const ultimo = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
+  dt.setUTCDate(Math.min(d, ultimo));
+  return dt.toISOString().slice(0, 10);
+};
+const dividir = (total, n, primeiro) => {
+  const parte = Math.floor((total / n) * 100) / 100;
+  return Array.from({ length: n }, (_, i) => ({ vencimento: somaMeses(primeiro, i), valor: txt(i === n - 1 ? total - parte * (n - 1) : parte) }));
+};
+
+// visual do HeadCoach (mesmo padrão do Contas a Receber)
+const inputCls = 'mb-0 h-9 w-full rounded-lg border border-gray-300 bg-white px-2 py-0 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30';
+const inputSm = 'mb-0 h-8 w-full rounded-md border border-gray-300 bg-white px-2 py-0 text-xs focus:outline-none focus:ring-2 focus:ring-[#000638]/30';
+const labelCls = 'mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-gray-500';
+const btnPri = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#000638] px-4 text-sm font-bold text-white hover:bg-[#000638]/90 disabled:opacity-40';
+const btnSec = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50 disabled:opacity-40';
+const card = 'rounded-xl border border-gray-200 bg-white shadow-sm';
+
+function Card({ rotulo, valor, sub, cls = 'text-[#000638]' }) {
+  return (
+    <div className={`${card} px-3 py-2`}>
+      <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500">{rotulo}</p>
+      <p className={`text-lg font-bold tabular-nums ${cls}`}>{valor}</p>
+      {sub && <p className="text-[10.5px] text-gray-400">{sub}</p>}
+    </div>
+  );
+}
+
+function Linha({ rotulo, valor, cls = '' }) {
+  return (
+    <div className={`flex items-center justify-between text-sm ${cls}`}>
+      <span className="text-gray-600">{rotulo}</span>
+      <b className="tabular-nums">{valor}</b>
+    </div>
+  );
+}
 
 export default function HcRecebimentoTitulo() {
-  const [codigo, setCodigo] = useState('');
+  const [busca, setBusca] = useState('');
+  const [sugestoes, setSugestoes] = useState([]);
+  const [buscando, setBuscando] = useState(false);
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState(null);
+  const [modo, setModo] = useState('receber'); // receber | reparcelar
   const [sel, setSel] = useState({}); // chave → valor a receber (texto)
+  // receber
   const [usoSaldo, setUsoSaldo] = useState({}); // `${tipo}-${empresa}` → valor (texto)
   const [dinheiro, setDinheiro] = useState('');
   const [caixaId, setCaixaId] = useState('');
   const [dataPagamento, setDataPagamento] = useState(hojeISO());
   const [observacao, setObservacao] = useState('');
-  const [enviando, setEnviando] = useState(false);
-  const [resultado, setResultado] = useState(null);
-  // outros códigos (cliente que paga junto títulos de outro CPF/CNPJ) e valor do recebimento — João, 07/12/2026
   const [outroCodigo, setOutroCodigo] = useState('');
   const [extras, setExtras] = useState([]); // [{ code, nome, titulos }]
   const [valorRecebimento, setValorRecebimento] = useState('');
+  // reparcelar
+  const [valorAcordo, setValorAcordo] = useState('');
+  const [acordoEditado, setAcordoEditado] = useState(false);
+  const [nParcelas, setNParcelas] = useState(3);
+  const [primeiroVenc, setPrimeiroVenc] = useState(proximoDia7());
+  const [parcelas, setParcelas] = useState([]);
+  const [empresaAcordo, setEmpresaAcordo] = useState('');
+  const [obsAcordo, setObsAcordo] = useState('');
+  // envio
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState(null);
+  const [acordo, setAcordo] = useState(null);
+  const caixaBusca = useRef(null);
 
-  const buscar = async (e) => {
-    e?.preventDefault();
-    const code = String(codigo).replace(/\D/g, '');
-    if (!code) return;
+  // sugestões de cliente (nome ou CPF/CNPJ) enquanto digita
+  useEffect(() => {
+    const q = busca.trim();
+    if (q.length < 3 || /^\d{1,8}$/.test(q)) {
+      setSugestoes([]);
+      return undefined;
+    }
+    const t = setTimeout(async () => {
+      setBuscando(true);
+      try {
+        const j = await apiJson(`${API}/clientes?q=${encodeURIComponent(q)}`);
+        setSugestoes(j.data || []);
+      } catch {
+        setSugestoes([]);
+      } finally {
+        setBuscando(false);
+      }
+    }, 350);
+    return () => clearTimeout(t);
+  }, [busca]);
+
+  const limparTela = () => {
+    setSel({});
+    setUsoSaldo({});
+    setDinheiro('');
+    setCaixaId('');
+    setExtras([]);
+    setValorAcordo('');
+    setAcordoEditado(false);
+    setEmpresaAcordo('');
+    setObsAcordo('');
+  };
+
+  const carregar = async (code, manterResultado = false) => {
+    if (!(Number(code) > 0)) return;
     setCarregando(true);
     setErro(null);
-    setResultado(null);
+    setSugestoes([]);
+    if (!manterResultado) {
+      setResultado(null);
+      setAcordo(null);
+    }
     try {
-      const j = await apiJson(`${API}/cliente/${code}`);
+      const j = await apiJson(`${API}/cliente/${Number(code)}`);
       setDados(j.data);
-      setSel({});
-      setUsoSaldo({});
-      setDinheiro('');
-      setCaixaId('');
-      setExtras([]);
+      setBusca(String(code));
+      limparTela();
     } catch (e2) {
       setErro(e2.message);
       setDados(null);
@@ -65,8 +162,16 @@ export default function HcRecebimentoTitulo() {
     }
   };
 
+  const buscar = (e) => {
+    e?.preventDefault();
+    const q = busca.trim();
+    if (/^\d{1,8}$/.test(q)) return carregar(q);
+    if (sugestoes.length === 1) return carregar(sugestoes[0].code);
+    if (!sugestoes.length && q.length >= 3) setErro('Nenhum cliente encontrado. Digite o código, o nome ou o CPF/CNPJ.');
+  };
+
   const adicionarCodigo = async () => {
-    const code = String(outroCodigo).replace(/D/g, '');
+    const code = String(outroCodigo).replace(/\D/g, '');
     if (!code || !dados) return;
     if (String(code) === String(dados.cliente.code) || extras.some((x) => String(x.code) === code)) return setOutroCodigo('');
     try {
@@ -77,48 +182,57 @@ export default function HcRecebimentoTitulo() {
       setErro(e.message);
     }
   };
+
+  // reparcelar só com os títulos do próprio cliente
   const titulos = useMemo(
     () =>
       [
         ...(dados?.titulos || []).map((t) => ({ ...t, _cliente: dados.cliente.code })),
-        ...extras.flatMap((x) => x.titulos.map((t) => ({ ...t, _cliente: x.code, _nome: x.nome }))),
+        ...(modo === 'receber' ? extras.flatMap((x) => x.titulos.map((t) => ({ ...t, _cliente: x.code, _nome: x.nome }))) : []),
       ].sort((a, b) => String(a.expiredDate).localeCompare(String(b.expiredDate))),
-    [dados, extras],
+    [dados, extras, modo],
   );
+  const marcados = titulos.filter((t) => sel[chave(t)] != null);
+  const todosMarcados = titulos.length > 0 && marcados.length === titulos.length;
+  const totalAberto = r2((dados?.titulos || []).reduce((s, t) => s + t.saldoAberto, 0));
+  const totalVencido = r2((dados?.titulos || []).filter((t) => String(t.expiredDate) < hojeISO()).reduce((s, t) => s + t.saldoAberto, 0));
+  const totalSaldosCliente = r2((dados?.saldos || []).reduce((s, x) => s + x.saldo, 0));
+
+  const marcar = (t) =>
+    setSel((s) => {
+      const n = { ...s };
+      if (n[chave(t)] != null) delete n[chave(t)];
+      else n[chave(t)] = txt(t.saldoAberto);
+      return n;
+    });
+  const marcarTodos = () => setSel(todosMarcados ? {} : Object.fromEntries(titulos.map((t) => [chave(t), txt(t.saldoAberto)])));
+
+  // ── receber ──
   const distribuir = () => {
     let resta = num(valorRecebimento);
     const novo = {};
     for (const t of titulos) {
       if (resta <= 0.004) break;
       const v = r2(Math.min(resta, t.saldoAberto));
-      novo[chave(t)] = String(v.toFixed(2)).replace('.', ',');
+      novo[chave(t)] = txt(v);
       resta = r2(resta - v);
     }
     setSel(novo);
   };
-  const totalTitulos = useMemo(() => r2(titulos.reduce((s, t) => s + (sel[chave(t)] != null ? num(sel[chave(t)]) : 0), 0)), [titulos, sel]);
+  const totalTitulos = useMemo(() => r2(marcados.reduce((s, t) => s + num(sel[chave(t)]), 0)), [marcados, sel]);
   const totalSaldos = r2(Object.values(usoSaldo).reduce((s, v) => s + num(v), 0));
   const totalPago = r2(totalSaldos + num(dinheiro));
   const diferenca = r2(totalTitulos - totalPago);
-
-  const marcar = (t) =>
-    setSel((s) => {
-      const n = { ...s };
-      if (n[chave(t)] != null) delete n[chave(t)];
-      else n[chave(t)] = String(t.saldoAberto.toFixed(2)).replace('.', ',');
-      return n;
-    });
-
   const usarTudo = (s) => {
     const k = `${s.tipo}-${s.empresa}`;
     const outros = r2(Object.entries(usoSaldo).filter(([x]) => x !== k).reduce((a, [, v]) => a + num(v), 0) + num(dinheiro));
     const falta = Math.max(0, r2(totalTitulos - outros));
-    setUsoSaldo((u) => ({ ...u, [k]: String(Math.min(s.saldo, falta).toFixed(2)).replace('.', ',') }));
+    setUsoSaldo((u) => ({ ...u, [k]: txt(Math.min(s.saldo, falta)) }));
   };
 
   const confirmar = async () => {
     if (!dados) return;
-    const itens = titulos.filter((t) => sel[chave(t)] != null).map((t) => ({ cliente: t._cliente, empresa: t.branchCode, fatura: t.receivableCode, parcela: t.installmentCode, valor: num(sel[chave(t)]) }));
+    const itens = marcados.map((t) => ({ cliente: t._cliente, empresa: t.branchCode, fatura: t.receivableCode, parcela: t.installmentCode, valor: num(sel[chave(t)]) }));
     const pagamentos = [
       ...Object.entries(usoSaldo)
         .filter(([, v]) => num(v) > 0)
@@ -137,12 +251,8 @@ export default function HcRecebimentoTitulo() {
     try {
       const j = await apiJson(`${API}/receber`, { method: 'POST', body: { cliente: dados.cliente.code, titulos: itens, pagamentos, dataPagamento, observacao: observacao.trim() || null } });
       setResultado(j.data);
-      const r = await apiJson(`${API}/cliente/${dados.cliente.code}`);
-      setDados(r.data);
-      setExtras([]);
-      setSel({});
-      setUsoSaldo({});
-      setDinheiro('');
+      setAcordo(null);
+      await carregar(dados.cliente.code, true);
     } catch (e) {
       setErro(e.message);
     } finally {
@@ -150,57 +260,110 @@ export default function HcRecebimentoTitulo() {
     }
   };
 
-  return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4">
-      <PageTitle title="Recebimento de Título" subtitle="Baixa de títulos com CREDEV, adiantamento ou dinheiro" icon={HandCoins} />
+  // ── reparcelar ──
+  const totalReneg = r2(marcados.reduce((s, t) => s + t.saldoAberto, 0));
+  const empresasMarcadas = [...new Set(marcados.map((t) => t.branchCode))];
+  useEffect(() => {
+    if (!acordoEditado) setValorAcordo(totalReneg ? txt(totalReneg) : '');
+  }, [totalReneg, acordoEditado]);
+  useEffect(() => {
+    const v = num(valorAcordo);
+    setParcelas(v > 0 && nParcelas > 0 && primeiroVenc ? dividir(v, nParcelas, primeiroVenc) : []);
+  }, [valorAcordo, nParcelas, primeiroVenc]);
+  useEffect(() => {
+    if (!empresasMarcadas.includes(Number(empresaAcordo))) {
+      const recente = marcados.slice().sort((a, b) => String(b.issueDate).localeCompare(String(a.issueDate)))[0];
+      setEmpresaAcordo(recente ? String(recente.branchCode) : '');
+    }
+  }, [empresasMarcadas.join(','), empresaAcordo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vAcordo = r2(num(valorAcordo));
+  const difAcordo = r2(vAcordo - totalReneg);
+  const somaParcelas = r2(parcelas.reduce((s, p) => s + num(p.valor), 0));
+  const parcelasOk = parcelas.length > 0 && Math.abs(somaParcelas - vAcordo) < 0.01 && parcelas.every((p) => p.vencimento >= hojeISO() && num(p.valor) > 0);
+  const setParcela = (i, campo, v) => setParcelas((ps) => ps.map((p, j) => (j === i ? { ...p, [campo]: v } : p)));
 
-      <form onSubmit={buscar} className="flex flex-wrap items-end gap-2 rounded-xl border bg-white p-3 shadow-sm">
-        <label className="text-xs font-semibold text-gray-600">
-          Código do cliente
-          <input value={codigo} onChange={(e) => setCodigo(e.target.value)} inputMode="numeric" className="mt-1 block h-9 w-40 rounded-lg border px-2 text-sm" placeholder="ex.: 76091" />
-        </label>
-        <button type="submit" disabled={carregando} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#000638] px-4 text-sm font-bold text-white disabled:opacity-50">
-          {carregando ? <Spinner size={14} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} Buscar
-        </button>
-        {dados?.cliente && (
-          <div className="ml-2 text-sm">
-            <b className="text-[#000638]">{dados.cliente.fantasia || dados.cliente.nome}</b>
-            <span className="text-gray-500"> · cód. {dados.cliente.code}{dados.cliente.cpfCnpj ? ` · ${dados.cliente.cpfCnpj}` : ''}</span>
+  const reparcelar = async () => {
+    if (!dados || !marcados.length) return setErro('Marque os títulos a reparcelar.');
+    if (!(vAcordo > 0)) return setErro('Digite o valor do reparcelamento.');
+    if (!parcelasOk) return setErro(`Confira as parcelas: a soma (${brl(somaParcelas)}) tem de ser igual ao valor do reparcelamento (${brl(vAcordo)}) e nenhuma pode vencer antes de hoje.`);
+    const ajuste = difAcordo > 0 ? `\nJuros: ${brl(difAcordo)}` : difAcordo < 0 ? `\nDesconto: ${brl(-difAcordo)}` : '';
+    const ok = window.confirm(
+      `Reparcelar ${marcados.length} título(s) de ${dados.cliente?.fantasia || dados.cliente?.nome || dados.cliente?.code}?\n\nTítulos: ${brl(totalReneg)}\nReparcelamento: ${brl(vAcordo)}${ajuste}\n\n${parcelas.map((p, i) => `${i + 1}ª ${dataBR(p.vencimento)} · ${brl(num(p.valor))}`).join('\n')}\n\nOs títulos antigos ficam RENEGOCIADO e os boletos deles são cancelados.`,
+    );
+    if (!ok) return;
+    setEnviando(true);
+    setErro(null);
+    try {
+      const j = await apiJson(`${API}/renegociar`, {
+        method: 'POST',
+        timeoutMs: 300000,
+        body: {
+          cliente: dados.cliente.code,
+          titulos: marcados.map((t) => ({ empresa: t.branchCode, fatura: t.receivableCode, parcela: t.installmentCode })),
+          valorAcordo: vAcordo,
+          parcelas: parcelas.map((p) => ({ vencimento: p.vencimento, valor: num(p.valor) })),
+          empresa: Number(empresaAcordo) || null,
+          observacao: obsAcordo.trim() || null,
+        },
+      });
+      setAcordo(j.data);
+      setResultado(null);
+      await carregar(dados.cliente.code, true);
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const trocarModo = (m) => {
+    setModo(m);
+    setSel({});
+    setErro(null);
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-3 p-4">
+      <PageTitle title="Recebimento de Título" subtitle="Receba com CREDEV, adiantamento ou dinheiro, ou reparcele os títulos do cliente" icon={HandCoins} />
+
+      {/* busca do cliente */}
+      <form onSubmit={buscar} className={`${card} grid grid-cols-1 items-end gap-2 p-3 sm:grid-cols-[1fr_auto]`}>
+        <div className="relative" ref={caixaBusca}>
+          <label className={labelCls}>Cliente (código, nome ou CPF/CNPJ)</label>
+          <div className="relative">
+            <MagnifyingGlass size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ex.: 76091, Maria da Silva ou 022.811.164-17" className={`${inputCls} pl-8`} autoComplete="off" />
+            {buscando && <Spinner size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 animate-spin text-gray-400" />}
           </div>
-        )}
+          {sugestoes.length > 0 && (
+            <ul className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
+              {sugestoes.map((c) => (
+                <li key={c.code}>
+                  <button type="button" onClick={() => carregar(c.code)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-indigo-50">
+                    <UserCircle size={18} className="shrink-0 text-gray-400" />
+                    <span className="min-w-0 flex-1 truncate">
+                      <b className="text-[#000638]">{c.fantasia || c.nome}</b>
+                      {c.fantasia && c.nome && c.fantasia !== c.nome && <span className="text-gray-500"> · {c.nome}</span>}
+                    </span>
+                    <span className="shrink-0 text-xs tabular-nums text-gray-500">
+                      cód. {c.code}
+                      {c.cpfCnpj ? ` · ${c.cpfCnpj}` : ''}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <button type="submit" disabled={carregando} className={btnPri}>
+          {carregando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
+        </button>
       </form>
 
-      {dados && (
-        <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-white p-3 shadow-sm">
-          <label className="text-xs font-semibold text-gray-600">
-            Valor do recebimento
-            <input value={valorRecebimento} onChange={(e) => setValorRecebimento(e.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1 block h-9 w-36 rounded-lg border px-2 text-sm" />
-          </label>
-          <button type="button" onClick={distribuir} disabled={!num(valorRecebimento)} className="h-9 rounded-lg border border-[#000638]/30 px-3 text-xs font-bold text-[#000638] hover:bg-gray-50 disabled:opacity-50" title="Marca os títulos do mais antigo para o mais novo até cobrir o valor">
-            Distribuir nos títulos
-          </button>
-          <span className="mx-1 h-9 w-px bg-gray-200" />
-          <label className="text-xs font-semibold text-gray-600">
-            Outro código (pagando junto)
-            <input value={outroCodigo} onChange={(e) => setOutroCodigo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), adicionarCodigo())} inputMode="numeric" placeholder="código" className="mt-1 block h-9 w-32 rounded-lg border px-2 text-sm" />
-          </label>
-          <button type="button" onClick={adicionarCodigo} className="h-9 rounded-lg border border-[#000638]/30 px-3 text-xs font-bold text-[#000638] hover:bg-gray-50">
-            + Adicionar
-          </button>
-          {extras.map((x) => (
-            <span key={x.code} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-1 text-[11px] text-indigo-800">
-              {x.nome} ({x.code}) · {x.titulos.length} título(s)
-              <button type="button" onClick={() => setExtras((e) => e.filter((y) => y.code !== x.code))} className="text-indigo-500 hover:text-indigo-800">
-                ✕
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
+      {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-200">{erro}</p>}
 
-      {erro && <div className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700 ring-1 ring-rose-200">{erro}</div>}
       {resultado && (
-        <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 ring-1 ring-emerald-200">
+        <div className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800 ring-1 ring-emerald-200">
           <div className="flex items-center gap-1.5 font-bold">
             <CheckCircle size={16} weight="bold" /> Recebimento {resultado.op}: {brl(resultado.totalBaixado)} baixado em {resultado.baixas.length} baixa(s)
           </div>
@@ -219,131 +382,334 @@ export default function HcRecebimentoTitulo() {
         </div>
       )}
 
+      {acordo && (
+        <div data-acordo className="rounded-xl bg-indigo-50 px-3 py-2 text-sm text-indigo-900 ring-1 ring-indigo-200">
+          <div className="flex items-center gap-1.5 font-bold">
+            <CheckCircle size={16} weight="bold" /> Acordo nº {acordo.id} · fatura {acordo.fatura} (empresa {acordo.empresa}): {acordo.titulos.length} título(s) {brl(acordo.valorTitulos)} → {acordo.parcelas.length}x = {brl(acordo.valorAcordo)}
+          </div>
+          <p className="mt-0.5 text-xs">
+            {Number(acordo.juros) > 0 && <>Juros {brl(acordo.juros)} · </>}
+            {Number(acordo.desconto) > 0 && <>Desconto {brl(acordo.desconto)} · </>}
+            Renegociados: {acordo.titulos.join(', ')} · Parcelas: {acordo.parcelas.map((p) => `${p.parcela}ª ${dataBR(p.vencimento)} ${brl(p.valor)}`).join(' · ')}
+          </p>
+          <p className="mt-0.5 text-xs">
+            Boletos antigos cancelados: <b>{acordo.boletos?.cancelados || 0}</b>
+            {acordo.boletos?.erros?.length > 0 && <span className="text-rose-700"> · não cancelados: {acordo.boletos.erros.join('; ')}</span>}
+          </p>
+        </div>
+      )}
+
       {dados && (
-        <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-          <div className="overflow-x-auto rounded-xl border bg-white shadow-sm">
-            <table className="w-full text-xs">
-              <thead className="bg-[#000638] text-white">
-                <tr>
-                  <th className="px-2 py-2"></th>
-                  <th className="px-2 py-2 text-left">Título</th>
-                  <th className="px-2 py-2 text-center">Vencimento</th>
-                  <th className="px-2 py-2 text-right">Valor</th>
-                  <th className="px-2 py-2 text-right">Em aberto</th>
-                  <th className="px-2 py-2 text-right">Receber</th>
-                </tr>
-              </thead>
-              <tbody>
-                {!titulos.length && (
-                  <tr>
-                    <td colSpan={6} className="px-3 py-6 text-center text-gray-500">
-                      Nenhum título em aberto para este cliente.
-                    </td>
-                  </tr>
-                )}
-                {titulos.map((t) => {
-                  const k = chave(t);
-                  const marcado = sel[k] != null;
-                  const vencido = String(t.expiredDate) < hojeISO();
-                  return (
-                    <tr key={k} className={`border-t ${marcado ? 'bg-indigo-50' : 'hover:bg-gray-50'}`}>
-                      <td className="px-2 py-1.5 text-center">
-                        <input type="checkbox" checked={marcado} onChange={() => marcar(t)} />
-                      </td>
-                      <td className="px-2 py-1.5 font-mono">
-                        {t.branchCode}/{t.receivableCode}-{t.installmentCode}
-                        {t.fonte === 'totvs' && <span className="ml-1 rounded bg-gray-100 px-1 text-[9px] text-gray-500">TOTVS</span>}
-                        {t._nome && <div className="font-sans text-[10px] text-indigo-700">{t._nome} ({t._cliente})</div>}
-                      </td>
-                      <td className={`px-2 py-1.5 text-center ${vencido ? 'font-semibold text-rose-600' : ''}`}>{dataBR(t.expiredDate)}</td>
-                      <td className="px-2 py-1.5 text-right">{brl(t.installmentValue)}</td>
-                      <td className="px-2 py-1.5 text-right font-semibold">{brl(t.saldoAberto)}</td>
-                      <td className="px-2 py-1.5 text-right">
-                        {marcado ? (
-                          <input value={sel[k]} onChange={(e) => setSel((s) => ({ ...s, [k]: e.target.value }))} inputMode="decimal" className="h-7 w-24 rounded border px-1 text-right text-xs" />
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <>
+          {/* cliente e resumo */}
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            <div className={`${card} col-span-2 flex items-center gap-3 px-3 py-2 lg:col-span-1`}>
+              <UserCircle size={34} weight="duotone" className="shrink-0 text-[#000638]" />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-[#000638]">{dados.cliente.fantasia || dados.cliente.nome || `Cliente ${dados.cliente.code}`}</p>
+                <p className="truncate text-xs text-gray-500">
+                  cód. {dados.cliente.code}
+                  {dados.cliente.cpfCnpj ? ` · ${dados.cliente.cpfCnpj}` : ''}
+                </p>
+              </div>
+            </div>
+            <Card rotulo="Em aberto" valor={brl(totalAberto)} sub={`${(dados.titulos || []).length} título(s)`} cls="text-sky-700" />
+            <Card rotulo="Vencido" valor={brl(totalVencido)} cls={totalVencido > 0 ? 'text-rose-700' : 'text-[#000638]'} />
+            <Card rotulo="CREDEV + adiantamento" valor={brl(totalSaldosCliente)} cls={totalSaldosCliente > 0 ? 'text-emerald-700' : 'text-[#000638]'} />
           </div>
 
-          <div className="space-y-3">
-            <div className="rounded-xl border bg-white p-3 shadow-sm">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#000638]">Forma de recebimento</h3>
-              {!dados.saldos.length && <p className="mb-2 text-xs text-gray-500">O cliente não tem CREDEV nem adiantamento.</p>}
-              {dados.saldos.map((s) => {
-                const k = `${s.tipo}-${s.empresa}`;
-                return (
-                  <div key={k} className="mb-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold">
-                        {NOME[s.tipo]} · empresa {s.empresa}
-                      </span>
-                      <span className="text-gray-500">saldo {brl(s.saldo)}</span>
-                    </div>
-                    <div className="mt-1 flex gap-1">
-                      <input value={usoSaldo[k] || ''} onChange={(e) => setUsoSaldo((u) => ({ ...u, [k]: e.target.value }))} inputMode="decimal" placeholder="0,00" className="h-8 flex-1 rounded border px-2 text-sm" />
-                      <button type="button" onClick={() => usarTudo(s)} className="rounded border px-2 text-[11px] font-semibold text-[#000638] hover:bg-gray-50" title="Usa o saldo até cobrir os títulos marcados">
-                        Usar
+          {/* modo */}
+          <div className="inline-flex rounded-lg bg-gray-100 p-1" role="tablist">
+            {[
+              ['receber', 'Receber', HandCoins],
+              ['reparcelar', 'Reparcelar', ArrowsClockwise],
+            ].map(([k, rotulo, Icone]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={modo === k}
+                onClick={() => trocarModo(k)}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-4 text-xs font-bold transition ${modo === k ? 'bg-white text-[#000638] shadow-sm' : 'text-gray-500 hover:text-[#000638]'}`}
+              >
+                <Icone size={15} weight="bold" /> {rotulo}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid gap-3 lg:grid-cols-[1fr_360px]">
+            {/* títulos */}
+            <div className={`${card} overflow-hidden`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-3 py-2">
+                <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Títulos em aberto</p>
+                <p className="text-xs text-gray-500">
+                  {marcados.length} de {titulos.length} marcado(s)
+                  {marcados.length > 0 && (
+                    <>
+                      {' '}· <b className="text-[#000638]">{brl(modo === 'receber' ? totalTitulos : totalReneg)}</b>
+                    </>
+                  )}
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-xs">
+                  <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                    <tr>
+                      <th className="w-8 px-2 py-2 text-center">
+                        <input type="checkbox" className="mb-0 h-4 w-4 p-0" checked={todosMarcados} onChange={marcarTodos} disabled={!titulos.length} title="Selecionar todos" aria-label="Selecionar todos" />
+                      </th>
+                      <th className="px-2 py-2">Título</th>
+                      <th className="px-2 py-2">Emissão</th>
+                      <th className="px-2 py-2">Vencimento</th>
+                      <th className="px-2 py-2">Situação</th>
+                      <th className="px-2 py-2 text-right">Valor</th>
+                      <th className="px-2 py-2 text-right">Em aberto</th>
+                      {modo === 'receber' && <th className="px-2 py-2 text-right">Receber</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {!titulos.length && (
+                      <tr>
+                        <td colSpan={8} className="px-3 py-10 text-center text-gray-400">
+                          Nenhum título em aberto para este cliente.
+                        </td>
+                      </tr>
+                    )}
+                    {titulos.map((t) => {
+                      const k = chave(t);
+                      const marcado = sel[k] != null;
+                      const atraso = diasAtraso(t.expiredDate);
+                      return (
+                        <tr key={k} onClick={(e) => e.target.tagName !== 'INPUT' && marcar(t)} className={`cursor-pointer ${marcado ? 'bg-indigo-50/70' : 'hover:bg-gray-50'}`}>
+                          <td className="px-2 py-1.5 text-center">
+                            <input type="checkbox" className="mb-0 h-4 w-4 p-0" checked={marcado} onChange={() => marcar(t)} />
+                          </td>
+                          <td className="px-2 py-1.5 font-semibold tabular-nums text-[#000638]">
+                            {t.branchCode}/{t.receivableCode}-{t.installmentCode}
+                            {t.fonte === 'totvs' && <span className="ml-1 rounded bg-gray-100 px-1 text-[9px] font-bold text-gray-500">TOTVS</span>}
+                            {t._nome && (
+                              <div className="text-[10px] font-normal text-indigo-700">
+                                {t._nome} ({t._cliente})
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 tabular-nums text-gray-600">{dataBR(t.issueDate)}</td>
+                          <td className={`px-2 py-1.5 tabular-nums ${atraso > 0 ? 'font-semibold text-rose-600' : ''}`}>{dataBR(t.expiredDate)}</td>
+                          <td className="px-2 py-1.5">
+                            {atraso > 0 ? (
+                              <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">VENCIDO {atraso}d</span>
+                            ) : (
+                              <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700 ring-1 ring-sky-200">EM ABERTO</span>
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{brl(t.installmentValue)}</td>
+                          <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{brl(t.saldoAberto)}</td>
+                          {modo === 'receber' && (
+                            <td className="px-2 py-1.5 text-right">
+                              {marcado ? (
+                                <input value={sel[k]} onChange={(e) => setSel((s) => ({ ...s, [k]: e.target.value }))} inputMode="decimal" className="mb-0 h-7 w-24 rounded-md border border-gray-300 px-1.5 py-0 text-right text-xs" />
+                              ) : (
+                                <span className="text-gray-300">—</span>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* painel do modo */}
+            {modo === 'receber' ? (
+              <div className="space-y-3">
+                <div className={`${card} space-y-2 p-3`}>
+                  <div>
+                    <label className={labelCls}>Valor do recebimento</label>
+                    <div className="flex gap-1.5">
+                      <input value={valorRecebimento} onChange={(e) => setValorRecebimento(e.target.value)} inputMode="decimal" placeholder="0,00" className={inputCls} />
+                      <button type="button" onClick={distribuir} disabled={!num(valorRecebimento)} className={`${btnSec} shrink-0`} title="Marca os títulos do mais antigo para o mais novo até cobrir o valor">
+                        Distribuir
                       </button>
                     </div>
                   </div>
-                );
-              })}
-              <div className="mt-3 border-t pt-2">
-                <div className="text-xs font-semibold">Dinheiro</div>
-                <input value={dinheiro} onChange={(e) => setDinheiro(e.target.value)} inputMode="decimal" placeholder="0,00" className="mt-1 h-8 w-full rounded border px-2 text-sm" />
-                {num(dinheiro) > 0 && (
-                  <select value={caixaId} onChange={(e) => setCaixaId(e.target.value)} className="mt-1 h-8 w-full rounded border px-2 text-xs">
-                    <option value="">Escolha o caixa aberto…</option>
-                    {dados.caixas.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.empresa} · {c.empresaNome} (caixa de {dataBR(c.dataCaixa)})
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-              <label className="mt-3 block text-xs font-semibold text-gray-600">
-                Data do pagamento
-                <input type="date" value={dataPagamento} max={hojeISO()} onChange={(e) => setDataPagamento(e.target.value)} className="mt-1 block h-8 w-full rounded border px-2 text-sm" />
-              </label>
-              <label className="mt-2 block text-xs font-semibold text-gray-600">
-                Observação
-                <input value={observacao} onChange={(e) => setObservacao(e.target.value)} className="mt-1 block h-8 w-full rounded border px-2 text-sm" />
-              </label>
-            </div>
+                  <div>
+                    <label className={labelCls}>Outro código pagando junto</label>
+                    <div className="flex gap-1.5">
+                      <input value={outroCodigo} onChange={(e) => setOutroCodigo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), adicionarCodigo())} inputMode="numeric" placeholder="código" className={inputCls} />
+                      <button type="button" onClick={adicionarCodigo} className={`${btnSec} shrink-0`}>
+                        + Adicionar
+                      </button>
+                    </div>
+                    {extras.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {extras.map((x) => (
+                          <span key={x.code} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] text-indigo-800 ring-1 ring-indigo-200">
+                            {x.nome} ({x.code}) · {x.titulos.length}
+                            <button type="button" onClick={() => setExtras((e) => e.filter((y) => y.code !== x.code))} className="text-indigo-500 hover:text-indigo-800" aria-label="Remover">
+                              <X size={11} weight="bold" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
 
-            <div className="rounded-xl border bg-white p-3 text-sm shadow-sm">
-              <div className="flex justify-between">
-                <span>Títulos marcados</span>
-                <b>{brl(totalTitulos)}</b>
+                <div className={`${card} space-y-2 p-3`}>
+                  <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Forma de recebimento</p>
+                  {!dados.saldos.length && <p className="text-xs text-gray-500">O cliente não tem CREDEV nem adiantamento: só dinheiro.</p>}
+                  {dados.saldos.map((s) => {
+                    const k = `${s.tipo}-${s.empresa}`;
+                    return (
+                      <div key={k}>
+                        <div className="mb-1 flex items-center justify-between text-xs">
+                          <span className="font-semibold text-gray-700">
+                            {NOME[s.tipo]} · empresa {s.empresa}
+                          </span>
+                          <span className="text-gray-500">saldo {brl(s.saldo)}</span>
+                        </div>
+                        <div className="flex gap-1.5">
+                          <input value={usoSaldo[k] || ''} onChange={(e) => setUsoSaldo((u) => ({ ...u, [k]: e.target.value }))} inputMode="decimal" placeholder="0,00" className={inputSm} />
+                          <button type="button" onClick={() => usarTudo(s)} className="h-8 shrink-0 rounded-md px-2 text-[11px] font-semibold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50" title="Usa o saldo até cobrir os títulos marcados">
+                            Usar
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div>
+                    <label className={labelCls}>Dinheiro</label>
+                    <input value={dinheiro} onChange={(e) => setDinheiro(e.target.value)} inputMode="decimal" placeholder="0,00" className={inputSm} />
+                    {num(dinheiro) > 0 && (
+                      <select value={caixaId} onChange={(e) => setCaixaId(e.target.value)} className={`${inputSm} mt-1.5`}>
+                        <option value="">Escolha o caixa aberto…</option>
+                        {dados.caixas.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.empresa} · {c.empresaNome} (caixa de {dataBR(c.dataCaixa)})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className={labelCls}>Data do pagamento</label>
+                      <input type="date" value={dataPagamento} max={hojeISO()} onChange={(e) => setDataPagamento(e.target.value)} className={inputSm} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Observação</label>
+                      <input value={observacao} onChange={(e) => setObservacao(e.target.value)} className={inputSm} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className={`${card} space-y-1 p-3`}>
+                  <Linha rotulo="Títulos marcados" valor={brl(totalTitulos)} />
+                  <Linha rotulo="Total pago" valor={brl(totalPago)} />
+                  <Linha rotulo="Diferença" valor={brl(diferenca)} cls={Math.abs(diferenca) > 0.009 ? 'text-rose-600' : 'text-emerald-700'} />
+                  <button type="button" onClick={confirmar} disabled={enviando || !totalTitulos || Math.abs(diferenca) > 0.009} className="mt-2 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-40">
+                    {enviando ? <Spinner size={15} className="animate-spin" /> : <CheckCircle size={16} weight="bold" />} RECEBER
+                  </button>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span>Total pago</span>
-                <b>{brl(totalPago)}</b>
+            ) : (
+              <div className="space-y-3" data-painel-reparcelar>
+                <div className={`${card} space-y-2 p-3`}>
+                  <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Reparcelamento</p>
+                  <Linha rotulo={`Títulos marcados (${marcados.length})`} valor={brl(totalReneg)} />
+                  <div>
+                    <label className={labelCls}>Valor do reparcelamento</label>
+                    <input
+                      value={valorAcordo}
+                      onChange={(e) => {
+                        setValorAcordo(e.target.value);
+                        setAcordoEditado(true);
+                      }}
+                      inputMode="decimal"
+                      placeholder="0,00"
+                      className={inputCls}
+                      disabled={!marcados.length}
+                    />
+                    {marcados.length > 0 && vAcordo > 0 && (
+                      <p className={`mt-1 text-xs font-semibold ${difAcordo > 0.009 ? 'text-amber-700' : difAcordo < -0.009 ? 'text-emerald-700' : 'text-gray-500'}`}>
+                        {difAcordo > 0.009 ? `Juros de ${brl(difAcordo)}` : difAcordo < -0.009 ? `Desconto de ${brl(-difAcordo)}` : 'Sem juros nem desconto'}
+                        {acordoEditado && Math.abs(difAcordo) > 0.009 && (
+                          <button type="button" onClick={() => setAcordoEditado(false)} className="ml-2 font-normal text-[#000638] underline">
+                            voltar para {brl(totalReneg)}
+                          </button>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className={labelCls}>Parcelas</label>
+                      <select value={nParcelas} onChange={(e) => setNParcelas(Number(e.target.value))} className={inputCls}>
+                        {Array.from({ length: 24 }, (_, i) => i + 1).map((n) => (
+                          <option key={n} value={n}>
+                            {n}x
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className={labelCls}>1º vencimento</label>
+                      <input type="date" value={primeiroVenc} min={hojeISO()} onChange={(e) => setPrimeiroVenc(e.target.value)} className={inputCls} />
+                    </div>
+                  </div>
+                  {empresasMarcadas.length > 1 && (
+                    <div>
+                      <label className={labelCls}>Empresa do acordo</label>
+                      <select value={empresaAcordo} onChange={(e) => setEmpresaAcordo(e.target.value)} className={inputCls}>
+                        {empresasMarcadas.map((e) => (
+                          <option key={e} value={e}>
+                            Empresa {e}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+
+                {parcelas.length > 0 && (
+                  <div className={`${card} overflow-hidden`}>
+                    <div className="flex items-center justify-between border-b border-gray-100 px-3 py-2">
+                      <p className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-[#000638]">
+                        <CalendarBlank size={14} weight="bold" /> Parcelas novas
+                      </p>
+                      <span className={`text-xs font-semibold tabular-nums ${Math.abs(somaParcelas - vAcordo) < 0.01 ? 'text-emerald-700' : 'text-rose-600'}`}>soma {brl(somaParcelas)}</span>
+                    </div>
+                    <div className="max-h-72 divide-y divide-gray-100 overflow-auto">
+                      {parcelas.map((p, i) => (
+                        <div key={i} className="grid grid-cols-[28px_1fr_96px] items-center gap-1.5 px-3 py-1.5">
+                          <span className="text-xs font-bold text-gray-500">{i + 1}ª</span>
+                          <input type="date" value={p.vencimento} min={hojeISO()} onChange={(e) => setParcela(i, 'vencimento', e.target.value)} className={`${inputSm} ${p.vencimento < hojeISO() ? 'border-rose-400' : ''}`} />
+                          <input value={p.valor} onChange={(e) => setParcela(i, 'valor', e.target.value)} inputMode="decimal" className={`${inputSm} text-right`} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className={`${card} space-y-2 p-3`}>
+                  <div>
+                    <label className={labelCls}>Observação</label>
+                    <input value={obsAcordo} onChange={(e) => setObsAcordo(e.target.value)} placeholder="ex.: acordo pelo WhatsApp" className={inputSm} />
+                  </div>
+                  <p className="text-[11px] leading-snug text-gray-500">Os títulos marcados ficam <b className="text-violet-700">RENEGOCIADO</b>, os boletos deles são cancelados e as parcelas novas entram em aberto numa fatura nova.</p>
+                  <button type="button" onClick={reparcelar} disabled={enviando || !marcados.length || !parcelasOk} className={`${btnPri} h-10 w-full`}>
+                    {enviando ? <Spinner size={15} className="animate-spin" /> : <ArrowsClockwise size={16} weight="bold" />} REPARCELAR
+                  </button>
+                </div>
               </div>
-              <div className={`flex justify-between ${Math.abs(diferenca) > 0.009 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                <span>Diferença</span>
-                <b>{brl(diferenca)}</b>
-              </div>
-              <button
-                type="button"
-                onClick={confirmar}
-                disabled={enviando || !totalTitulos || Math.abs(diferenca) > 0.009}
-                className="mt-3 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-              >
-                {enviando ? <Spinner size={15} className="animate-spin" /> : <CheckCircle size={16} weight="bold" />} RECEBER
-              </button>
-            </div>
+            )}
           </div>
-        </div>
+        </>
       )}
+
+      {!dados && !carregando && !erro && <p className="rounded-xl bg-white px-3 py-8 text-center text-sm text-gray-400 ring-1 ring-gray-200">Busque o cliente pelo código, nome ou CPF/CNPJ.</p>}
     </div>
   );
 }
