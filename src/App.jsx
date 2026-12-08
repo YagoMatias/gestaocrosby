@@ -13,6 +13,7 @@ import ErrorBoundary from './components/ui/ErrorBoundary';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import AvisoAutorizacoes from './components/autorizacoes/AvisoAutorizacoes';
+import AvisoSangrias from './components/caixa/AvisoSangrias';
 import {
   TabProvider,
   useTabContext,
@@ -406,6 +407,8 @@ const ProtectedLayoutInner = () => {
         />
         {/* Pedidos de autorização das lojas (owner/admin/financeiro) — balão no canto */}
         <AvisoAutorizacoes />
+        {/* Sangria pedida pelo financeiro (vendedores das lojas) — balão no canto */}
+        <AvisoSangrias />
         <div
           className={`transition-all duration-300 ease-in-out ${
             sidebarOpen ? 'lg:pl-64' : 'lg:pl-0'

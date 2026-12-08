@@ -5,11 +5,14 @@
 // dinheiro esperado × contado, diferença, retirada do fechamento e o saldo que
 // ficou no caixa (fundo final). Só carrega ao clicar em BUSCAR; clicar no caixa
 // abre os detalhes (movimentos, formas de recebimento, contagem e vendas).
-// Só consulta: nada aqui altera o caixa.
-// API: /api/hc/caixa/consulta e /api/hc/caixa/:id (exige login) — services/hcCaixa.js
+// Só consulta: nada aqui altera o caixa — exceto a SANGRIA (João, 08/12/2026):
+// o financeiro pede a sangria de um caixa aberto com o valor; os vendedores da
+// loja veem o aviso no PDV (components/caixa/AvisoSangrias.jsx) e fazem na hora.
+// "Dinheiro esperado" ordena ao clicar no título da coluna.
+// API: /api/hc/caixa/consulta, /api/hc/caixa/:id e /api/hc/caixa/sangrias (exige login) — services/hcCaixa.js e hcCaixaSangrias.js
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ClockCounterClockwise, MagnifyingGlass, Spinner, X, Funnel, Printer } from '@phosphor-icons/react';
+import { ClockCounterClockwise, MagnifyingGlass, Spinner, X, Funnel, Printer, ArrowDown, ArrowUp, ArrowsDownUp, HandCoins } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
 import { apiJson } from '../utils/apiAuth';
@@ -288,6 +291,62 @@ function DetalheCaixa({ id, onFechar }) {
   );
 }
 
+// ─── Solicitar sangria (financeiro) ──────────────────────────────────────────
+function SolicitarSangria({ caixa, onFechar, onFeito }) {
+  const [valor, setValor] = useState('');
+  const [obs, setObs] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [erro, setErro] = useState('');
+  const v = Number(String(valor).replace(/\./g, '').replace(',', '.')) || 0;
+  const enviar = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setErro('');
+    try {
+      const j = await apiJson(`${API}/sangrias`, { method: 'POST', body: { empresa: caixa.empresa, valor: v, observacao: obs } });
+      onFeito(j.message || 'Sangria solicitada');
+    } catch (err) {
+      setErro(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={onFechar}>
+      <form onSubmit={enviar} onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl" data-solicitar-sangria>
+        <h3 className="flex items-center gap-1.5 text-lg font-bold text-[#000638]">
+          <HandCoins size={20} /> Solicitar sangria
+        </h3>
+        <p className="mt-1 text-sm text-gray-600">
+          Loja <b>{caixa.empresa}</b> · {caixa.empresaNome} · caixa de {fmtDia(caixa.dataCaixa)}
+        </p>
+        <p className="mt-1 text-sm text-gray-600">
+          Dinheiro esperado no caixa: <b className="text-[#000638]">{fmtBRL(caixa.dinheiroEsperado)}</b>
+        </p>
+        <div className="mt-3">
+          <label className={labelCls}>Valor da sangria</label>
+          <input autoFocus inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" className={`${inputCls} h-9 text-sm`} data-valor-sangria />
+          {v > Number(caixa.dinheiroEsperado || 0) + 0.005 && <p className="mt-1 text-[11px] font-semibold text-amber-700">Maior que o dinheiro esperado: a loja não vai conseguir fazer.</p>}
+        </div>
+        <div className="mt-3">
+          <label className={labelCls}>Observação (opcional)</label>
+          <input value={obs} onChange={(e) => setObs(e.target.value)} className={`${inputCls} h-9 text-sm`} />
+        </div>
+        <p className="mt-3 rounded-lg bg-indigo-50 px-2.5 py-2 text-[11px] text-[#000638] ring-1 ring-indigo-200">Os vendedores da loja recebem o aviso no PDV e, ao clicar em REALIZAR SANGRIA, a retirada sai do caixa na hora, sem senha.</p>
+        {erro && <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-2 text-xs text-rose-800 ring-1 ring-rose-200">{erro}</p>}
+        <div className="mt-4 flex gap-2">
+          <button type="button" onClick={onFechar} disabled={busy} className="h-10 flex-1 rounded-lg text-sm font-bold text-gray-600 ring-1 ring-gray-300">
+            Voltar
+          </button>
+          <button type="submit" disabled={busy || !(v > 0)} className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#000638] px-4 text-sm font-bold text-white hover:bg-[#000638]/90 disabled:opacity-40" data-enviar-sangria>
+            {busy ? <Spinner size={15} className="animate-spin" /> : <HandCoins size={15} weight="bold" />} SOLICITAR
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 export default function HcCaixaHistorico() {
   const [lojas, setLojas] = useState(null); // empresas que o usuário opera no caixa
   const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]);
@@ -299,6 +358,40 @@ export default function HcCaixaHistorico() {
   const [erro, setErro] = useState('');
   const [aberto, setAberto] = useState(null);
   const pedido = useRef(0);
+  // ordenação pelo "Dinheiro esperado": null (como veio) → maior primeiro → menor primeiro
+  const [ordem, setOrdem] = useState(null);
+  // sangrias pendentes por loja + se o usuário pode pedir (financeiro)
+  const [sangrias, setSangrias] = useState({ pendentes: [], podeSolicitar: false });
+  const [pedindo, setPedindo] = useState(null); // caixa para o qual se pede a sangria
+  const [aviso, setAviso] = useState('');
+  const lerSangrias = useCallback(async () => {
+    try {
+      const j = await apiJson(`${API}/sangrias`);
+      setSangrias({ pendentes: j.data?.pendentes || [], podeSolicitar: !!j.data?.podeSolicitar });
+    } catch {
+      /* sem a tabela ainda: a página segue sem a sangria */
+    }
+  }, []);
+  useEffect(() => {
+    lerSangrias();
+  }, [lerSangrias]);
+  const pendentePorLoja = useMemo(() => new Map(sangrias.pendentes.map((s) => [s.empresa, s])), [sangrias.pendentes]);
+  const cancelarSangria = async (s) => {
+    if (!window.confirm(`Cancelar a sangria de ${fmtBRL(s.valor)} da loja ${s.empresa}?`)) return;
+    try {
+      await apiJson(`${API}/sangrias/${s.id}/cancelar`, { method: 'POST', body: {} });
+      setAviso(`Sangria de ${fmtBRL(s.valor)} da loja ${s.empresa} cancelada`);
+    } catch (e) {
+      setAviso(e.message);
+    }
+    lerSangrias();
+  };
+  const caixasOrdenados = useMemo(() => {
+    const lista = d?.caixas || [];
+    if (!ordem) return lista;
+    return [...lista].sort((a, b) => (ordem === 'desc' ? 1 : -1) * ((Number(b.dinheiroEsperado) || 0) - (Number(a.dinheiroEsperado) || 0)));
+  }, [d, ordem]);
+  const trocarOrdem = () => setOrdem((o) => (o === null ? 'desc' : o === 'desc' ? 'asc' : null));
 
   useEffect(() => {
     apiJson(`${API}/empresas`)
@@ -394,6 +487,14 @@ export default function HcCaixaHistorico() {
         </div>
       </form>
 
+      {aviso && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-900 ring-1 ring-emerald-200" data-aviso>
+          <span>{aviso}</span>
+          <button type="button" onClick={() => setAviso('')} className="text-emerald-700">
+            <X size={12} />
+          </button>
+        </div>
+      )}
       {erro && <div className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-900 ring-1 ring-rose-200" data-erro>{erro}</div>}
       {!d && !carregando && !erro && (
         <div className="rounded-lg border border-dashed border-gray-300 bg-white px-3 py-10 text-center text-xs text-gray-500" data-vazio>
@@ -438,7 +539,12 @@ export default function HcCaixaHistorico() {
                   <th className={thN}>Em dinheiro</th>
                   <th className={thN}>Suprimentos</th>
                   <th className={thN}>Retiradas</th>
-                  <th className={thN}>Dinheiro esperado</th>
+                  <th className={`${thN} cursor-pointer select-none hover:bg-white/10`} onClick={trocarOrdem} title="Ordenar pelo dinheiro esperado" data-ordenar-esperado>
+                    <span className="inline-flex items-center gap-1">
+                      Dinheiro esperado {ordem === 'desc' ? <ArrowDown size={11} weight="bold" /> : ordem === 'asc' ? <ArrowUp size={11} weight="bold" /> : <ArrowsDownUp size={11} className="opacity-60" />}
+                    </span>
+                  </th>
+                  <th className={th}>Sangria</th>
                   <th className={thN}>Contado</th>
                   <th className={thN}>Diferença</th>
                   <th className={thN}>Retirada fech.</th>
@@ -448,7 +554,7 @@ export default function HcCaixaHistorico() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {d.caixas.map((c) => (
+                {caixasOrdenados.map((c) => (
                   <tr key={c.id} data-caixa={c.id} data-status={c.status} onClick={() => setAberto(c.id)} title="Abrir os detalhes do caixa" className="cursor-pointer text-gray-800 hover:bg-indigo-50">
                     <td className={`${td} font-bold tabular-nums text-[#000638]`}>{c.empresa}</td>
                     <td className={`${td} max-w-[170px] truncate`}>{c.empresaNome}</td>
@@ -463,6 +569,24 @@ export default function HcCaixaHistorico() {
                     <td className={tdN}>{c.suprimentos ? fmtBRL(c.suprimentos) : '—'}</td>
                     <td className={tdN}>{c.retiradas ? fmtBRL(c.retiradas) : '—'}</td>
                     <td className={`${tdN} font-semibold`}>{fmtBRL(c.dinheiroEsperado)}</td>
+                    <td className={td} onClick={(e) => e.stopPropagation()} data-sangria={c.id}>
+                      {c.status !== 'fechado' && pendentePorLoja.get(c.empresa) ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Chip cls="bg-amber-50 text-amber-800 ring-amber-300">pendente {fmtBRL(pendentePorLoja.get(c.empresa).valor)}</Chip>
+                          {sangrias.podeSolicitar && (
+                            <button type="button" onClick={() => cancelarSangria(pendentePorLoja.get(c.empresa))} className={`${btnMini} text-gray-500 hover:text-rose-600`} title="Cancelar a sangria pendente">
+                              cancelar
+                            </button>
+                          )}
+                        </span>
+                      ) : c.status !== 'fechado' && sangrias.podeSolicitar ? (
+                        <button type="button" onClick={() => setPedindo(c)} className={`${btnMini} bg-[#000638] text-white hover:bg-[#fe0000]`} data-solicitar={c.id}>
+                          <HandCoins size={11} weight="bold" /> Solicitar sangria
+                        </button>
+                      ) : (
+                        <span className="text-gray-300">—</span>
+                      )}
+                    </td>
                     <td className={tdN}>{fmtBRL(c.dinheiroContado)}</td>
                     <td className={`${tdN} ${corDaDiferenca(c.diferencaDinheiro)}`}>{fmtBRL(c.diferencaDinheiro)}</td>
                     <td className={tdN}>{c.retiradaFechamento ? fmtBRL(c.retiradaFechamento) : '—'}</td>
@@ -473,7 +597,7 @@ export default function HcCaixaHistorico() {
                 ))}
                 {!d.caixas.length && (
                   <tr>
-                    <td colSpan={19} className="px-3 py-8 text-center text-xs text-gray-400">
+                    <td colSpan={20} className="px-3 py-8 text-center text-xs text-gray-400">
                       Nenhum caixa neste filtro.
                     </td>
                   </tr>
@@ -486,6 +610,17 @@ export default function HcCaixaHistorico() {
       {d && <p className="mt-1.5 text-[10.5px] text-gray-400">Caixa fechado mostra os valores gravados no fechamento; caixa aberto, os de agora. Clique no caixa para ver suprimentos, retiradas, contagem e as transações.</p>}
 
       {aberto && <DetalheCaixa id={aberto} onFechar={() => setAberto(null)} />}
+      {pedindo && (
+        <SolicitarSangria
+          caixa={pedindo}
+          onFechar={() => setPedindo(null)}
+          onFeito={(msg) => {
+            setPedindo(null);
+            setAviso(msg);
+            lerSangrias();
+          }}
+        />
+      )}
     </div>
   );
 }
