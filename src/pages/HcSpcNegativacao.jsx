@@ -314,8 +314,7 @@ export default function HcSpcNegativacao() {
     try {
       const j = await apiJson(`${API}/negativar`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ titulos: titulos.map((t) => t.id), natureza: natureza || null }),
+        body: { titulos: titulos.map((t) => t.id), natureza: natureza || null },
       });
       setResultado(j.data);
       setAberto(null);
@@ -332,7 +331,7 @@ export default function HcSpcNegativacao() {
     setBaixando(n.id);
     setErro('');
     try {
-      await apiJson(`${API}/baixar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: n.id, motivo }) });
+      await apiJson(`${API}/baixar`, { method: 'POST', body: { id: n.id, motivo } });
       await carregar();
     } catch (e) {
       setErro(e.message);

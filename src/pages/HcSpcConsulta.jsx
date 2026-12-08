@@ -563,8 +563,7 @@ export default function HcSpcConsulta() {
     try {
       const j = await apiJson(`${API}/consultar`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(pedido),
+        body: pedido,
       });
       setAtual(j.data);
       if (historico) carregarHistorico(buscaHist);
