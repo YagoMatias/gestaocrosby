@@ -722,6 +722,10 @@ export default function HcContasPagar() {
             id={aberto}
             op={op}
             onFechar={() => setAberto(null)}
+            onNovaParcela={(base) => {
+              setAberto(null);
+              setIncluindo(base);
+            }}
             onMudou={(msg) => {
               avisar('ok', msg);
               buscar(f);
@@ -731,6 +735,7 @@ export default function HcContasPagar() {
         {incluindo && op && (
           <NovaDuplicata
             op={op}
+            base={incluindo === true ? null : incluindo}
             onFechar={() => setIncluindo(false)}
             onSalvou={(msg) => {
               setIncluindo(false);
@@ -811,15 +816,22 @@ function BuscaFornecedor({ valor, onEscolher }) {
 }
 
 // ─── inclusão ────────────────────────────────────────────────────────────────
-function NovaDuplicata({ op, onFechar, onSalvou }) {
-  const [d, setD] = useState({ empresa: '', documentoFiscal: '', tipoDocumento: 'duplicata', portadorCode: '', formaPagamento: '', chavePix: '', codigoBarras: '', previsao: 'real', emissao: hojeIso(), entrada: hojeIso(), referencia: '', observacao: '' });
-  const [fornecedor, setFornecedor] = useState(null);
-  const [parcelas, setParcelas] = useState([{ numero: '', vencimento: '', valor: '' }]);
+// base: título aberto no detalhe ("+ Parcela", Nizi 08/12/2026) — a inclusão já vem na mesma
+// duplicata, com os dados dela e o vencimento um mês depois da última parcela
+function NovaDuplicata({ op, onFechar, onSalvou, base = null }) {
+  const [d, setD] = useState(() =>
+    base
+      ? { empresa: String(base.empresa ?? ''), documentoFiscal: base.documento_fiscal || '', tipoDocumento: base.tipo_documento || 'duplicata', portadorCode: base.portador_code ? String(base.portador_code) : '', formaPagamento: base.forma_pagamento || '', chavePix: base.chave_pix || '', codigoBarras: base.codigo_barras || '', previsao: base.previsao === 'previsao' ? 'previsao' : 'real', emissao: base.emissao ? String(base.emissao).slice(0, 10) : hojeIso(), entrada: hojeIso(), referencia: base.referencia || '', observacao: '' }
+      : { empresa: '', documentoFiscal: '', tipoDocumento: 'duplicata', portadorCode: '', formaPagamento: '', chavePix: '', codigoBarras: '', previsao: 'real', emissao: hojeIso(), entrada: hojeIso(), referencia: '', observacao: '' },
+  );
+  const [fornecedor, setFornecedor] = useState(() => (base ? { code: base.fornecedor_code, nome: base.fornecedor_nome, cpf_cnpj: base.fornecedor_cpf_cnpj } : null));
+  const [parcelas, setParcelas] = useState(() => [{ numero: '', vencimento: base?.proximoVencimento || '', valor: base?.valor != null ? String(base.valor).replace('.', ',') : '' }]);
   // duplicatas que o fornecedor já tem na empresa: '' = abrir uma nova
   const [existentes, setExistentes] = useState([]);
-  const [duplicata, setDuplicata] = useState('');
+  const [duplicata, setDuplicata] = useState(() => (base ? String(base.duplicata) : ''));
   useEffect(() => {
-    setDuplicata('');
+    // vindo do detalhe, fica na duplicata de base enquanto a empresa e o fornecedor forem os dela
+    setDuplicata(base && String(d.empresa) === String(base.empresa) && Number(fornecedor?.code) === Number(base.fornecedor_code) ? String(base.duplicata) : '');
     setExistentes([]);
     if (!d.empresa || !fornecedor?.code) return undefined;
     let vivo = true;
@@ -834,7 +846,11 @@ function NovaDuplicata({ op, onFechar, onSalvou }) {
   const numeroDup = duplicata || proxima;
   // parcela de cada linha: o que foi digitado ou, em branco, o mês do vencimento
   const numeroDa = (linha) => (String(linha.numero).trim() ? Number(linha.numero) : parcelaDoMes(linha.vencimento));
-  const [rateio, setRateio] = useState([{ ...RATEIO_VAZIO }]);
+  const [rateio, setRateio] = useState(() =>
+    base
+      ? (base.rateio?.length ? base.rateio : [{ despesa_code: base.despesa_code, centro_custo_code: base.centro_custo_code, percentual: 100 }]).map((r) => ({ ...RATEIO_VAZIO, despesaCode: r.despesa_code ? String(r.despesa_code) : '', centroCustoCode: r.centro_custo_code ? String(r.centro_custo_code) : '', percentual: String(r.percentual ?? 100).replace('.', ',') }))
+      : [{ ...RATEIO_VAZIO }],
+  );
   const [gerar, setGerar] = useState({ qtd: 2, total: '' });
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState('');
@@ -873,7 +889,7 @@ function NovaDuplicata({ op, onFechar, onSalvou }) {
     <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={onFechar}>
       <div className="my-6 w-full max-w-3xl rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-start gap-2">
-          <h3 className="flex-1 text-lg font-bold text-[#000638]">Nova duplicata</h3>
+          <h3 className="flex-1 text-lg font-bold text-[#000638]">{base ? `Nova parcela na duplicata ${base.duplicata}` : 'Nova duplicata'}</h3>
           <button onClick={onFechar} className="rounded-lg p-1 text-gray-500 hover:bg-gray-100">
             <X size={18} />
           </button>
@@ -1040,7 +1056,7 @@ function NovaDuplicata({ op, onFechar, onSalvou }) {
 }
 
 // ─── detalhe: alterar, baixar, cancelar ──────────────────────────────────────
-function Detalhe({ id: idInicial, op, onFechar, onMudou }) {
+function Detalhe({ id: idInicial, op, onFechar, onMudou, onNovaParcela }) {
   const [id, setId] = useState(idInicial); // muda ao clicar no número de outra parcela
   const [d, setD] = useState(null);
   const [erro, setErro] = useState('');
@@ -1090,6 +1106,11 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou }) {
     } catch {
       setErro('Não consegui copiar; selecione o texto e copie à mão.');
     }
+  };
+  // "+ Parcela": abre a inclusão na mesma duplicata, vencendo um mês depois da última parcela
+  const novaParcela = () => {
+    const vencs = [t.vencimento, ...(d.parcelas || []).map((x) => x.vencimento)].filter(Boolean).map((v) => String(v).slice(0, 10)).sort();
+    onNovaParcela?.({ ...t, proximoVencimento: vencs.length ? maisMeses(vencs[vencs.length - 1], 1) : '' });
   };
   const abrir = (m) => {
     setErro('');
@@ -1336,6 +1357,11 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou }) {
                     <Prohibit size={14} weight="bold" /> Cancelar duplicata
                   </button>
                 )}
+                {onNovaParcela && (
+                  <button onClick={novaParcela} className={`${btnSec} h-10`} title="Inclui mais uma parcela nesta duplicata">
+                    <Plus size={14} weight="bold" /> Parcela
+                  </button>
+                )}
                 <button onClick={() => abrir('editar')} className={`${btnSec} h-10`}>
                   <PencilSimple size={14} weight="bold" /> Alterar
                 </button>
@@ -1347,6 +1373,11 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou }) {
 
             {t.situacao === 'pago' && !modo && (
               <div className="flex flex-wrap justify-end gap-2">
+                {onNovaParcela && (
+                  <button onClick={novaParcela} className={`${btnSec} h-10`} title="Inclui mais uma parcela nesta duplicata">
+                    <Plus size={14} weight="bold" /> Parcela
+                  </button>
+                )}
                 <button onClick={() => abrir('editar')} className={`${btnSec} h-10`}>
                   <PencilSimple size={14} weight="bold" /> Editar despesa / centro de custo
                 </button>
