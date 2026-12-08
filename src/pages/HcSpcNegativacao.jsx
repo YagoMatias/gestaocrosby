@@ -298,6 +298,13 @@ export default function HcSpcNegativacao() {
   const selecionados = (dados?.clientes || []).filter((c) => marcados.has(c.cliente_code));
   const titulosSelecionados = selecionados.flatMap((c) => c.titulos.filter((t) => t.spc?.situacao !== 'enviado'));
   const valorSelecionado = titulosSelecionados.reduce((s, t) => s + t.valor, 0);
+  // TENTAR DE NOVO (Yago, 08/12/2026): títulos que o SPC recusou por LIMITE DE INCLUSÕES; depois que a
+  // CDL aumenta o limite, um clique reenvia todos (de todas as empresas buscadas, não só a página)
+  const recusadosPorLimite = useMemo(
+    () => (dados?.clientes || []).filter((c) => !c.faltas.length).flatMap((c) => c.titulos.filter((t) => t.spc?.situacao === 'erro' && /limite de inclus/i.test(String(t.spc?.erro || '')))),
+    [dados],
+  );
+  const clientesRecusadosPorLimite = new Set((dados?.clientes || []).filter((c) => c.titulos.some((t) => recusadosPorLimite.includes(t))).map((c) => c.cliente_code)).size;
 
   const enviar = async (titulos, rotuloQtd) => {
     if (!titulos.length) return;
@@ -312,15 +319,19 @@ export default function HcSpcNegativacao() {
     setErro('');
     setResultado(null);
     try {
+      // o servidor envia um título por vez ao SPC (~1,5 s cada): muitos títulos passam de 2 minutos
+      // (08/12/2026: "signal is aborted without reason" enquanto o envio seguia no servidor)
       const j = await apiJson(`${API}/negativar`, {
         method: 'POST',
         body: { titulos: titulos.map((t) => t.id), natureza: natureza || null },
+        timeoutMs: 20 * 60 * 1000,
       });
       setResultado(j.data);
       setAberto(null);
       await carregar();
     } catch (e) {
-      setErro(e.message);
+      setErro(/abort/i.test(String(e.message || '')) ? 'A tela parou de esperar, mas o envio pode ter continuado no servidor. Clique em BUSCAR para ver o que já está no SPC antes de enviar de novo.' : e.message);
+      carregar().catch(() => {});
     } finally {
       setEnviando(false);
     }
@@ -401,6 +412,11 @@ export default function HcSpcNegativacao() {
                 <X size={12} />
               </button>
             </div>
+            {resultado.limiteAtingido && (
+              <div className="mb-2 rounded bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 ring-1 ring-amber-300">
+                O SPC recusou por LIMITE DE INCLUSÕES da Crosby. O envio parou aqui: é preciso pedir à CDL Natal para aumentar o limite antes de enviar o resto.
+              </div>
+            )}
             {resultado.recusados.length > 0 && (
               <div className="max-h-40 overflow-y-auto rounded bg-rose-50 p-2 text-[11px] text-rose-800">
                 {resultado.recusados.map((r, i) => (
@@ -439,6 +455,23 @@ export default function HcSpcNegativacao() {
                 </button>
               ))}
             </div>
+            {recusadosPorLimite.length > 0 && (
+              <div data-recusados-limite className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-300">
+                <Warning size={20} weight="fill" className="shrink-0 text-amber-600" />
+                <span className="min-w-0 flex-1">
+                  <b>{recusadosPorLimite.length} fatura(s) de {clientesRecusadosPorLimite} cliente(s)</b> ({fmtBRL(recusadosPorLimite.reduce((s, t) => s + t.valor, 0))}) foram recusadas pelo SPC por <b>limite de inclusões</b>. Depois que a CDL aumentar o limite, clique para enviar de novo.
+                </span>
+                <button
+                  type="button"
+                  data-tentar-de-novo
+                  className={btnBuscar}
+                  disabled={enviando || !status?.configurado}
+                  onClick={() => enviar(recusadosPorLimite, `de novo as ${recusadosPorLimite.length} fatura(s) recusadas por limite`)}
+                >
+                  {enviando ? <Spinner size={15} className="animate-spin" /> : <ArrowCounterClockwise size={15} weight="bold" />} TENTAR DE NOVO
+                </button>
+              </div>
+            )}
             {dados.doGrupo?.length > 0 && (
               <div data-do-grupo className="rounded bg-gray-50 px-3 py-1.5 text-[11px] text-gray-600 ring-1 ring-gray-200">
                 Fora do SPC por serem CNPJ do próprio grupo:{' '}
