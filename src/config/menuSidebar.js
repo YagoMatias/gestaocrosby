@@ -396,6 +396,13 @@ export const multimarcas = [
     icon: Warning,
     color: 'text-rose-600',
   },
+  // Desempenho dos vendedores de multimarcas, com faturamento por UF (Yago, 09/12/2026)
+  {
+    name: 'Desempenho Vendedores',
+    href: '/multimarcas/desempenho-vendedores',
+    icon: ChartLineUp,
+    color: 'text-purple-600',
+  },
 ];
 
 export const tecnologiaItems = [

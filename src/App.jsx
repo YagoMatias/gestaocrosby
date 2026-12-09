@@ -191,6 +191,7 @@ const HcApiDocs = lazy(() => import('./pages/HcApiDocs'));
 const HcEstoque = lazy(() => import('./pages/HcEstoque'));
 const HcKardex = lazy(() => import('./pages/HcKardex'));
 const HcDesempenhoVendedores = lazy(() => import('./pages/HcDesempenhoVendedores'));
+const MtmDesempenhoVendedores = lazy(() => import('./pages/MtmDesempenhoVendedores'));
 const HcMapaRfid = lazy(() => import('./pages/HcMapaRfid'));
 const EstoqueDryland = lazy(() => import('./pages/EstoqueDryland'));
 const HcCaixaAbertura = (props) => <HcCaixa {...props} etapa="abertura" />;
@@ -370,6 +371,7 @@ const protectedRoutes = [
   { path: '/headcoach/estoque', component: HcEstoque },
   { path: '/headcoach/kardex', component: HcKardex },
   { path: '/headcoach/varejo/desempenho-vendedores', component: HcDesempenhoVendedores },
+  { path: '/multimarcas/desempenho-vendedores', component: MtmDesempenhoVendedores },
   { path: '/headcoach/mapa-rfid', component: HcMapaRfid },
   { path: '/headcoach/estoque-dryland', component: EstoqueDryland },
   { path: '/headcoach/api', component: HcApiDocs },
