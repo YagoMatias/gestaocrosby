@@ -485,6 +485,11 @@ const TABBED_PAGES = {
     group: 'Administração',
     dot: 'bg-red-500',
   },
+  '/admin/seguranca-tabelas': {
+    label: 'Segurança das Tabelas',
+    group: 'Administração',
+    dot: 'bg-red-500',
+  },
   '/api-claude': {
     label: 'API Claude',
     group: 'Administração',

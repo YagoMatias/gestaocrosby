@@ -41,8 +41,8 @@ const sessionStorageAdapter = {
 const STORAGE_KEY_LOCAL = 'sb-dorztqiunewggydvkjnf-auth-local';
 const STORAGE_KEY_SESSION = 'sb-dorztqiunewggydvkjnf-auth-session';
 
-// Cliente persistente (localStorage)
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+// Cliente persistente (localStorage) — o do login com "lembrar-me"
+const supabaseLocal = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     autoRefreshToken: true,
     persistSession: true,
@@ -79,8 +79,24 @@ export const getSupabaseAuth = () => {
   try {
     if (sessionStorage.getItem(STORAGE_KEY_SESSION)) return supabaseSession;
   } catch {}
-  return supabase;
+  return supabaseLocal;
 };
+
+/**
+ * `supabase` (usado por boa parte das telas): o `auth` continua sendo o do
+ * cliente "lembrar-me" (login/logout como sempre), mas tabela, função, storage
+ * e realtime vão pelo cliente que TEM a sessão (getSupabaseAuth). Antes, quem
+ * entrava sem "lembrar-me" lia as tabelas como `anon` — e por isso várias
+ * tabelas precisavam ficar abertas para a chave pública (segurança, 09/12/2026).
+ */
+export const supabase = new Proxy(supabaseLocal, {
+  get(alvo, prop) {
+    if (prop === 'auth') return alvo.auth;
+    const cli = getSupabaseAuth();
+    const v = cli[prop];
+    return typeof v === 'function' ? v.bind(cli) : v;
+  },
+});
 
 /**
  * COMPATIBILIDADE: `supabaseAdmin` era o cliente com service_role no navegador.

@@ -210,6 +210,7 @@ const PAGE_COMPONENTS = {
   // ---- Administração ----
   '/painel-admin': lazy(() => import('../../pages/PainelAdmin')),
   '/gerenciador-acessos': lazy(() => import('../../pages/GerenciadorAcessos')),
+  '/admin/seguranca-tabelas': lazy(() => import('../../pages/HcSegurancaTabelas')),
   '/api-claude': lazy(() => import('../../pages/ApiClaude')),
 
   // ---- Ranking ----

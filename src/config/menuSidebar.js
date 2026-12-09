@@ -456,6 +456,12 @@ export const adminItems = [
     color: 'text-purple-600',
   },
   {
+    name: 'Segurança das Tabelas',
+    href: '/admin/seguranca-tabelas',
+    icon: ShieldCheck,
+    color: 'text-emerald-600',
+  },
+  {
     name: 'API Claude',
     href: '/api-claude',
     icon: Article,
