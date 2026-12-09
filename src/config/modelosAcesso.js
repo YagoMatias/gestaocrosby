@@ -19,6 +19,9 @@
 //                       Transações, Ranking Faturamento, Minha Franquia
 //   • Todos: Home e Painel do Usuário.
 //   • FORMULÁRIO DE SOLICITAÇÕES: todos os usuários, MENOS franquia (Yago, 07/12/2026).
+//   • SOLICITAÇÕES CROSBY inteira (Solicitações, Formulário, Minhas Solicitações,
+//     Devoluções de Mercadoria, Chamados Dryland): todos os usuários, MENOS o perfil
+//     franquias (Yago, 09/12/2026).
 //   • NEW FORECAST SÓ CONSULTA: setores VAREJO, REVENDA, MULTIMARCAS, EXPEDIÇÃO e
 //     CENTRAL DE FRANQUIAS veem a página, sem alterar nada (Yago, 07/12/2026; Expedição
 //     em 09/12/2026). Quem tem acesso total continua editando (soConsultaNewForecast).
@@ -207,9 +210,10 @@ export function comPaginasJuntas(paginas = []) {
 export function paginasDaRegra(role, nomesSetores = []) {
   if (acessoTotal(role, nomesSetores)) return '*';
   const paginas = new Set(modelosDoUsuario(role, nomesSetores).flatMap((m) => m.paginas));
-  // Formulário de Solicitações: todo mundo menos franquia, mesmo quem está em setor sem ele no modelo
+  // Solicitações Crosby inteira (com o Formulário): todo mundo menos franquia, em qualquer setor
+  // (Yago, 07/12 e 09/12/2026)
   if (role === 'franquias') paginas.delete(FORMULARIO);
-  else paginas.add(FORMULARIO);
+  else paginasDe(solicitacoesCrosby).forEach((p) => paginas.add(p));
   if (PERFIS_DESEMPENHO.includes(role)) paginas.add(DESEMPENHO);
   return [...paginas];
 }
