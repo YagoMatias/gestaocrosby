@@ -1652,9 +1652,16 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
           <NotasVendaDevolucao
             empresa={branch}
             cliente={customer}
-            itens={itensConf}
+            itens={itensConf.map((c) => ({ ...c, name: items.find((i) => i.productCode === c.productCode)?.name || '' }))}
             selecionadas={refNotas}
             onChange={setRefNotas}
+            // peça sem nota: "outra nota" automática com peça semelhante; a escolhida à mão fica
+            onSemelhantes={(auto) =>
+              setAvulsas((m) => {
+                const manuais = Object.fromEntries(Object.entries(m).filter(([, a]) => !a?.automatica));
+                return { ...auto, ...manuais };
+              })
+            }
             conferencia={confRef}
             conferindo={confBusy}
             erroConferencia={confErro}
@@ -1993,7 +2000,7 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
                               <p className="mt-0.5 flex flex-wrap items-center gap-1.5">
                                 {av && (
                                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 ring-1 ring-amber-200 text-[10px] font-semibold">
-                                    <FileText size={10} weight="bold" /> outra nota: NF {av.numero}/{av.serie}
+                                    <FileText size={10} weight="bold" /> {av.automatica ? (av.semelhante ? 'automática (peça semelhante)' : 'automática') : 'outra nota'}: NF {av.numero}/{av.serie}
                                     <button
                                       onClick={() =>
                                         setAvulsas((m) => {

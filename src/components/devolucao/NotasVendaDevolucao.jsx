@@ -222,7 +222,43 @@ export function OutraNotaModal({ empresa, cliente, peca, atual = null, onEscolhe
  * @param conferindo    true enquanto o servidor confere
  * @param erroConferencia  mensagem de erro da conferência (nota de outra empresa etc.)
  */
-export default function NotasVendaDevolucao({ empresa, cliente, itens = [], selecionadas = [], onChange, conferencia = null, conferindo = false, erroConferencia = '' }) {
+// ─── Peça semelhante (Yago, 09/12/2026) ─────────────────────────────────────
+// A peça que não está em nenhuma nota do cliente precisa de pelo menos uma nota
+// referenciada. Em vez de "Referenciar outra nota" peça por peça, o "Marcar as notas
+// das peças lidas" já escolhe, para cada uma, a nota com o produto mais parecido
+// (mesmas primeiras palavras do nome: modelo igual, cor/tamanho diferentes). Sem
+// nada parecido, vale a nota mais recente do cliente. Entra como "outra nota"
+// (avulsa): valor da tabela do cliente e tributação da nota — o servidor só usa
+// para a quantidade que não coube nas notas escolhidas.
+const palavras = (s) =>
+  String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+/** Quantas palavras do começo dos dois nomes são iguais. */
+function prefixoComum(a, b) {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n += 1;
+  return n;
+}
+/** A nota com o item de nome mais parecido; empate: nota já escolhida, depois a mais recente (ordem da lista). */
+export function notaSemelhante(nomePeca, notas, preferidas = new Set()) {
+  const alvo = palavras(nomePeca);
+  let melhor = null;
+  notas.forEach((nota, ordem) => {
+    let pontos = 0;
+    for (const it of nota.itens || []) pontos = Math.max(pontos, prefixoComum(alvo, palavras(it.nome)));
+    const chave = [pontos, preferidas.has(nota.chave) ? 1 : 0, -ordem];
+    if (!melhor || chave[0] > melhor.chave[0] || (chave[0] === melhor.chave[0] && (chave[1] > melhor.chave[1] || (chave[1] === melhor.chave[1] && chave[2] > melhor.chave[2])))) melhor = { nota, pontos, chave };
+  });
+  return melhor ? { nota: melhor.nota, pontos: melhor.pontos } : null;
+}
+
+export default function NotasVendaDevolucao({ empresa, cliente, itens = [], selecionadas = [], onChange, onSemelhantes, conferencia = null, conferindo = false, erroConferencia = '' }) {
+  const [resumoSugestao, setResumoSugestao] = useState('');
   const [aberto, setAberto] = useState(false);
   const [lista, setLista] = useState(null); // null = ainda não buscou
   const [avisos, setAvisos] = useState([]);
@@ -304,6 +340,31 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
       if ([...falta.values()].every((v) => v <= 0)) break;
     }
     onChange(escolhidas);
+    // peça que faltou (inteira ou em parte): nota com peça semelhante
+    const semNota = [...falta.entries()].filter(([, v]) => v > 0).map(([cod]) => cod);
+    if (!onSemelhantes || !semNota.length) {
+      setResumoSugestao(semNota.length ? '' : 'Todas as peças lidas estão nas notas marcadas.');
+      onSemelhantes?.({});
+      return;
+    }
+    const preferidas = new Set(escolhidas.map((n) => n.chave));
+    const porPeca = {};
+    let parecidas = 0;
+    for (const cod of semNota) {
+      const item = itens.find((i) => Number(i.productCode) === cod);
+      const achou = notaSemelhante(item?.name || item?.nome || '', lista, preferidas);
+      if (!achou) continue;
+      porPeca[cod] = { chave: achou.nota.chave, numero: achou.nota.numero, serie: achou.nota.serie, automatica: true, semelhante: achou.pontos >= 2 };
+      if (achou.pontos >= 2) parecidas += 1;
+      preferidas.add(achou.nota.chave);
+    }
+    onSemelhantes(porPeca);
+    const total = Object.keys(porPeca).length;
+    setResumoSugestao(
+      total
+        ? `${semNota.length} peça(s) não estão nas notas do cliente: ${total} ganharam "outra nota" automática (${parecidas} com peça semelhante${total - parecidas ? `, ${total - parecidas} com a nota mais recente` : ''}). Confira na lista de produtos.`
+        : '',
+    );
   };
 
   const visiveis = useMemo(() => {
@@ -428,7 +489,7 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
             <button
               onClick={sugerir}
               disabled={!lista?.length || lidos.size === 0}
-              title={lidos.size === 0 ? 'Leia as peças primeiro' : 'Marca as notas mais recentes que contêm as peças lidas'}
+              title={lidos.size === 0 ? 'Leia as peças primeiro' : 'Marca as notas mais recentes que contêm as peças lidas; a peça que não estiver em nenhuma ganha a nota com peça semelhante'}
               className="h-8 px-3 rounded-lg text-xs font-bold text-violet-700 ring-1 ring-violet-300 bg-white hover:bg-violet-50 disabled:opacity-40 inline-flex items-center gap-1.5"
             >
               <MagicWand size={13} weight="bold" /> Marcar as notas das peças lidas
@@ -440,6 +501,7 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
           </div>
 
           {erro && <p className="text-xs text-rose-700 bg-rose-50 rounded-lg px-2 py-1.5 ring-1 ring-rose-200">{erro}</p>}
+          {resumoSugestao && <p className="mb-1 text-[11px] font-semibold text-violet-700">{resumoSugestao}</p>}
           {avisos.map((a) => (
             <p key={a} className="mb-1 text-[11px] text-amber-700">
               {a}
