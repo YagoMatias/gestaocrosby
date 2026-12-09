@@ -264,8 +264,7 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
   const [avisos, setAvisos] = useState([]);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState('');
-  const [dias, setDias] = useState(180);
-  const [filtro, setFiltro] = useState('');
+  const dias = 730; // sempre as vendas dos últimos 2 anos (Yago, 09/12/2026)
 
   const chavesSel = useMemo(() => new Set(selecionadas.map((n) => n.chave)), [selecionadas]);
   const lidos = useMemo(() => new Map(itens.map((i) => [Number(i.productCode), Number(i.quantidade) || 0])), [itens]);
@@ -297,7 +296,6 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
     setLista(null);
     setAvisos([]);
     setErro('');
-    setFiltro('');
     setAberto(false);
   }, [empresa, cliente?.code]);
 
@@ -366,18 +364,6 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
         : '',
     );
   };
-
-  const visiveis = useMemo(() => {
-    const q = filtro.trim().toLowerCase();
-    if (!lista) return [];
-    if (!q) return lista;
-    return lista.filter(
-      (n) =>
-        String(n.numero).includes(q) ||
-        String(n.ref || '').toLowerCase().includes(q) ||
-        (n.itens || []).some((i) => String(i.productCode).includes(q) || String(i.nome || '').toLowerCase().includes(q)),
-    );
-  }, [lista, filtro]);
 
   const temNota = selecionadas.length > 0;
   const recusadas = conferencia ? conferencia.itens.filter((i) => !i.ok).length : 0;
@@ -458,38 +444,27 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
 
       {aberto && (
         <div className="mt-2 pt-2 border-t border-gray-200/70">
-          <div className="flex flex-wrap items-end gap-2 mb-2">
-            <div>
-              <label className="block text-[10px] font-semibold uppercase tracking-wide text-gray-500 mb-1">Vendas dos últimos</label>
-              <div className="inline-flex rounded-lg ring-1 ring-gray-300 bg-white p-0.5">
-                {PERIODOS.map((p) => (
-                  <button
-                    key={p.dias}
-                    type="button"
-                    onClick={() => {
-                      setDias(p.dias);
-                      buscar(p.dias);
-                    }}
-                    className={`h-7 px-2 rounded-md text-[11px] font-semibold ${dias === p.dias ? 'bg-[#000638] text-white' : 'text-[#000638] hover:bg-gray-50'}`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <input
-              value={filtro}
-              onChange={(e) => setFiltro(e.target.value)}
-              placeholder="Filtrar por nº da nota, peça ou código…"
-              className="h-8 px-2 rounded-lg border border-gray-300 text-xs mb-0 w-64 max-w-full"
-            />
+          {/* enxuto (Yago, 09/12/2026): sempre as vendas dos últimos 2 anos, sem a lista de notas */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-gray-500">
+              Vendas dos últimos 2 anos:{' '}
+              {loading ? (
+                <span className="inline-flex items-center gap-1">
+                  <Spinner size={12} className="animate-spin" /> buscando…
+                </span>
+              ) : lista ? (
+                <b className="text-[#000638]">{lista.length} nota(s) do cliente</b>
+              ) : (
+                '—'
+              )}
+            </span>
             <button onClick={() => buscar()} disabled={loading} className="h-8 px-3 rounded-lg text-xs font-semibold text-[#000638] ring-1 ring-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40 inline-flex items-center gap-1.5">
               <ArrowsClockwise size={13} className={loading ? 'animate-spin' : ''} /> Buscar de novo
             </button>
             <button
               onClick={sugerir}
-              disabled={!lista?.length || lidos.size === 0}
-              title={lidos.size === 0 ? 'Leia as peças primeiro' : 'Marca as notas mais recentes que contêm as peças lidas; a peça que não estiver em nenhuma ganha a nota com peça semelhante'}
+              disabled={loading || !lista?.length || lidos.size === 0}
+              title={lidos.size === 0 ? 'Leia as peças primeiro' : 'Marca as notas que contêm as peças lidas; a peça que não estiver em nenhuma ganha a nota com peça semelhante'}
               className="h-8 px-3 rounded-lg text-xs font-bold text-violet-700 ring-1 ring-violet-300 bg-white hover:bg-violet-50 disabled:opacity-40 inline-flex items-center gap-1.5"
             >
               <MagicWand size={13} weight="bold" /> Marcar as notas das peças lidas
@@ -499,63 +474,14 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
               <X size={15} weight="bold" />
             </button>
           </div>
-
-          {erro && <p className="text-xs text-rose-700 bg-rose-50 rounded-lg px-2 py-1.5 ring-1 ring-rose-200">{erro}</p>}
-          {resumoSugestao && <p className="mb-1 text-[11px] font-semibold text-violet-700">{resumoSugestao}</p>}
+          {erro && <p className="mt-1 text-xs text-rose-700 bg-rose-50 rounded-lg px-2 py-1.5 ring-1 ring-rose-200">{erro}</p>}
+          {resumoSugestao && <p className="mt-1 text-[11px] font-semibold text-violet-700">{resumoSugestao}</p>}
           {avisos.map((a) => (
-            <p key={a} className="mb-1 text-[11px] text-amber-700">
+            <p key={a} className="mt-1 text-[11px] text-amber-700">
               {a}
             </p>
           ))}
-          {loading && (
-            <p className="text-xs text-gray-400 py-2 inline-flex items-center gap-1.5">
-              <Spinner size={13} className="animate-spin" /> Buscando as notas de venda do cliente…
-            </p>
-          )}
-          {!loading && lista && lista.length === 0 && !erro && <p className="text-xs text-gray-500 py-1">Nenhuma nota de venda para este cliente nesta empresa no período. Tente um período maior.</p>}
-          {!loading && visiveis.length > 0 && (
-            <div className="overflow-x-auto rounded-lg ring-1 ring-gray-200 bg-white max-h-[46vh] overflow-y-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-gray-50 text-[10px] uppercase tracking-wide text-gray-500 sticky top-0">
-                  <tr>
-                    <th className="px-2 py-1.5 w-8" />
-                    <th className="px-2 py-1.5 text-left">NF</th>
-                    <th className="px-2 py-1.5 text-left">Emissão</th>
-                    <th className="px-2 py-1.5 text-left">Origem</th>
-                    <th className="px-2 py-1.5 text-left">Operação / pedido</th>
-                    <th className="px-2 py-1.5 text-right">Peças</th>
-                    <th className="px-2 py-1.5 text-right">Total</th>
-                    <th className="px-2 py-1.5 text-right">Peças lidas nela</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {visiveis.map((n) => {
-                    const sel = chavesSel.has(n.chave);
-                    const lidas = lidasNaNota(n);
-                    return (
-                      <tr key={n.chave} onClick={() => alternar(n)} className={`cursor-pointer hover:bg-gray-50/60 ${sel ? 'bg-violet-50/70' : ''}`}>
-                        <td className="px-2 py-1.5 text-center">
-                          <input type="checkbox" checked={sel} onChange={() => alternar(n)} onClick={(e) => e.stopPropagation()} className="w-4 h-4 p-0 mb-0" />
-                        </td>
-                        <td className="px-2 py-1.5 font-mono font-bold text-[#000638] whitespace-nowrap">
-                          {n.numero}/{n.serie}
-                          {Number(n.modelo) === 65 && <span className="ml-1 font-sans font-normal text-gray-400">NFC-e</span>}
-                        </td>
-                        <td className="px-2 py-1.5 whitespace-nowrap">{fmtDia(n.data)}</td>
-                        <td className="px-2 py-1.5">{n.origem === 'headcoach' ? 'HeadCoach' : 'TOTVS'}</td>
-                        <td className="px-2 py-1.5 truncate max-w-[260px]" title={n.ref || ''}>
-                          {n.ref || '—'}
-                        </td>
-                        <td className="px-2 py-1.5 text-right tabular-nums">{n.quantidade}</td>
-                        <td className="px-2 py-1.5 text-right tabular-nums font-semibold">{fmtBRL(n.total)}</td>
-                        <td className={`px-2 py-1.5 text-right tabular-nums font-bold ${lidas > 0 ? 'text-violet-700' : 'text-gray-300'}`}>{lidas || '—'}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {!loading && lista && lista.length === 0 && !erro && <p className="mt-1 text-xs text-gray-500">Nenhuma nota de venda para este cliente nesta empresa nos últimos 2 anos.</p>}
         </div>
       )}
     </div>

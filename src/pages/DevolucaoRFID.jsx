@@ -256,19 +256,22 @@ export function ClientePicker({ value, onSelect }) {
 //                       pré-preenche empresa, vendedor e cliente
 //   onTransacaoGerada   (trx) chamado quando a transação nasce no TOTVS
 //   onStatusTransacao   (trx, status) chamado a cada mudança de status
+// Empresas que fazem devolução pelo HeadCoach e vendedor da devolução avulsa (Yago, 09/12/2026)
+const EMPRESAS_DEVOLUCAO = ['99', '1', '11'];
+const EMPRESA_PADRAO_DEVOLUCAO = '99';
+const VENDEDOR_AVULSA = '50'; // GERAL
+
 const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada, onStatusTransacao } = {}) => {
   const { user } = useAuth();
   const storageKey = `devolucao_rfid_drafts_${user?.email || user?.id || 'anon'}`;
 
   // Filtros
   const [branches, setBranches] = useState([]);
-  const [branch, setBranch] = useState(
-    () => localStorage.getItem('dev_rfid_branch') || '',
-  );
+  // Empresas da devolução: só 99, 1 e 11, com a 99 de padrão (Yago, 09/12/2026)
+  const [branch, setBranch] = useState(EMPRESA_PADRAO_DEVOLUCAO); // ao entrar, sempre a 99
   const [sellers, setSellers] = useState([]);
-  const [seller, setSeller] = useState(
-    () => localStorage.getItem('dev_rfid_seller') || '',
-  );
+  // Vendedor: o da solicitação; na devolução avulsa, sempre o 50 (GERAL)
+  const [seller, setSeller] = useState(() => (solicitacao?.vendedor_code ? String(solicitacao.vendedor_code) : VENDEDOR_AVULSA));
   const [customer, setCustomer] = useState(null);
   const [customerInfo, setCustomerInfo] = useState(null);
 
@@ -380,7 +383,10 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
   // Solicitação de devolução vinda da página Devoluções de Mercadoria:
   // empresa, vendedor e cliente já vêm preenchidos; a leitura começa do zero.
   useEffect(() => {
-    if (!solicitacao) return;
+    if (!solicitacao) {
+      setSeller(VENDEDOR_AVULSA); // devolução avulsa: vendedor 50 (GERAL)
+      return;
+    }
     if (solicitacao.cliente_empresa) setBranch(String(solicitacao.cliente_empresa));
     if (solicitacao.vendedor_code) setSeller(String(solicitacao.vendedor_code));
     if (solicitacao.cliente_code) {
@@ -399,7 +405,9 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
       try {
         const r = await fetch(`${API_BASE_URL}/api/totvs/branches`);
         const j = await r.json();
-        setBranches(j?.data?.data || []);
+        // só as empresas da devolução (99, 1 e 11); a da solicitação entra se for outra
+        const permitidas = new Set([...EMPRESAS_DEVOLUCAO, ...(solicitacao?.cliente_empresa ? [String(solicitacao.cliente_empresa)] : [])]);
+        setBranches((j?.data?.data || []).filter((b) => permitidas.has(String(b.cd_empresa))).sort((a, b) => EMPRESAS_DEVOLUCAO.indexOf(String(a.cd_empresa)) - EMPRESAS_DEVOLUCAO.indexOf(String(b.cd_empresa))));
       } catch {
         showToast('erro', 'Falha ao carregar as empresas do TOTVS');
       }
@@ -419,9 +427,11 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
         const j = await r.json();
         const list = j?.data?.items || [];
         setSellers(list);
-        setSeller((prev) =>
-          list.some((s) => String(s.code) === String(prev)) ? prev : '',
-        );
+        setSeller((prev) => {
+          if (list.some((s) => String(s.code) === String(prev))) return prev;
+          // devolução avulsa: o 50 (GERAL), se existir na empresa
+          return !solicitacao && list.some((s) => String(s.code) === VENDEDOR_AVULSA) ? VENDEDOR_AVULSA : '';
+        });
       } catch {
         setSellers([]);
       }
