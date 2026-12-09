@@ -361,7 +361,8 @@ export default function HcInadimplencia() {
       .catch((e) => setErro(e.message));
   }, []);
   const codigosPermitidos = useMemo(() => empresas.map((e) => String(e.code)), [empresas]);
-  // abre com as 20 lojas principais do HeadCoach marcadas (as do Histórico de Caixa — Yago, 08/12/2026)
+  // abre com TODAS as empresas marcadas (Yago, 09/12/2026); "Principais" fica como atalho.
+  // A 990 (espelho das vendas do HeadCoach no TOTVS) a API já deixa de fora.
   const principais = useLojasPrincipais();
   const nomeEmpresa = useMemo(() => Object.fromEntries(empresas.map((e) => [e.code, e.nome])), [empresas]);
 
@@ -466,7 +467,7 @@ export default function HcInadimplencia() {
           <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-4 lg:grid-cols-8">
             <div className="col-span-2" data-filtro-empresa>
               {codigosPermitidos.length > 0 && principais !== null ? (
-                <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} {...propsPrincipais(principais)} />
+                <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} {...propsPrincipais(principais)} presetInicial={null} autoSelectAll />
               ) : (
                 <>
                   <label className={labelCls}>Empresas</label>
