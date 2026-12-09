@@ -108,6 +108,8 @@ function Situacao({ t }) {
   if (t.situacao === 'cancelado') return <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-500 ring-1 ring-gray-200">CANCELADO</span>;
   // reparcelamento no Recebimento de Título (João, 08/12/2026)
   if (t.situacao === 'renegociado') return <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 ring-1 ring-violet-200">RENEGOCIADO</span>;
+  // abatimento no Recebimento de Título (Yago, 09/12/2026)
+  if (t.situacao === 'abatido') return <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200" title={t.abatimento_motivo || ''}>ABATIDO</span>;
   if (t.situacao === 'pago')
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
@@ -317,6 +319,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
             <option value="pago">Pagos</option>
             <option value="cancelado">Cancelados</option>
             <option value="renegociado">Renegociados</option>
+            <option value="abatido">Abatidos</option>
           </select>
         </div>
         <div>
@@ -446,7 +449,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
                 {dados.titulos.map((t) => {
                   const jm = t.situacao === 'aberto' ? round2(t.atualizado.juros + t.atualizado.multa) : round2(Number(t.juros) + Number(t.multa));
                   return (
-                    <tr key={t.id} onClick={() => setAberto(t.id)} className={`cursor-pointer hover:bg-indigo-50/50 ${t.situacao === 'cancelado' || t.situacao === 'renegociado' ? 'text-gray-400 line-through' : ''}`}>
+                    <tr key={t.id} onClick={() => setAberto(t.id)} className={`cursor-pointer hover:bg-indigo-50/50 ${t.situacao === 'cancelado' || t.situacao === 'renegociado' || t.situacao === 'abatido' ? 'text-gray-400 line-through' : ''}`}>
                       <td className="px-2 py-1.5 font-semibold tabular-nums text-[#000638]">
                         {t.fatura}/{t.parcela}
                         {t.origem === 'totvs' && <SeloTotvs />}
@@ -751,7 +754,7 @@ function DetalheTitulo({ id, podeFinanceiro, onFechar, onBaixado }) {
                 <div className="flex flex-wrap gap-1.5">
                   {d.parcelas.map((p) => (
                     <span key={p.id} className={`rounded-lg px-2 py-1 text-[11px] ring-1 ${p.id === t.id ? 'bg-indigo-50 font-bold text-[#000638] ring-indigo-300' : 'bg-white text-gray-600 ring-gray-200'}`}>
-                      {p.parcela} · {FORMAS[p.forma] || p.forma} · {fmtBRL(p.valor)} · {p.situacao === 'pago' ? `pago ${fmtData(p.data_pagamento)}` : p.situacao === 'cancelado' ? 'cancelado' : p.situacao === 'renegociado' ? 'renegociado' : `vence ${fmtData(p.vencimento)}`}
+                      {p.parcela} · {FORMAS[p.forma] || p.forma} · {fmtBRL(p.valor)} · {p.situacao === 'pago' ? `pago ${fmtData(p.data_pagamento)}` : p.situacao === 'cancelado' ? 'cancelado' : p.situacao === 'renegociado' ? 'renegociado' : p.situacao === 'abatido' ? 'abatido' : `vence ${fmtData(p.vencimento)}`}
                     </span>
                   ))}
                 </div>

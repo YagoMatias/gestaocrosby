@@ -8,11 +8,14 @@
 // o financeiro digita o valor do acordo (maior = juros, menor = desconto) e as
 // parcelas; os títulos antigos viram RENEGOCIADO e nasce uma fatura nova
 // (9.500.000.000 + nº do acordo). Os boletos pendentes dos antigos são cancelados.
+// ABATER (Yago, 09/12/2026): o saldo inteiro dos títulos marcados é abatido, sem
+// entrada de dinheiro; ao processar, pede o motivo e os títulos ficam ABATIDO.
+// Os boletos pendentes deles são cancelados.
 // Busca do cliente por código, nome ou CPF/CNPJ. Só o financeiro.
 // API: /api/hc/recebimento-titulos (services/hcRecebimentoTitulos.js)
 // ============================================================================
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MagnifyingGlass, Spinner, CheckCircle, HandCoins, ArrowsClockwise, UserCircle, X, CalendarBlank } from '@phosphor-icons/react';
+import { MagnifyingGlass, Spinner, CheckCircle, HandCoins, ArrowsClockwise, UserCircle, X, CalendarBlank, Scissors } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import { apiJson } from '../utils/apiAuth';
 
@@ -82,7 +85,7 @@ export default function HcRecebimentoTitulo() {
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState(null);
-  const [modo, setModo] = useState('receber'); // receber | reparcelar
+  const [modo, setModo] = useState('receber'); // receber | reparcelar | abater
   const [sel, setSel] = useState({}); // chave → valor a receber (texto)
   // receber
   const [usoSaldo, setUsoSaldo] = useState({}); // `${tipo}-${empresa}` → valor (texto)
@@ -101,6 +104,10 @@ export default function HcRecebimentoTitulo() {
   const [parcelas, setParcelas] = useState([]);
   const [empresaAcordo, setEmpresaAcordo] = useState('');
   const [obsAcordo, setObsAcordo] = useState('');
+  // abater
+  const [pedindoMotivo, setPedindoMotivo] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const [abatimento, setAbatimento] = useState(null);
   // envio
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] = useState(null);
@@ -252,6 +259,7 @@ export default function HcRecebimentoTitulo() {
       const j = await apiJson(`${API}/receber`, { method: 'POST', body: { cliente: dados.cliente.code, titulos: itens, pagamentos, dataPagamento, observacao: observacao.trim() || null } });
       setResultado(j.data);
       setAcordo(null);
+      setAbatimento(null);
       await carregar(dados.cliente.code, true);
     } catch (e) {
       setErro(e.message);
@@ -308,9 +316,41 @@ export default function HcRecebimentoTitulo() {
       });
       setAcordo(j.data);
       setResultado(null);
+      setAbatimento(null);
       await carregar(dados.cliente.code, true);
     } catch (e) {
       setErro(e.message);
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  // ── abater ──
+  const processarAbatimento = () => {
+    if (!dados || !marcados.length) return setErro('Marque os títulos a abater.');
+    setErro(null);
+    setMotivo('');
+    setPedindoMotivo(true);
+  };
+  const abater = async () => {
+    const m = motivo.trim();
+    if (m.length < 3) return setErro('Digite o motivo do abatimento.');
+    setEnviando(true);
+    setErro(null);
+    try {
+      const j = await apiJson(`${API}/abater`, {
+        method: 'POST',
+        timeoutMs: 300000,
+        body: { cliente: dados.cliente.code, titulos: marcados.map((t) => ({ empresa: t.branchCode, fatura: t.receivableCode, parcela: t.installmentCode })), motivo: m },
+      });
+      setAbatimento(j.data);
+      setResultado(null);
+      setAcordo(null);
+      setPedindoMotivo(false);
+      await carregar(dados.cliente.code, true);
+    } catch (e) {
+      setErro(e.message);
+      setPedindoMotivo(false);
     } finally {
       setEnviando(false);
     }
@@ -324,7 +364,7 @@ export default function HcRecebimentoTitulo() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-3 p-4">
-      <PageTitle title="Recebimento de Título" subtitle="Receba com CREDEV, adiantamento ou dinheiro, ou reparcele os títulos do cliente" icon={HandCoins} />
+      <PageTitle title="Recebimento de Título" subtitle="Receba com CREDEV, adiantamento ou dinheiro, reparcele ou abata os títulos do cliente" icon={HandCoins} />
 
       {/* busca do cliente */}
       <form onSubmit={buscar} className={`${card} grid grid-cols-1 items-end gap-2 p-3 sm:grid-cols-[1fr_auto]`}>
@@ -399,6 +439,52 @@ export default function HcRecebimentoTitulo() {
         </div>
       )}
 
+      {abatimento && (
+        <div data-abatimento className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+          <div className="flex items-center gap-1.5 font-bold">
+            <CheckCircle size={16} weight="bold" /> Abatido {brl(abatimento.total)} em {abatimento.titulos?.length || 0} título(s)
+          </div>
+          <p className="mt-0.5 text-xs">
+            {(abatimento.titulos || []).map((t) => `${t.titulo} ${brl(t.abatido)}`).join(' · ')} · Motivo: {abatimento.motivo}
+          </p>
+          <p className="mt-0.5 text-xs">
+            Boletos cancelados: <b>{abatimento.boletos?.cancelados || 0}</b>
+            {abatimento.boletos?.erros?.length > 0 && <span className="text-rose-700"> · não cancelados: {abatimento.boletos.erros.join('; ')}</span>}
+          </p>
+        </div>
+      )}
+
+      {pedindoMotivo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Motivo do abatimento">
+          <div className={`${card} w-full max-w-md space-y-3 p-4`}>
+            <div className="flex items-center justify-between">
+              <p className="flex items-center gap-1.5 text-sm font-bold text-[#000638]">
+                <Scissors size={16} weight="bold" /> Abater {marcados.length} título(s) · {brl(totalReneg)}
+              </p>
+              <button type="button" onClick={() => setPedindoMotivo(false)} disabled={enviando} className="text-gray-400 hover:text-gray-700" aria-label="Fechar">
+                <X size={16} weight="bold" />
+              </button>
+            </div>
+            <p className="text-xs text-gray-600">{marcados.map((t) => `${t.branchCode}/${t.receivableCode}-${t.installmentCode}`).join(', ')}</p>
+            <div>
+              <label className={labelCls}>Motivo do abatimento</label>
+              <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={3} maxLength={300} autoFocus placeholder="ex.: abatido no acordo com o cliente" className="mb-0 w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30" />
+            </div>
+            <p className="text-[11px] leading-snug text-gray-500">
+              O saldo em aberto inteiro sai sem entrada de dinheiro, os títulos ficam <b className="text-amber-700">ABATIDO</b> e os boletos deles são cancelados.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPedindoMotivo(false)} disabled={enviando} className={btnSec}>
+                Voltar
+              </button>
+              <button type="button" onClick={abater} disabled={enviando || motivo.trim().length < 3} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-4 text-sm font-bold text-white hover:bg-amber-700 disabled:opacity-40">
+                {enviando ? <Spinner size={15} className="animate-spin" /> : <Scissors size={15} weight="bold" />} CONFIRMAR ABATIMENTO
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {dados && (
         <>
           {/* cliente e resumo */}
@@ -423,6 +509,7 @@ export default function HcRecebimentoTitulo() {
             {[
               ['receber', 'Receber', HandCoins],
               ['reparcelar', 'Reparcelar', ArrowsClockwise],
+              ['abater', 'Abater', Scissors],
             ].map(([k, rotulo, Icone]) => (
               <button
                 key={k}
@@ -611,6 +698,19 @@ export default function HcRecebimentoTitulo() {
                   <Linha rotulo="Diferença" valor={brl(diferenca)} cls={Math.abs(diferenca) > 0.009 ? 'text-rose-600' : 'text-emerald-700'} />
                   <button type="button" onClick={confirmar} disabled={enviando || !totalTitulos || Math.abs(diferenca) > 0.009} className="mt-2 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-40">
                     {enviando ? <Spinner size={15} className="animate-spin" /> : <CheckCircle size={16} weight="bold" />} RECEBER
+                  </button>
+                </div>
+              </div>
+            ) : modo === 'abater' ? (
+              <div className="space-y-3" data-painel-abater>
+                <div className={`${card} space-y-2 p-3`}>
+                  <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Abatimento</p>
+                  <Linha rotulo={`Títulos marcados (${marcados.length})`} valor={brl(totalReneg)} />
+                  <p className="text-[11px] leading-snug text-gray-500">
+                    Abate o saldo em aberto inteiro dos títulos marcados, sem entrada de dinheiro. Eles ficam <b className="text-amber-700">ABATIDO</b> e os boletos deles são cancelados. Ao processar, digite o motivo.
+                  </p>
+                  <button type="button" onClick={processarAbatimento} disabled={enviando || !marcados.length} className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600 text-sm font-bold text-white hover:bg-amber-700 disabled:opacity-40">
+                    <Scissors size={16} weight="bold" /> PROCESSAR
                   </button>
                 </div>
               </div>
