@@ -4,6 +4,7 @@ import useApiClient from '../hooks/useApiClient';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { useAuth } from '../components/AuthContext';
 import { TotvsURL, API_BASE_URL } from '../config/constants';
+import { imprimirDanfe } from '../utils/danfeAcoes';
 import {
   Card,
   CardContent,
@@ -28,6 +29,7 @@ import {
   CheckCircle,
   FilePdf,
   X,
+  MagnifyingGlass,
 } from '@phosphor-icons/react';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
@@ -448,22 +450,13 @@ const ContasPagarFranquias = () => {
         filter.hasOpenInvoices = true;
       }
 
-      const response = await fetch(
-        `${TotvsURL}accounts-receivable/search-all`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            filter,
-            expand: 'invoice,calculateValue',
-            order: '-expiredDate',
-            maxPages: 20,
-            incluirHeadcoach: true, // junta os títulos do HeadCoach do cliente (João/BRUCE, 26/11/2026)
-          }),
-        },
-      );
+      // Lista só do contas a receber do HeadCoach (Yago, 09/12/2026): o TOTVS não sabe das
+      // baixas feitas aqui. Mesmo formato do search-all; a NF dos títulos antigos segue no TOTVS.
+      const response = await fetch(`${API_BASE_URL}/api/portal-boletos/titulos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filter }),
+      });
 
       if (!response.ok) {
         const errorData = await response.json();
@@ -965,6 +958,9 @@ const ContasPagarFranquias = () => {
   const [acaoLinha, setAcaoLinha] = useState(null); // "<empresa>-<fat>-<parc>:boleto|nf"
   const [copiadoChave, setCopiadoChave] = useState(null);
   const chaveLinha = (item) => `${item.cd_empresa}-${item.nr_fat}-${item.nr_parcela}`;
+  // título do contas a receber do HeadCoach (fatura 9.000.000.000 + nº da venda): não existe no TOTVS
+  const ehTituloHc = (item) => Number(item.nr_fat) >= 9000000000;
+  const SEM_BOLETO_HC = 'Este título ainda não tem boleto emitido na Pagar.me. Use o Pix ou peça a emissão no Envio de Remessa (Financeiro › Contas a Receber › Remessa de Boletos).';
   const linhaEmAberto = (item) =>
     !item.dt_liq && (parseFloat(item.vl_pago) || 0) < (parseFloat(item.vl_fatura) || 0);
 
@@ -990,8 +986,10 @@ const ContasPagarFranquias = () => {
         }
         return next;
       });
+      return achados;
     } catch {
       /* silencioso: os botões caem no TOTVS */
+      return {};
     }
   };
   const gerarPixLinha = async (item) => {
@@ -1058,6 +1056,11 @@ const ContasPagarFranquias = () => {
     const pg = boletoPg(item);
     let codigo = String(pg?.linha_digitavel || item.linha_digitavel || item.cd_barras || '').trim();
     if (codigo) return copiarTexto(codigo, k);
+    // Título do HeadCoach (fatura 9.000.000.000+) não existe no TOTVS: sem boleto da Pagar.me, não há código
+    if (ehTituloHc(item)) {
+      alert(SEM_BOLETO_HC);
+      return;
+    }
     // Título sem boleto registrado: gera no banco (bank-slip) e relê a linha digitável.
     setAcaoLinha(`${k}:codigo`);
     try {
@@ -1103,7 +1106,12 @@ const ContasPagarFranquias = () => {
     const k = chaveLinha(item);
     const pg = boletoPg(item);
     if (pg?.boleto_url || pg?.boleto_pdf) {
-      window.open(pg.boleto_url || pg.boleto_pdf, '_blank');
+      // PDF primeiro: abre pronto para imprimir (João, 09/12/2026)
+      window.open(pg.boleto_pdf || pg.boleto_url, '_blank');
+      return;
+    }
+    if (ehTituloHc(item)) {
+      alert(SEM_BOLETO_HC);
       return;
     }
     setAcaoLinha(`${k}:boleto`);
@@ -1140,6 +1148,18 @@ const ContasPagarFranquias = () => {
     const k = chaveLinha(item);
     setAcaoLinha(`${k}:nf`);
     try {
+      // Título do HeadCoach: a NF-e foi emitida pelo HeadCoach — abre o DANFE de lá (João, 09/12/2026)
+      if (ehTituloHc(item)) {
+        const r = await fetch(`${API_BASE_URL}/api/portal-boletos/nota`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cd_empresa: item.cd_empresa, nr_fatura: item.nr_fat, nr_parcela: item.nr_parcela }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) throw new Error(j.erro || `HTTP ${r.status}`);
+        await imprimirDanfe(j.notaId, { cancelada: j.status === 'cancelada' });
+        return;
+      }
       const cd = parseInt(item.cd_cliente) || 0;
       const emissao = String(item.dt_emissao || '').slice(0, 10);
       if (!cd || !emissao) throw new Error('Título sem cliente ou sem data de emissão');
@@ -1179,7 +1199,7 @@ const ContasPagarFranquias = () => {
         if (mesmaFilial.length === 1) nf = mesmaFilial[0];
         else {
           abrirObsFatura(item);
-          alert(`${notas.length} notas encontradas para este cliente na data — escolha a nota no Detalhar.`);
+          alert(`${notas.length} notas encontradas para este cliente na data — escolha a nota na janela que abriu.`);
           return;
         }
       }
@@ -1581,10 +1601,24 @@ const ContasPagarFranquias = () => {
 
     let sucessos = 0;
     let erros = 0;
+    // boletos da Pagar.me de todos os selecionados (a tela só carrega os da página aberta)
+    const pgMapa = await carregarPgBoletos(itensSelecionados);
 
     for (let i = 0; i < itensSelecionados.length; i++) {
       const item = itensSelecionados[i];
       setProgressoBoletos({ atual: i + 1, total: itensSelecionados.length });
+
+      // boleto da Pagar.me (o do HeadCoach): abre o PDF; título do HeadCoach sem boleto não vai ao TOTVS
+      const pgItem = pgMapa[chaveLinha(item)] || boletoPg(item);
+      if (pgItem?.boleto_pdf || pgItem?.boleto_url) {
+        window.open(pgItem.boleto_pdf || pgItem.boleto_url, '_blank');
+        sucessos++;
+        continue;
+      }
+      if (ehTituloHc(item)) {
+        erros++;
+        continue;
+      }
 
       try {
         const payload = {
@@ -1880,7 +1914,7 @@ const ContasPagarFranquias = () => {
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto flex flex-col items-stretch justify-start py-3 px-2">
+    <div className="mx-auto w-full max-w-[1500px] space-y-3 p-3 lg:p-4">
       <PageTitle
         title="Portal de Títulos - Franquias"
         subtitle="Consulta de títulos da sua franquia"
@@ -1888,37 +1922,27 @@ const ContasPagarFranquias = () => {
         iconColor="text-red-600"
       />
 
-      {/* Formulário de Filtros */}
-      <div className="mb-4">
+      {/* Formulário de Filtros (visual padrão HeadCoach — João, 09/12/2026) */}
+      <div>
         <form
           onSubmit={handleFiltrar}
-          className="flex flex-col bg-white p-3 rounded-lg shadow-md w-full max-w-7xl mx-auto border border-[#000638]/10"
+          className="w-full rounded-xl border border-gray-200 bg-white p-3 shadow-sm"
         >
-          <div className="mb-2">
-            <span className="text-lg font-bold text-[#000638] flex items-center gap-1">
-              <Funnel size={18} weight="bold" />
-              Filtros
-            </span>
-            <span className="text-xs text-gray-500 mt-1">
-              Selecione a empresa e situação para análise
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mb-3">
-            <div className="lg:col-span-1">
+          <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(260px,2fr)_minmax(180px,1fr)_auto]">
+            <div>
               <FiltroEmpresa
                 empresasSelecionadas={empresasSelecionadas}
                 onSelectEmpresas={handleSelectEmpresas}
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-0.5 text-[#000638]">
+              <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-gray-500">
                 Situação
               </label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="border border-[#000638]/30 rounded-lg px-2 py-1.5 w-full focus:outline-none focus:ring-2 focus:ring-[#000638] bg-[#f8f9fb] text-[#000638] text-xs"
+                className="mb-0 h-9 w-full rounded-lg border border-gray-300 bg-white px-2 py-0 text-sm text-[#000638] focus:outline-none focus:ring-2 focus:ring-[#000638]/30"
               >
                 <option value="todos">TODOS</option>
                 <option value="em_aberto">A PAGAR</option>
@@ -1926,21 +1950,21 @@ const ContasPagarFranquias = () => {
                 <option value="vencidos">VENCIDOS</option>
               </select>
             </div>
-            <div className="flex items-end">
+            <div>
               <button
                 type="submit"
-                className="flex items-center gap-1 bg-[#000638] text-white px-3 py-1 rounded-lg hover:bg-[#fe0000] disabled:opacity-50 disabled:cursor-not-allowed transition-colors h-7 text-xs font-bold shadow-md tracking-wide uppercase"
+                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#000638] px-5 text-sm font-bold text-white hover:bg-[#000638]/90 disabled:opacity-40"
                 disabled={loading}
               >
                 {loading ? (
                   <>
-                    <Spinner size={10} className="animate-spin" />
-                    <span>Carregando...</span>
+                    <Spinner size={15} className="animate-spin" />
+                    <span>BUSCANDO…</span>
                   </>
                 ) : (
                   <>
-                    <Receipt size={10} />
-                    <span>Buscar</span>
+                    <MagnifyingGlass size={15} weight="bold" />
+                    <span>BUSCAR</span>
                   </>
                 )}
               </button>
@@ -1949,85 +1973,30 @@ const ContasPagarFranquias = () => {
         </form>
       </div>
 
-      {/* Cards de Resumo */}
+      {/* Cards de Resumo (padrão HeadCoach) */}
       {dadosProcessados.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-2 mb-6 max-w-7xl mx-auto">
-          {/* Valor Total Faturado */}
-          <Card className="shadow-lg transition-all duration-200 hover:shadow-xl hover:-translate-y-1 rounded-xl bg-white">
-            <CardHeader className="pb-2">
-              <div className="flex items-center gap-2">
-                <CurrencyDollar size={14} className="text-blue-600" />
-                <CardTitle className="text-xs font-bold text-blue-700">
-                  Valor Total
-                </CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0 px-2 pb-2">
-              <div className="text-sm font-extrabold text-blue-600 mb-0.5 break-words">
-                {totais.valorFaturado.toLocaleString('pt-BR', {
-                  style: 'currency',
-                  currency: 'BRL',
-                })}
-              </div>
-              <CardDescription className="text-xs text-gray-500">
-                Valor total faturado
-              </CardDescription>
-            </CardContent>
-          </Card>
-
-          {/* Valor Pago */}
-          <Card className="shadow-lg transition-all duration-200 hover:shadow-xl hover:-translate-y-1 rounded-xl bg-white">
-            <CardHeader className="pb-2">
-              <div className="flex items-center gap-2">
-                <Receipt size={14} className="text-green-600" />
-                <CardTitle className="text-xs font-bold text-green-700">
-                  Valor Pago
-                </CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0 px-2 pb-2">
-              <div className="text-sm font-extrabold text-green-600 mb-0.5 break-words">
-                {totais.valorPago.toLocaleString('pt-BR', {
-                  style: 'currency',
-                  currency: 'BRL',
-                })}
-              </div>
-              <CardDescription className="text-xs text-gray-500">
-                Valor total pago
-              </CardDescription>
-            </CardContent>
-          </Card>
-
-          {/* Valor a Receber */}
-          <Card className="shadow-lg transition-all duration-200 hover:shadow-xl hover:-translate-y-1 rounded-xl bg-white">
-            <CardHeader className="pb-2">
-              <div className="flex items-center gap-2">
-                <CurrencyDollar size={14} className="text-red-600" />
-                <CardTitle className="text-xs font-bold text-red-700">
-                  Valor a Pagar
-                </CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0 px-2 pb-2">
-              <div className="text-sm font-extrabold text-red-600 mb-0.5 break-words">
-                {totais.valorAPagar.toLocaleString('pt-BR', {
-                  style: 'currency',
-                  currency: 'BRL',
-                })}
-              </div>
-              <CardDescription className="text-xs text-gray-500">
-                Valor pendente
-              </CardDescription>
-            </CardContent>
-          </Card>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {[
+            ['Valor total', 'faturado', totais.valorFaturado, 'text-[#000638]'],
+            ['Valor pago', 'já pago', totais.valorPago, 'text-emerald-700'],
+            ['Valor a pagar', 'pendente', totais.valorAPagar, totais.valorAPagar > 0 ? 'text-rose-700' : 'text-[#000638]'],
+          ].map(([rotulo, sub, valor, cls]) => (
+            <div key={rotulo} className="rounded-xl border border-gray-200 bg-white px-3 py-2 shadow-sm">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-gray-500">{rotulo}</p>
+              <p className={`text-lg font-bold tabular-nums ${cls}`}>
+                {valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+              </p>
+              <p className="text-[10.5px] text-gray-400">{sub}</p>
+            </div>
+          ))}
         </div>
       )}
 
       {/* Tabela */}
-      <div className="bg-white rounded-lg shadow-md border border-[#000638]/10 max-w-7xl mx-auto w-full">
-        <div className="p-3 border-b border-[#000638]/10 flex justify-between items-center">
-          <h2 className="text-sm font-bold text-[#000638] font-barlow">
-            Contas a Pagar - Franquias
+      <div className="w-full overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between border-b border-gray-100 px-3 py-2">
+          <h2 className="text-xs font-bold uppercase tracking-wide text-[#000638]">
+            Títulos da franquia
           </h2>
           <div className="flex items-center gap-2">
             <div className="text-xs text-gray-600">
@@ -2041,7 +2010,7 @@ const ContasPagarFranquias = () => {
                   <button
                     onClick={gerarBoletosMassa}
                     disabled={gerandoBoletosMassa}
-                    className="flex items-center gap-1 bg-red-600 text-white px-2 py-1 rounded-lg hover:bg-red-700 transition-colors font-medium text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#000638] px-3 text-xs font-semibold text-white hover:bg-[#000638]/90 disabled:opacity-40"
                   >
                     {gerandoBoletosMassa ? (
                       <>
@@ -2058,7 +2027,7 @@ const ContasPagarFranquias = () => {
                 )}
                 <button
                   onClick={handleExportExcel}
-                  className="flex items-center gap-1 bg-green-600 text-white px-2 py-1 rounded-lg hover:bg-green-700 transition-colors font-medium text-xs"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50"
                 >
                   <FileArrowDown size={12} />
                   BAIXAR EXCEL
@@ -2101,7 +2070,7 @@ const ContasPagarFranquias = () => {
               </div>
             </div>
           ) : (
-            <div className="max-w-[350px] md:max-w-[700px] lg:max-w-[900px] xl:max-w-[1100px] 2xl:max-w-[1300px] mx-auto overflow-x-auto">
+            <div className="overflow-x-auto">
               {/* Banner de seleção */}
               {titulosSelecionados.size > 0 && (
                 <div className="flex items-center justify-between bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-2 text-xs">
@@ -2124,8 +2093,8 @@ const ContasPagarFranquias = () => {
                   </button>
                 </div>
               )}
-              <table className="border-collapse rounded-lg overflow-hidden shadow-lg extrato-table">
-                <thead className="bg-[#000638] text-white text-sm uppercase tracking-wider">
+              <table className="w-full border-collapse text-xs">
+                <thead className="bg-gray-50 text-[10px] uppercase tracking-wide text-gray-500">
                   <tr>
                     <th className="px-2 py-2 text-center w-8">
                       <input
@@ -2137,12 +2106,12 @@ const ContasPagarFranquias = () => {
                           )
                         }
                         onChange={toggleSelecionarTodos}
-                        className="w-4 h-4 rounded border-white accent-red-600 cursor-pointer"
+                        className="mb-0 h-4 w-4 cursor-pointer rounded border-gray-300 p-0 accent-[#000638]"
                         title="Selecionar todos da página"
                       />
                     </th>
                     <th
-                      className="px-2 py-2 text-left cursor-pointer hover:bg-[#000638]/80 transition-colors"
+                      className="px-2 py-2 text-left cursor-pointer font-semibold hover:bg-gray-100 hover:text-[#000638] transition-colors"
                       onClick={() => handleSort('nm_cliente')}
                     >
                       <div className="flex items-center">
@@ -2151,7 +2120,7 @@ const ContasPagarFranquias = () => {
                       </div>
                     </th>
                     <th
-                      className="px-2 py-2 text-center cursor-pointer hover:bg-[#000638]/80 transition-colors"
+                      className="px-2 py-2 text-center cursor-pointer font-semibold hover:bg-gray-100 hover:text-[#000638] transition-colors"
                       onClick={() => handleSort('nr_fat')}
                     >
                       <div className="flex items-center justify-center">
@@ -2160,7 +2129,7 @@ const ContasPagarFranquias = () => {
                       </div>
                     </th>
                     <th
-                      className="px-2 py-2 text-center cursor-pointer hover:bg-[#000638]/80 transition-colors"
+                      className="px-2 py-2 text-center cursor-pointer font-semibold hover:bg-gray-100 hover:text-[#000638] transition-colors"
                       onClick={() => handleSort('nr_parcela')}
                     >
                       <div className="flex items-center justify-center">
@@ -2169,7 +2138,7 @@ const ContasPagarFranquias = () => {
                       </div>
                     </th>
                     <th
-                      className="px-2 py-2 text-center cursor-pointer hover:bg-[#000638]/80 transition-colors"
+                      className="px-2 py-2 text-center cursor-pointer font-semibold hover:bg-gray-100 hover:text-[#000638] transition-colors"
                       onClick={() => handleSort('dt_emissao')}
                     >
                       <div className="flex items-center justify-center">
@@ -2178,7 +2147,7 @@ const ContasPagarFranquias = () => {
                       </div>
                     </th>
                     <th
-                      className="px-2 py-2 text-center cursor-pointer hover:bg-[#000638]/80 transition-colors"
+                      className="px-2 py-2 text-center cursor-pointer font-semibold hover:bg-gray-100 hover:text-[#000638] transition-colors"
                       onClick={() => handleSort('dt_vencimento')}
                     >
                       <div className="flex items-center justify-center">
@@ -2187,7 +2156,7 @@ const ContasPagarFranquias = () => {
                       </div>
                     </th>
                     <th
-                      className="px-2 py-2 text-center cursor-pointer hover:bg-[#000638]/80 transition-colors"
+                      className="px-2 py-2 text-center cursor-pointer font-semibold hover:bg-gray-100 hover:text-[#000638] transition-colors"
                       onClick={() => handleSort('dt_liq')}
                     >
                       <div className="flex items-center justify-center">
@@ -2196,7 +2165,7 @@ const ContasPagarFranquias = () => {
                       </div>
                     </th>
                     <th
-                      className="px-2 py-2 text-center cursor-pointer hover:bg-[#000638]/80 transition-colors"
+                      className="px-2 py-2 text-center cursor-pointer font-semibold hover:bg-gray-100 hover:text-[#000638] transition-colors"
                       onClick={() => handleSort('vl_fatura')}
                     >
                       <div className="flex items-center justify-center">
@@ -2205,7 +2174,7 @@ const ContasPagarFranquias = () => {
                       </div>
                     </th>
                     <th
-                      className="px-2 py-2 text-center cursor-pointer hover:bg-[#000638]/80 transition-colors"
+                      className="px-2 py-2 text-center cursor-pointer font-semibold hover:bg-gray-100 hover:text-[#000638] transition-colors"
                       onClick={() => handleSort('vl_pago')}
                     >
                       <div className="flex items-center justify-center">
@@ -2214,7 +2183,7 @@ const ContasPagarFranquias = () => {
                       </div>
                     </th>
                     <th
-                      className="px-2 py-2 text-center cursor-pointer hover:bg-[#000638]/80 transition-colors"
+                      className="px-2 py-2 text-center cursor-pointer font-semibold hover:bg-gray-100 hover:text-[#000638] transition-colors"
                       onClick={() => handleSort('nm_portador')}
                     >
                       <div className="flex items-center justify-center">
@@ -2227,20 +2196,15 @@ const ContasPagarFranquias = () => {
                         Boleto / NF
                       </div>
                     </th>
-                    <th className="px-2 py-2 text-center">
-                      <div className="flex items-center justify-center">
-                        Detalhar
-                      </div>
-                    </th>
                   </tr>
                 </thead>
-                <tbody className="bg-white">
+                <tbody className="bg-white text-gray-800">
                   {dadosPaginados.map((item, index) => (
                     <tr
                       key={index}
-                      className={`text-sm transition-colors ${
+                      className={`border-t border-gray-100 transition-colors hover:bg-indigo-50/40 ${
                         titulosSelecionados.has(chaveTitulo(item))
-                          ? 'bg-red-50'
+                          ? 'bg-indigo-50/70'
                           : ''
                       }`}
                     >
@@ -2249,7 +2213,7 @@ const ContasPagarFranquias = () => {
                           type="checkbox"
                           checked={titulosSelecionados.has(chaveTitulo(item))}
                           onChange={() => toggleSelecionarTitulo(item)}
-                          className="w-4 h-4 rounded border-gray-300 accent-red-600 cursor-pointer"
+                          className="mb-0 h-4 w-4 cursor-pointer rounded border-gray-300 p-0 accent-[#000638]"
                         />
                       </td>
                       <td className="text-left text-gray-900 px-2 py-2">
@@ -2270,7 +2234,7 @@ const ContasPagarFranquias = () => {
                       <td className="text-center text-gray-900 px-2 py-2">
                         {formatDateBR(item.dt_liq)}
                       </td>
-                      <td className="text-center font-semibold text-green-600 px-2 py-2">
+                      <td className="text-right font-semibold tabular-nums text-[#000638] px-2 py-2">
                         {(parseFloat(item.vl_fatura) || 0).toLocaleString(
                           'pt-BR',
                           {
@@ -2279,7 +2243,7 @@ const ContasPagarFranquias = () => {
                           },
                         )}
                       </td>
-                      <td className="text-center font-semibold text-blue-600 px-2 py-2">
+                      <td className="text-right font-semibold tabular-nums text-emerald-700 px-2 py-2">
                         {(parseFloat(item.vl_pago) || 0).toLocaleString(
                           'pt-BR',
                           {
@@ -2310,7 +2274,7 @@ const ContasPagarFranquias = () => {
                                   <button
                                     onClick={() => copiarCodigoBarras(item)}
                                     disabled={acaoLinha === `${chaveLinha(item)}:codigo`}
-                                    className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-colors disabled:opacity-50 ${copiadoChave === chaveLinha(item) ? 'bg-green-100 border-green-400 text-green-800' : 'bg-gray-100 hover:bg-gray-200 border-gray-300 text-gray-800'}`}
+                                    className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold ring-1 transition-colors disabled:opacity-50 ${copiadoChave === chaveLinha(item) ? 'bg-emerald-50 text-emerald-800 ring-emerald-300' : 'bg-white text-[#000638] ring-gray-300 hover:bg-gray-50'}`}
                                     title="Copiar a linha digitável do boleto (Pagar.me)"
                                   >
                                     <Copy size={12} weight="bold" />
@@ -2319,7 +2283,7 @@ const ContasPagarFranquias = () => {
                                   <button
                                     onClick={() => baixarBoletoLinha(item)}
                                     disabled={acaoLinha === `${chaveLinha(item)}:boleto`}
-                                    className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-green-600 hover:bg-green-700 text-white disabled:opacity-50 transition-colors"
+                                    className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#000638] px-2 text-[11px] font-semibold text-white hover:bg-[#000638]/90 disabled:opacity-50 transition-colors"
                                     title="Baixar o boleto da Pagar.me (inclui R$ 2,99). Sem o acréscimo, use o Pix."
                                   >
                                     <FileArrowDown size={12} weight="bold" />
@@ -2330,7 +2294,7 @@ const ContasPagarFranquias = () => {
                               <button
                                 onClick={() => gerarPixLinha(item)}
                                 disabled={acaoLinha === `${chaveLinha(item)}:pix`}
-                                className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 transition-colors"
+                                className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 px-2 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors"
                                 title="Gera um Pix do valor do título, sem o acréscimo de R$ 2,99 do boleto"
                               >
                                 {acaoLinha === `${chaveLinha(item)}:pix` ? '...' : 'Pix'}
@@ -2340,23 +2304,13 @@ const ContasPagarFranquias = () => {
                           <button
                             onClick={() => baixarNfLinha(item)}
                             disabled={acaoLinha === `${chaveLinha(item)}:nf`}
-                            className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 transition-colors"
+                            className="inline-flex h-7 items-center gap-1 rounded-lg bg-white px-2 text-[11px] font-semibold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50 disabled:opacity-50 transition-colors"
                             title="Baixar a nota fiscal (DANFE) deste título"
                           >
                             <FilePdf size={12} weight="bold" />
                             {acaoLinha === `${chaveLinha(item)}:nf` ? '...' : 'NF'}
                           </button>
                         </div>
-                      </td>
-                      <td className="text-center px-2 py-2">
-                        <button
-                          onClick={() => abrirObsFatura(item)}
-                          className="flex items-center justify-center gap-1 px-3 py-1.5 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors text-xs mx-auto font-medium"
-                          title="Ver observações"
-                        >
-                          <Eye size={14} weight="bold" />
-                          Detalhar
-                        </button>
                       </td>
                     </tr>
                   ))}
