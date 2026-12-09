@@ -6,20 +6,22 @@
 //
 //   • ACESSO TOTAL (todas as páginas, todas as empresas, sempre):
 //       perfil owner, admin ou financeiro (role 'user'), ou setor FINANCEIRO / RH
-//   • VAREJO .......... HeadCoach › Varejo, Caixa, Transações, Clientes, Estoque
-//                       + Comercial › Varejo (empresa: a loja de cadastro)
-//   • EXPEDIÇÃO ....... HeadCoach › Caixa, Transações, Clientes, Expedição, Estoque
-//   • MULTIMARCAS / REVENDA: toda a aba Comercial (menos New Forecast),
-//                       Transações, Clientes
+//   (menu reorganizado em 09/12/2026: as áreas do HeadCoach ficam soltas no menu e
+//    as telas do TOTVS — Financeiro, Comercial, Marketing, Minha Franquia — na aba TOTVS)
+//   • VAREJO .......... Varejo, Caixa, Transações, Clientes, Estoque
+//                       + TOTVS › Comercial › Varejo (empresa: a loja de cadastro)
+//   • EXPEDIÇÃO ....... Caixa, Transações, Clientes, Expedição, Estoque
+//   • MULTIMARCAS ..... área Multimarcas + TOTVS › Comercial, Transações, Clientes
+//   • REVENDA ......... área Revenda + TOTVS › Comercial, Transações, Clientes
 //   • MULTIMARCAS ..... + SPC (Consulta SPC e Negativação de Inadimplentes — Yago, 07/12/2026)
 //   • FRANQUIAS (perfil franquias): Minha Franquia + Ranking Faturamento
 //   • DEMAIS .......... Solicitações Crosby, Minhas Solicitações, Marketing,
 //                       Transações, Ranking Faturamento, Minha Franquia
 //   • Todos: Home e Painel do Usuário.
 //   • FORMULÁRIO DE SOLICITAÇÕES: todos os usuários, MENOS franquia (Yago, 07/12/2026).
-//   • NEW FORECAST SÓ CONSULTA: setores VAREJO, REVENDA, MULTIMARCAS e CENTRAL DE
-//     FRANQUIAS veem a página, sem alterar nada (Yago, 07/12/2026). Quem tem acesso
-//     total continua editando (soConsultaNewForecast).
+//   • NEW FORECAST SÓ CONSULTA: setores VAREJO, REVENDA, MULTIMARCAS, EXPEDIÇÃO e
+//     CENTRAL DE FRANQUIAS veem a página, sem alterar nada (Yago, 07/12/2026; Expedição
+//     em 09/12/2026). Quem tem acesso total continua editando (soConsultaNewForecast).
 //   • DESEMPENHO DOS VENDEDORES: além do setor VAREJO (vem no HeadCoach › Varejo) e
 //     de quem tem acesso total, os perfis Gerente (manager) e vendedor (Yago, 08/12/2026).
 //     As lojas que cada um vê seguem a regra da API (utils/empresasUsuario.js).
@@ -60,7 +62,7 @@ const paginasDe = (itens) => {
   andar(Array.isArray(itens) ? itens : [itens]);
   return out;
 };
-/** Páginas de uma área do menu HeadCoach (Caixa, Transações, Clientes…). */
+/** Páginas de uma área do HeadCoach no menu (Caixa, Transações, Clientes, Varejo, Multimarcas, Revenda…). */
 const hc = (nome) => paginasDe(headcoach.filter((i) => i.name === nome));
 const comercialVarejo = () => paginasDe(comercialItems.filter((i) => i.name === 'Varejo'));
 // Solicitações Crosby: a tela de solicitações, o formulário e as minhas solicitações
@@ -78,7 +80,7 @@ export const PERFIS_DESEMPENHO = ['manager', 'vendedor'];
 export const PERFIS_TOTAL = ['owner', 'admin', 'user'];
 export const SETORES_TOTAL = ['FINANCEIRO', 'RH', 'DP-RH'];
 // New Forecast só para consulta (Yago, 07/12/2026)
-export const SETORES_NEW_FORECAST_CONSULTA = ['VAREJO', 'REVENDA', 'MULTIMARCAS', 'CENTRAL DE FRANQUIAS'];
+export const SETORES_NEW_FORECAST_CONSULTA = ['VAREJO', 'REVENDA', 'MULTIMARCAS', 'EXPEDICAO', 'CENTRAL DE FRANQUIAS'];
 
 export const MODELOS_ACESSO = [
   {
@@ -105,11 +107,19 @@ export const MODELOS_ACESSO = [
     setores: ['EXPEDICAO'],
     paginas: [...BASE, ...hc('Caixa'), ...hc('Transações'), ...hc('Clientes'), ...hc('Expedição'), ...hc('Estoque'), FORMULARIO],
   },
+  // Multimarcas e Revenda: cada setor com a sua área do menu (Yago, 09/12/2026) e,
+  // como antes, as telas do TOTVS › Comercial. O New Forecast vem só para consulta.
   {
-    id: 'revenda_multimarcas',
-    nome: 'Multimarcas / Revenda',
-    setores: ['MULTIMARCAS', 'REVENDA'],
-    paginas: [...BASE, ...paginasDe(comercialItems).filter((p) => p !== '/new-forecast'), ...hc('Transações'), ...hc('Clientes'), FORMULARIO],
+    id: 'multimarcas',
+    nome: 'Multimarcas',
+    setores: ['MULTIMARCAS'],
+    paginas: [...BASE, ...hc('Multimarcas'), ...paginasDe(comercialItems), ...hc('Transações'), ...hc('Clientes'), FORMULARIO],
+  },
+  {
+    id: 'revenda',
+    nome: 'Revenda',
+    setores: ['REVENDA'],
+    paginas: [...BASE, ...hc('Revenda'), ...paginasDe(comercialItems), ...hc('Transações'), ...hc('Clientes'), FORMULARIO],
   },
   // Saldo Cliente SÓ CONSULTA (Yago, 08/12/2026): os botões de gerar crédito, transferir,
   // zerar e reativar são só de owner/admin (HcSaldosClientes.jsx e a API).

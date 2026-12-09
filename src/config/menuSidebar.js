@@ -3,6 +3,12 @@
 // a regra de acessos por setor (config/modelosAcesso.js) ler as páginas de cada
 // área direto do menu: página nova numa área entra sozinha no acesso de quem
 // tem aquela área.
+// REORGANIZAÇÃO (Yago, 09/12/2026): a aba HeadCoach saiu — Caixa, Transações,
+// Clientes, Financeiro, Varejo, Multimarcas, Revenda, Expedição, Estoque e API
+// HeadCoach ficam soltos no menu; Financeiro, Comercial, Marketing e Minha
+// Franquia antigos (telas do TOTVS) foram para a aba TOTVS. A ordem do menu é a
+// lista `menuPrincipal` (no fim do arquivo), lida pelo Sidebar e pelo
+// Gerenciador de Acessos.
 // ============================================================================
 import {
   ShieldCheck,
@@ -73,9 +79,11 @@ import {
   Warning,
 } from '@phosphor-icons/react';
 
+// Compras & Manutenção e Transferências de Mercadoria saíram daqui (Yago, 09/12/2026):
+// Transferências fica em Expedição; Compras & Manutenção só fora do menu.
 export const solicitacoesCrosby = [
   {
-    name: 'Solicitações Crosby',
+    name: 'Solicitações',
     href: '/solicitacoes-crosby',
     icon: ClipboardText,
     color: 'text-orange-600',
@@ -93,22 +101,10 @@ export const solicitacoesCrosby = [
     color: 'text-indigo-600',
   },
   {
-    name: 'Compras & Manutenção',
-    href: '/solicitacoes-crosby/compras-manutencao',
-    icon: ShoppingCart,
-    color: 'text-blue-600',
-  },
-  {
     name: 'Devoluções de Mercadoria',
     href: '/devolucoes-mercadoria',
     icon: ArrowUUpLeft,
     color: 'text-rose-600',
-  },
-  {
-    name: 'Transferências de Mercadoria',
-    href: '/transferencias-mercadoria',
-    icon: ArrowsLeftRight,
-    color: 'text-sky-600',
   },
   {
     name: 'Chamados Dryland',
@@ -396,13 +392,6 @@ export const multimarcas = [
     icon: Warning,
     color: 'text-rose-600',
   },
-  // Desempenho dos vendedores de multimarcas, com faturamento por UF (Yago, 09/12/2026)
-  {
-    name: 'Desempenho Vendedores',
-    href: '/multimarcas/desempenho-vendedores',
-    icon: ChartLineUp,
-    color: 'text-purple-600',
-  },
 ];
 
 export const tecnologiaItems = [
@@ -417,18 +406,6 @@ export const tecnologiaItems = [
     href: '/tecnologia/inventario-patrimonio',
     icon: Package,
     color: 'text-indigo-600',
-  },
-  {
-    name: 'Orçamento RFID',
-    href: '/tecnologia/orcamento-rfid',
-    icon: Tag,
-    color: 'text-purple-600',
-  },
-  {
-    name: 'PDV Crosby',
-    href: '/tecnologia/pdv-crosby',
-    icon: Storefront,
-    color: 'text-emerald-600',
   },
   {
     name: 'PDV — Aparelhos',
@@ -550,8 +527,10 @@ export const minhaFranquiaItem = {
 };
 
 // HEADCOACH: dados do próprio HeadCoach, sem o TOTVS (etapa a etapa da saída do TOTVS).
-// Ordem pedida pelo Yago em 13/11/2026: Caixa, Transações, Financeiro, Expedição, Varejo.
-// Expedição e Varejo repetem aqui os links das seções de mesmo nome.
+// Desde 09/12/2026 cada área fica solta no menu (a aba HeadCoach saiu); a ordem
+// do menu é a de `menuPrincipal`. Telas repetidas em mais de uma área (Clientes,
+// Saldo Clientes, New Forecast, Balanço RFID…) são a mesma página e a mesma
+// permissão. `headcoach` continua com as áreas para a regra de acessos (hc(nome)).
 export const headcoach = [
   {
     name: 'Caixa',
@@ -581,11 +560,39 @@ export const headcoach = [
     color: 'text-indigo-600',
   },
   {
+    name: 'Transações',
+    href: '/headcoach/transacoes',
+    icon: ListMagnifyingGlass,
+    color: 'text-indigo-600',
+  },
+  {
+    // cadastro de clientes: consulta por código, nome, fantasia, CPF/CNPJ com a ficha completa (Yago, 27/11/2026)
+    // e o CADASTRAR CLIENTE, que veio do menu Clientes antigo (Yago, 03/12/2026)
+    name: 'Clientes',
+    href: '/headcoach/clientes',
+    icon: AddressBook,
+    color: 'text-indigo-600',
+  },
+  {
+    // Financeiro (Yago, 09/12/2026): Contas a Pagar, Contas a Receber, Fiscal (com DRE e Corte de Custos),
+    // Conciliação, Dr Ygor e Cancelamento de Transações. Autorizações e Vouchers seguem aqui.
     name: 'Financeiro',
     href: '#',
     icon: Money,
     color: 'text-indigo-600',
     children: [
+      // Contas a Pagar do HeadCoach num grupo só (Yago, 26/11/2026): liberação, consulta e as contas fixas das lojas
+      {
+        name: 'Contas a Pagar',
+        href: '#',
+        icon: Receipt,
+        color: 'text-indigo-600',
+        children: [
+          { name: 'Liberação', href: '/headcoach/liberacao-pagamento', icon: CurrencyDollar, color: 'text-indigo-600' },
+          { name: 'Consulta', href: '/headcoach/contas-pagar', icon: Receipt, color: 'text-indigo-600' },
+          { name: 'Contas Fixas das Lojas', href: '/headcoach/contas-fixas-lojas', icon: Storefront, color: 'text-indigo-600' },
+        ],
+      },
       // Contas a Receber num grupo só (Yago, 02/12/2026): consulta, saldo do cliente, liberação de desconto e limite de clientes
       {
         name: 'Contas a Receber',
@@ -628,25 +635,6 @@ export const headcoach = [
           },
         ],
       },
-      // Contas a Pagar do HeadCoach num grupo só (Yago, 26/11/2026): liberação, consulta e as contas fixas das lojas
-      {
-        name: 'Contas a Pagar',
-        href: '#',
-        icon: Receipt,
-        color: 'text-indigo-600',
-        children: [
-          { name: 'Liberação', href: '/headcoach/liberacao-pagamento', icon: CurrencyDollar, color: 'text-indigo-600' },
-          { name: 'Consulta', href: '/headcoach/contas-pagar', icon: Receipt, color: 'text-indigo-600' },
-          { name: 'Contas Fixas das Lojas', href: '/headcoach/contas-fixas-lojas', icon: Storefront, color: 'text-indigo-600' },
-        ],
-      },
-      { name: 'Cancelamento de Transação', href: '/headcoach/cancelamento-transacao', icon: Prohibit, color: 'text-rose-600' },
-      // Vouchers (Yago, 04/12/2026): voucher em R$ para o cliente, usado como desconto no PDV Crosby
-      { name: 'Vouchers', href: '/headcoach/vouchers', icon: Ticket, color: 'text-amber-600' },
-      // Link de Pagamento (Yago, 05/12/2026): vendedor gera link Pagar.me (FERREIRA) PIX ou cartão até 6x e acompanha o pagamento
-      { name: 'Link de Pagamento', href: '/headcoach/link-pagamento', icon: LinkSimple, color: 'text-emerald-600' },
-      // Autorizações (Yago, 04/12/2026): pedidos das lojas (desconto, cancelamento, caixa, faturamento) no lugar da senha via AnyDesk
-      { name: 'Autorizações', href: '/headcoach/autorizacoes', icon: ShieldCheck, color: 'text-indigo-600' },
       // Fiscal (Yago, 01/12/2026): todas as notas do HeadCoach por loja, XML em .zip e autorizar a nota que deu erro
       {
         name: 'Fiscal',
@@ -671,27 +659,28 @@ export const headcoach = [
             ],
           },
           { name: 'Impostos', href: '/fiscal/impostos', icon: Scales, color: 'text-indigo-600' },
+
+          // DRE e Corte de custo dentro do Fiscal (Yago, 09/12/2026); o Forecast da DRE junto do DRE
+          {
+            name: 'DRE',
+            href: '#',
+            icon: ChartBar,
+            color: 'text-indigo-600',
+            children: [
+              { name: 'DRE Gerencial', href: '/dre', icon: ChartBar, color: 'text-indigo-600' },
+              { name: 'Visão Geral', href: '/despesas-gerais/visao-geral', icon: ChartPieSlice, color: 'text-indigo-600' },
+              { name: 'DRE Analítica', href: '/despesas-gerais/dre-analitica', icon: FileText, color: 'text-indigo-600' },
+              { name: 'Análise Horizontal', href: '/despesas-gerais/analise-horizontal', icon: TrendUp, color: 'text-indigo-600' },
+              { name: 'Análise Vertical', href: '/despesas-gerais/analise-vertical', icon: ChartBar, color: 'text-indigo-600' },
+              { name: 'Correções DRE', href: '/despesas-gerais/correcoes', icon: ClipboardText, color: 'text-indigo-600' },
+              { name: 'Corte de Custo', href: '/despesas-gerais/corte', icon: Target, color: 'text-indigo-600' },
+              { name: 'Auditoria', href: '/despesas-gerais/auditoria', icon: Scales, color: 'text-indigo-600' },
+              { name: 'Forecast', href: '/forecast', icon: ChartLineUp, color: 'text-indigo-600' },
+            ],
+          },
+          { name: 'Corte de Custos', href: '/forecast-corte', icon: Knife, color: 'text-indigo-600' },
         ],
       },
-      // DRE, Forecast e Corte de custo também vieram do menu Financeiro antigo (Yago, 03/12/2026)
-      {
-        name: 'DRE',
-        href: '#',
-        icon: ChartBar,
-        color: 'text-indigo-600',
-        children: [
-          { name: 'DRE Gerencial', href: '/dre', icon: ChartBar, color: 'text-indigo-600' },
-          { name: 'Visão Geral', href: '/despesas-gerais/visao-geral', icon: ChartPieSlice, color: 'text-indigo-600' },
-          { name: 'DRE Analítica', href: '/despesas-gerais/dre-analitica', icon: FileText, color: 'text-indigo-600' },
-          { name: 'Análise Horizontal', href: '/despesas-gerais/analise-horizontal', icon: TrendUp, color: 'text-indigo-600' },
-          { name: 'Análise Vertical', href: '/despesas-gerais/analise-vertical', icon: ChartBar, color: 'text-indigo-600' },
-          { name: 'Correções DRE', href: '/despesas-gerais/correcoes', icon: ClipboardText, color: 'text-indigo-600' },
-          { name: 'Corte de Custo', href: '/despesas-gerais/corte', icon: Target, color: 'text-indigo-600' },
-          { name: 'Auditoria', href: '/despesas-gerais/auditoria', icon: Scales, color: 'text-indigo-600' },
-        ],
-      },
-      { name: 'Forecast', href: '/forecast', icon: ChartLineUp, color: 'text-indigo-600' },
-      { name: 'Corte de custo', href: '/forecast-corte', icon: Knife, color: 'text-indigo-600' },
       // Conciliação e Dr Ygor (extratos da clínica parceira) também vieram do menu Financeiro antigo (Yago, 03/12/2026)
       {
         name: 'Conciliação',
@@ -713,6 +702,63 @@ export const headcoach = [
         color: 'text-indigo-600',
         children: [{ name: 'Extratos Bancários', href: '/dr-ygor/extratos-bancarios', icon: Wallet, color: 'text-indigo-600' }],
       },
+      { name: 'Cancelamento de Transações', href: '/headcoach/cancelamento-transacao', icon: Prohibit, color: 'text-rose-600' },
+      // Autorizações (Yago, 04/12/2026): pedidos das lojas (desconto, cancelamento, caixa, faturamento, bonificação) no lugar da senha via AnyDesk
+      { name: 'Autorizações', href: '/headcoach/autorizacoes', icon: ShieldCheck, color: 'text-indigo-600' },
+      // Vouchers (Yago, 04/12/2026): voucher em R$ para o cliente, usado como desconto no PDV Crosby
+      { name: 'Vouchers', href: '/headcoach/vouchers', icon: Ticket, color: 'text-amber-600' },
+    ],
+  },
+  {
+    // Varejo (Yago, 09/12/2026)
+    name: 'Varejo',
+    href: '#',
+    icon: Storefront,
+    color: 'text-indigo-600',
+    children: [
+      { name: 'PDV Crosby', href: '/tecnologia/pdv-crosby', icon: Storefront, color: 'text-emerald-600' },
+      // valor, vendas, peças, PA, ticket médio e PMPV de cada vendedor das lojas, por mês (sem a 99)
+      { name: 'Desempenho de Vendedores', href: '/headcoach/varejo/desempenho-vendedores', icon: ChartLineUp, color: 'text-indigo-600' },
+      { name: 'Cancelamento de Transações', href: '/headcoach/cancelamento-transacao', icon: Prohibit, color: 'text-rose-600' },
+      // Link de Pagamento (Yago, 05/12/2026): vendedor gera link Pagar.me (FERREIRA) PIX ou cartão até 6x e acompanha o pagamento
+      { name: 'Link de Pagamento', href: '/headcoach/link-pagamento', icon: LinkSimple, color: 'text-emerald-600' },
+      { name: 'Clientes', href: '/headcoach/clientes', icon: AddressBook, color: 'text-indigo-600' },
+      { name: 'Saldo Clientes (Consulta)', href: '/headcoach/saldos-clientes', icon: Wallet, color: 'text-indigo-600' },
+      // a loja manda mercadoria para outra loja ativa (leitor RFID, nota pela loja de origem)
+      { name: 'Transferência entre Lojas', href: '/varejo/transferencia-lojas', icon: ArrowsLeftRight, color: 'text-sky-600' },
+      { name: 'Recebimento de Transferência', href: '/varejo/recebimento-mercadoria', icon: Truck, color: 'text-emerald-600' },
+      { name: 'Balanço RFID', href: '/balanco-rfid/arquivos', icon: Broadcast, color: 'text-indigo-600' },
+    ],
+  },
+  {
+    // Multimarcas (Yago, 09/12/2026)
+    name: 'Multimarcas',
+    href: '#',
+    icon: Buildings,
+    color: 'text-purple-600',
+    children: [
+      { name: 'Inadimplência Multimarcas', href: '/inadimplentes-multimarcas', icon: Warning, color: 'text-rose-600' },
+      // faturamento, PA, TM, PMPV e faturamento por UF de cada vendedor, venda a venda
+      { name: 'Desempenho Vendedores Multimarcas', href: '/multimarcas/desempenho-vendedores', icon: ChartLineUp, color: 'text-purple-600' },
+      { name: 'Clientes', href: '/headcoach/clientes', icon: AddressBook, color: 'text-indigo-600' },
+      { name: 'Análise de Crédito', href: '/analise-credito-mtm', icon: ChartLineUp, color: 'text-emerald-600' },
+      { name: 'Saldo Clientes (Consulta)', href: '/headcoach/saldos-clientes', icon: Wallet, color: 'text-indigo-600' },
+      { name: 'New Forecast (Consulta)', href: '/new-forecast', icon: ChartBar, color: 'text-fuchsia-600' },
+    ],
+  },
+  {
+    // Revenda (Yago, 09/12/2026)
+    name: 'Revenda',
+    href: '#',
+    icon: Package,
+    color: 'text-orange-600',
+    children: [
+      { name: 'Inadimplência Revenda', href: '/inadimplentes-revenda', icon: Warning, color: 'text-rose-600' },
+      { name: 'Desempenho Vendedores Revenda', href: '/revenda/desempenho-vendedores', icon: ChartLineUp, color: 'text-orange-600' },
+      { name: 'Clientes', href: '/headcoach/clientes', icon: AddressBook, color: 'text-indigo-600' },
+      { name: 'Análise de Crédito', href: '/analise-credito-mtm', icon: ChartLineUp, color: 'text-emerald-600' },
+      { name: 'Saldo Clientes (Consulta)', href: '/headcoach/saldos-clientes', icon: Wallet, color: 'text-indigo-600' },
+      { name: 'New Forecast (Consulta)', href: '/new-forecast', icon: ChartBar, color: 'text-fuchsia-600' },
     ],
   },
   {
@@ -735,17 +781,8 @@ export const headcoach = [
           { name: 'Faturamento', href: '/expedicao/brejinho/faturamento', icon: Receipt, color: 'text-amber-600' },
         ],
       },
-    ],
-  },
-  {
-    name: 'Varejo',
-    href: '#',
-    icon: Storefront,
-    color: 'text-indigo-600',
-    children: [
-      { name: 'PDV Crosby', href: '/tecnologia/pdv-crosby', icon: Storefront, color: 'text-emerald-600' },
-      // valor, vendas, peças, PA, ticket médio e PMPV de cada vendedor das lojas, por mês (sem a 99)
-      { name: 'Desempenho dos Vendedores', href: '/headcoach/varejo/desempenho-vendedores', icon: ChartLineUp, color: 'text-indigo-600' },
+      { name: 'Balanço RFID', href: '/balanco-rfid/arquivos', icon: Broadcast, color: 'text-indigo-600' },
+      { name: 'New Forecast (Consulta)', href: '/new-forecast', icon: ChartBar, color: 'text-fuchsia-600' },
     ],
   },
   {
@@ -801,4 +838,44 @@ export const comercialItems = [
     children: multimarcas,
   },
 
+];
+
+// ── TOTVS (Yago, 09/12/2026): as abas antigas Financeiro, Comercial, Marketing e
+// Minha Franquia (telas do TOTVS) numa aba só.
+export const totvsItem = {
+  name: 'TOTVS',
+  href: '#',
+  icon: Database,
+  color: 'text-slate-600',
+  children: [
+    { name: 'Financeiro', href: '#', icon: Money, color: 'text-emerald-600', children: financeiro },
+    { name: 'Comercial', href: '#', icon: ShoppingCart, color: 'text-blue-600', children: comercialItems },
+    { name: 'Marketing', href: '#', icon: Megaphone, color: 'text-pink-600', children: marketing },
+    minhaFranquiaItem,
+  ],
+};
+
+const areaHc = (nome) => headcoach.find((a) => a.name === nome);
+
+// ORDEM DO MENU LATERAL (Yago, 09/12/2026) — o Sidebar desenha nesta ordem (depois
+// da Home) e o Gerenciador de Acessos monta as seções com ela. `divisor` = linha.
+export const menuPrincipal = [
+  areaHc('Caixa'),
+  areaHc('Transações'),
+  areaHc('Clientes'),
+  { name: 'Solicitações Crosby', href: '#', icon: ClipboardText, color: 'text-orange-600', children: solicitacoesCrosby },
+  areaHc('Financeiro'),
+  areaHc('Varejo'),
+  areaHc('Multimarcas'),
+  areaHc('Revenda'),
+  areaHc('Expedição'),
+  areaHc('Estoque'),
+  areaHc('API HeadCoach'),
+  { divisor: true },
+  totvsItem,
+  { divisor: true },
+  { name: 'Ranking Faturamento', href: '/ranking-faturamento', icon: Trophy, color: 'text-yellow-600' },
+  { divisor: true },
+  { name: 'Tecnologia', href: '#', icon: Cpu, color: 'text-cyan-600', children: tecnologiaItems },
+  { name: 'Administração', href: '#', icon: Shield, color: 'text-red-600', children: adminItems },
 ];

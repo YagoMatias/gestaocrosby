@@ -4,16 +4,7 @@ import { usePermissions } from '../hooks/usePermissions';
 import { getSetoresComMembros } from '../services/setoresService';
 import { USER_ROLE_LABELS } from '../config/constants';
 import { MODELOS_ACESSO, modelosDosSetores } from '../config/modelosAcesso';
-import {
-  headcoach,
-  solicitacoesCrosby,
-  financeiro,
-  comercialItems,
-  marketing,
-  minhaFranquiaItem,
-  tecnologiaItems,
-  adminItems,
-} from '../config/menuSidebar';
+import { menuPrincipal } from '../config/menuSidebar';
 import {
   Card,
   CardContent,
@@ -615,22 +606,14 @@ const montarNo = (it, chave) => {
 };
 const pathsDoNo = (no) => (no.path ? [no.path] : [...new Set(no.filhos.flatMap(pathsDoNo))]);
 
+// Desde 09/12/2026 as seções são as áreas de menuPrincipal (Caixa, Transações,
+// Clientes, Solicitações Crosby, Financeiro, Varejo, Multimarcas, Revenda,
+// Expedição, Estoque, API HeadCoach, TOTVS, Ranking, Tecnologia, Administração).
+// Área que é uma página só (Transações, Clientes, Ranking…) vira seção com ela.
 const SECOES_MENU = [
   { name: 'Principal', children: [{ name: 'Home', href: '/home' }, { name: 'Painel do Usuário', href: '/user-panel' }] },
-  { name: 'HeadCoach', children: headcoach },
-  { name: 'Solicitações Crosby', children: solicitacoesCrosby },
-  { name: 'Financeiro', children: financeiro },
-  { name: 'Comercial', children: comercialItems },
-  { name: 'Marketing', children: marketing },
-  { name: minhaFranquiaItem.name, children: [minhaFranquiaItem] },
-  { name: 'Ranking Faturamento', children: [{ name: 'Ranking Faturamento', href: '/ranking-faturamento' }] },
-  { name: 'Tecnologia', children: tecnologiaItems },
-  { name: 'Administração', children: adminItems },
+  ...menuPrincipal.filter((it) => !it.divisor).map((it) => ({ name: it.name, children: Array.isArray(it.children) ? it.children : [it] })),
 ].map((sec, i) => montarNo(sec, `s${i}`));
-// Minha Franquia: a seção é a própria pasta (sem um nível repetido)
-SECOES_MENU.forEach((no) => {
-  if (no.filhos.length === 1 && !no.filhos[0].path && no.filhos[0].nome === no.nome) no.filhos = no.filhos[0].filhos;
-});
 
 const PATHS_DO_MENU = new Set(SECOES_MENU.flatMap(pathsDoNo));
 const FORA_DO_MENU = PAGINAS_CADASTRADAS.filter((p, i, a) => !PATHS_DO_MENU.has(p.path) && a.findIndex((x) => x.path === p.path) === i);

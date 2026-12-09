@@ -192,6 +192,8 @@ const HcEstoque = lazy(() => import('./pages/HcEstoque'));
 const HcKardex = lazy(() => import('./pages/HcKardex'));
 const HcDesempenhoVendedores = lazy(() => import('./pages/HcDesempenhoVendedores'));
 const MtmDesempenhoVendedores = lazy(() => import('./pages/MtmDesempenhoVendedores'));
+// mesma tela do desempenho de multimarcas, com os vendedores de REVENDA (Yago, 09/12/2026)
+const RevendaDesempenhoVendedores = (props) => <MtmDesempenhoVendedores key="revenda" {...props} canal="revenda" />;
 const HcMapaRfid = lazy(() => import('./pages/HcMapaRfid'));
 const EstoqueDryland = lazy(() => import('./pages/EstoqueDryland'));
 const HcCaixaAbertura = (props) => <HcCaixa {...props} etapa="abertura" />;
@@ -372,6 +374,7 @@ const protectedRoutes = [
   { path: '/headcoach/kardex', component: HcKardex },
   { path: '/headcoach/varejo/desempenho-vendedores', component: HcDesempenhoVendedores },
   { path: '/multimarcas/desempenho-vendedores', component: MtmDesempenhoVendedores },
+  { path: '/revenda/desempenho-vendedores', component: RevendaDesempenhoVendedores },
   { path: '/headcoach/mapa-rfid', component: HcMapaRfid },
   { path: '/headcoach/estoque-dryland', component: EstoqueDryland },
   { path: '/headcoach/api', component: HcApiDocs },

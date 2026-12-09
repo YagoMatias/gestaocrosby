@@ -1,17 +1,19 @@
 // ============================================================================
-// COMERCIAL › MULTIMARCAS › DESEMPENHO VENDEDORES (Yago, 09/12/2026)
-// Uma linha por vendedor de multimarcas: faturamento, PA, ticket médio, PMPV,
+// MULTIMARCAS / REVENDA › DESEMPENHO VENDEDORES (Yago, 09/12/2026)
+// A mesma tela para os dois canais (prop `canal`: 'multimarcas' | 'revenda').
+// Uma linha por vendedor do canal: faturamento, PA, ticket médio, PMPV,
 // qtd. de vendas, qtd. de peças e o faturamento por ESTADO (UF) do cliente.
 // Clicar no vendedor abre, embaixo da linha, venda a venda (ou cliente a
 // cliente) com a cidade e a UF de cada cliente.
-// Vendedores = canal MULTIMARCAS do New Forecast: RAFAEL (21), DAVID (26),
-// ARTHUR (259) e YAGO (241, desde 06/10/2026). JHEMYSON é REVENDA e não entra.
+// Vendedores = os do canal no New Forecast. MULTIMARCAS: RAFAEL (21), DAVID (26),
+// ARTHUR (259) e YAGO (241, desde 06/10/2026). REVENDA: 161, 165, YAGO (241, até
+// 05/10/2026) e JHEMYSON (40, desde 01/11/2026, sem os clientes franquia).
 // O faturamento é a mesma conta do New Forecast (bate com o canal). A busca é
 // pesada: a tela pede um mês por vez e mostra o andamento. Até 365 dias.
 //   PA   = peças ÷ vendas
 //   TM   = valor ÷ vendas (ticket médio)
 //   PMPV = valor ÷ peças (preço médio do produto vendido)
-// API: GET /api/hc/vendedores/mtm (services/hcDesempenhoMtm.js)
+// API: GET /api/hc/vendedores/mtm e /revenda (services/hcDesempenhoMtm.js)
 // ============================================================================
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ChartLineUp, MagnifyingGlass, Spinner, Funnel, ArrowDown, ArrowUp, Users, CurrencyDollar, Receipt, TShirt, Tote, ShoppingCart, Tag, CaretRight, CaretDown, MapPin } from '@phosphor-icons/react';
@@ -19,7 +21,10 @@ import PageTitle from '../components/ui/PageTitle';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '../components/ui/cards';
 import { apiJson } from '../utils/apiAuth';
 
-const API = '/api/hc/vendedores/mtm';
+const CANAIS = {
+  multimarcas: { api: '/api/hc/vendedores/mtm', nome: 'Multimarcas', titulo: 'Desempenho Vendedores Multimarcas', forecast: 'MULTIMARCAS' },
+  revenda: { api: '/api/hc/vendedores/revenda', nome: 'Revenda', titulo: 'Desempenho Vendedores Revenda', forecast: 'REVENDA' },
+};
 const MAX_DIAS = 365;
 const SEM_UF = 'S/UF';
 const labelCls = 'block text-xs font-semibold mb-0.5 text-[#000638]';
@@ -80,7 +85,8 @@ const COLUNAS = [
   { k: 'pecas', rot: 'Qtd. peças', fmt: fmtInt, cor: 'text-gray-800', icone: TShirt, card: ['text-indigo-600', 'text-indigo-700'], desc: 'Peças vendidas' },
 ];
 
-const MtmDesempenhoVendedores = () => {
+const MtmDesempenhoVendedores = ({ canal = 'multimarcas' }) => {
+  const C = CANAIS[canal] || CANAIS.multimarcas;
   const [de, setDe] = useState(() => `${dia().slice(0, 8)}01`);
   const [ate, setAte] = useState(() => dia());
   const [d, setD] = useState(null); // { de, ate, vendedores, vendas, falhas }
@@ -118,7 +124,7 @@ const MtmDesempenhoVendedores = () => {
           const m = meses[i];
           setAndamento({ atual: i + 1, total: meses.length, mes: m.mes });
           try {
-            const j = await apiJson(`${API}?${new URLSearchParams({ de: m.de, ate: m.ate }).toString()}`);
+            const j = await apiJson(`${C.api}?${new URLSearchParams({ de: m.de, ate: m.ate }).toString()}`);
             vendas.push(...(j.data?.vendas || []));
             if (j.data?.vendedores?.length) vendedores = j.data.vendedores;
           } catch (err) {
@@ -137,7 +143,7 @@ const MtmDesempenhoVendedores = () => {
         }
       }
     },
-    [de, ate],
+    [de, ate, C.api],
   );
 
   const linhas = useMemo(() => {
@@ -150,7 +156,7 @@ const MtmDesempenhoVendedores = () => {
     return d.vendedores
       .map((vd) => {
         const vs = grupos.get(vd.code) || [];
-        return { code: vd.code, nome: vd.nome, desde: vd.desde, vendas: vs, t: somar(vs), uf: porUf(vs) };
+        return { code: vd.code, nome: vd.nome, desde: vd.desde, ate: vd.ate, vendas: vs, t: somar(vs), uf: porUf(vs) };
       })
       .filter((l) => l.vendas.length);
   }, [d]);
@@ -298,7 +304,7 @@ const MtmDesempenhoVendedores = () => {
 
   return (
     <div className="w-full min-w-0 max-w-full flex flex-col items-stretch justify-start py-3 px-3 sm:px-6 font-barlow" style={{ minHeight: ALTURA_MINIMA }}>
-      <PageTitle title="Desempenho Vendedores MTM" subtitle="Faturamento, PA, ticket médio, PMPV, vendas e peças de cada vendedor de multimarcas, com o faturamento por estado e venda a venda" icon={ChartLineUp} iconColor="text-purple-600" />
+      <PageTitle title={C.titulo} subtitle={`Faturamento, PA, ticket médio, PMPV, vendas e peças de cada vendedor de ${C.nome.toLowerCase()}, com o faturamento por estado e venda a venda`} icon={ChartLineUp} iconColor="text-purple-600" />
 
       <form onSubmit={buscar} className="mb-3 flex flex-col bg-white p-3 rounded-lg shadow-md w-full border border-[#000638]/10">
         <div className="mb-2">
@@ -306,7 +312,7 @@ const MtmDesempenhoVendedores = () => {
             <Funnel size={18} weight="bold" />
             Filtros
           </span>
-          <span className="text-xs text-gray-500 mt-1">Escolha o período (até {MAX_DIAS} dias). Os valores são os mesmos do canal MULTIMARCAS do New Forecast.</span>
+          <span className="text-xs text-gray-500 mt-1">Escolha o período (até {MAX_DIAS} dias). Os valores são os mesmos do canal {C.forecast} do New Forecast.</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-[140px_140px_auto] gap-2">
           <div>
@@ -348,7 +354,7 @@ const MtmDesempenhoVendedores = () => {
       )}
       {!d && !carregando && !erro && (
         <div className="rounded-lg border border-dashed border-gray-300 bg-white px-3 py-10 text-center text-xs text-gray-500">
-          Escolha o período e clique em <b>Buscar</b> para ver o desempenho dos vendedores de multimarcas.
+          Escolha o período e clique em <b>Buscar</b> para ver o desempenho dos vendedores de {C.nome.toLowerCase()}.
         </div>
       )}
 
@@ -369,7 +375,7 @@ const MtmDesempenhoVendedores = () => {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 px-2.5 py-1.5 text-[11px] text-gray-600">
               <span className="flex items-center gap-1 text-xs font-bold text-[#000638]">
                 <Users size={14} weight="bold" />
-                Vendedores de multimarcas
+                Vendedores de {C.nome.toLowerCase()}
               </span>
               <span className="flex items-center gap-1 text-gray-400">
                 <MapPin size={11} /> faturamento por estado do cliente · clique no vendedor para ver venda a venda
@@ -397,7 +403,7 @@ const MtmDesempenhoVendedores = () => {
                   {ordenadas.length === 0 ? (
                     <tr>
                       <td colSpan={nColunas} className="px-2 py-4 text-center text-gray-400">
-                        Nenhuma venda de multimarcas no período.
+                        Nenhuma venda de {C.nome.toLowerCase()} no período.
                       </td>
                     </tr>
                   ) : (
@@ -409,7 +415,8 @@ const MtmDesempenhoVendedores = () => {
                             {aberto === l.code ? <CaretDown size={10} weight="bold" className="mr-1 inline" /> : <CaretRight size={10} weight="bold" className="mr-1 inline" />}
                             {l.nome}
                             <span className="text-gray-400"> #{l.code}</span>
-                            {l.desde && l.desde > d.de && <span className="ml-1 text-[9px] text-gray-400">(MTM desde {fmtDia(l.desde)})</span>}
+                            {l.desde && l.desde > d.de && <span className="ml-1 text-[9px] text-gray-400">(no canal desde {fmtDia(l.desde)})</span>}
+                            {l.ate && l.ate < d.ate && <span className="ml-1 text-[9px] text-gray-400">(no canal até {fmtDia(l.ate)})</span>}
                           </td>
                           {COLUNAS.map((c) => (
                             <td key={c.k} className={`${tdN} ${c.cor}`}>

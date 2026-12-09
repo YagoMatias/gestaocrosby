@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   Storefront,
   ArrowUUpLeft,
@@ -7,9 +7,20 @@ import {
   Gear,
   Trophy,
   ChartLineUp,
+  CashRegister,
+  Truck,
+  Warning,
+  ShoppingBag,
+  Receipt,
+  Buildings,
+  Package,
 } from '@phosphor-icons/react';
 import { useAuth } from '../components/AuthContext';
+import { useTabContext } from '../components/AppTabs/TabContext';
 import LoginNoticesModal from '../components/LoginNoticesModal';
+import CardSaldos from '../components/CardSaldosBancarios';
+import { getSetoresDoUsuario } from '../services/setoresService';
+import { apiJson } from '../utils/apiAuth';
 
 // Atalhos mostrados só dentro do app de desktop (PDV Crosby em Electron, que
 // expõe window.pdv). No site a Home continua como sempre foi.
@@ -23,8 +34,107 @@ const ATALHOS_PDV = [
   { nome: 'New Forecast', desc: 'Previsto x realizado e projeção', href: '/new-forecast', icon: ChartLineUp, cor: 'text-cyan-700 bg-cyan-50' },
 ];
 
+// ATALHOS POR SETOR (Yago, 09/12/2026): cada setor vê os dele (e só as páginas
+// que a pessoa pode abrir). Varejo também aparece para Gerente e vendedor.
+// O financeiro (perfil Financeiro ou setor FINANCEIRO), admin e owner veem o
+// card do saldo bancário, o mesmo da Liberação de Pagamento.
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+const ATALHOS_SETOR = [
+  {
+    setor: 'VAREJO',
+    titulo: 'Varejo',
+    perfis: ['manager', 'vendedor'],
+    icon: Storefront,
+    atalhos: [
+      {
+        nome: 'Caixa',
+        desc: 'Abertura, contagem e fechamento',
+        href: '/headcoach/caixa/abertura',
+        icon: CashRegister,
+        cor: 'text-indigo-600 bg-indigo-50',
+        sub: [
+          { nome: 'Abertura', href: '/headcoach/caixa/abertura' },
+          { nome: 'Contagem', href: '/headcoach/caixa/contagem' },
+          { nome: 'Fechamento', href: '/headcoach/caixa/fechamento' },
+        ],
+      },
+      { nome: 'PDV Crosby', desc: 'Vender, trocar e emitir a nota', href: '/tecnologia/pdv-crosby', icon: Storefront, cor: 'text-emerald-600 bg-emerald-50' },
+      { nome: 'Recebimento de Transferência', desc: 'Conferir a mercadoria que chegou', href: '/varejo/recebimento-mercadoria', icon: Truck, cor: 'text-sky-600 bg-sky-50' },
+    ],
+  },
+  {
+    setor: 'MULTIMARCAS',
+    titulo: 'Multimarcas',
+    icon: Buildings,
+    atalhos: [
+      { nome: 'Inadimplência', desc: 'Clientes multimarcas em atraso', href: '/inadimplentes-multimarcas', icon: Warning, cor: 'text-rose-600 bg-rose-50' },
+      { nome: 'Análise de Crédito', desc: 'Pedir e acompanhar limite de crédito', href: '/analise-credito-mtm', icon: ChartLineUp, cor: 'text-emerald-600 bg-emerald-50' },
+      { nome: 'Desempenho', desc: 'Faturamento, PA, ticket e estados', href: '/multimarcas/desempenho-vendedores', icon: Trophy, cor: 'text-purple-600 bg-purple-50' },
+    ],
+  },
+  {
+    setor: 'REVENDA',
+    titulo: 'Revenda',
+    icon: Package,
+    atalhos: [
+      { nome: 'Inadimplência', desc: 'Clientes de revenda em atraso', href: '/inadimplentes-revenda', icon: Warning, cor: 'text-rose-600 bg-rose-50' },
+      { nome: 'Análise de Crédito', desc: 'Pedir e acompanhar limite de crédito', href: '/analise-credito-mtm', icon: ChartLineUp, cor: 'text-emerald-600 bg-emerald-50' },
+      { nome: 'Desempenho', desc: 'Faturamento, PA, ticket e estados', href: '/revenda/desempenho-vendedores', icon: Trophy, cor: 'text-orange-600 bg-orange-50' },
+    ],
+  },
+  {
+    setor: 'EXPEDICAO',
+    titulo: 'Expedição',
+    icon: Truck,
+    atalhos: [
+      { nome: 'Pedido de Venda', desc: 'Pedidos para separar', href: '/expedicao/pedidos-venda', icon: ShoppingBag, cor: 'text-sky-600 bg-sky-50' },
+      { nome: 'Faturamento', desc: 'Faturar os pedidos e emitir a nota', href: '/expedicao/faturamento', icon: Receipt, cor: 'text-emerald-600 bg-emerald-50' },
+    ],
+  },
+];
+const PERFIS_SALDO = ['owner', 'admin', 'user'];
+
 const Home = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const tabCtx = useTabContext();
+  const [setores, setSetores] = useState(null); // nomes dos setores do usuário (sem acento, maiúsculos)
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let vivo = true;
+    getSetoresDoUsuario(user.id)
+      .then((r) => vivo && setSetores((r.data || []).map(semAcento)))
+      .catch(() => vivo && setSetores([]));
+    return () => {
+      vivo = false;
+    };
+  }, [user?.id]);
+  const veSaldo = PERFIS_SALDO.includes(user?.role) || (setores || []).includes('FINANCEIRO');
+  const [saldos, setSaldos] = useState(null);
+  const [saldosBusy, setSaldosBusy] = useState(false);
+  const [saldosErro, setSaldosErro] = useState('');
+  const carregarSaldos = useCallback(async () => {
+    setSaldosBusy(true);
+    try {
+      const j = await apiJson('/api/hc/contas-pagar/liberacoes/saldos');
+      setSaldos(j.data);
+      setSaldosErro('');
+    } catch (e) {
+      setSaldosErro(`Não consegui ler o saldo: ${e.message}`);
+    } finally {
+      setSaldosBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (veSaldo) carregarSaldos();
+  }, [veSaldo, carregarSaldos]);
+  // abre como o menu: página com aba abre a aba
+  const abrir = (href) => {
+    if (tabCtx && tabCtx.isTabbedPath(href)) {
+      tabCtx.openTab(href);
+      navigate(tabCtx.destinoDaAba(href));
+    } else navigate(href);
+  };
   const [showNoticesModal, setShowNoticesModal] = useState(true);
   const noApp = typeof window !== 'undefined' && !!window.pdv;
   // app Android "Balanço RFID": a Home é a própria tela de contagem
@@ -49,6 +159,10 @@ const Home = () => {
     (Array.isArray(user?.allowedPages) && user.allowedPages.includes(href));
 
   if (noAppBalanco) return <Navigate to="/balanco-rfid" replace />;
+
+  const gruposDoUsuario = ATALHOS_SETOR.filter((g) => (setores || []).includes(g.setor) || (g.perfis || []).includes(user?.role))
+    .map((g) => ({ ...g, atalhos: g.atalhos.filter((a) => podeVer(a.href)) }))
+    .filter((g) => g.atalhos.length);
 
   return (
     <>
@@ -84,6 +198,62 @@ const Home = () => {
           <img src="/crosbyazul.png" alt="Logo" className="w-40 md:w-72" />
         </div>
       </div>
+
+      {veSaldo && (
+        <div className="w-4/5 mx-auto mt-6">
+          <CardSaldos saldos={saldos} carregando={saldosBusy} erro={saldosErro} onAtualizar={carregarSaldos} />
+        </div>
+      )}
+
+      {gruposDoUsuario.map((g) => {
+        const IconeGrupo = g.icon;
+        return (
+          <div key={g.setor} className="w-4/5 mx-auto mt-6">
+            <h2 className="mb-2 flex items-center gap-2 font-barlow text-lg font-bold text-[#000638]">
+              <IconeGrupo size={20} weight="duotone" /> {g.titulo}
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {g.atalhos.map(({ nome, desc, href, icon: Icon, cor, sub }) => (
+                <div
+                  key={`${g.setor}-${href}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => abrir(href)}
+                  onKeyDown={(e) => e.key === 'Enter' && abrir(href)}
+                  className="cursor-pointer bg-white rounded-2xl shadow-md border border-gray-100 p-5 flex items-start gap-4 hover:-translate-y-0.5 hover:shadow-xl transition"
+                >
+                  <div className={`w-12 h-12 rounded-xl grid place-items-center shrink-0 ${cor}`}>
+                    <Icon size={26} weight="duotone" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-barlow font-bold text-[#000638] text-lg leading-tight">{nome}</h3>
+                    <p className="text-sm text-gray-500 mt-1">{desc}</p>
+                    {sub && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {sub
+                          .filter((x) => podeVer(x.href))
+                          .map((x) => (
+                            <button
+                              key={x.href}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                abrir(x.href);
+                              }}
+                              className="rounded-lg bg-indigo-50 px-2 py-0.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
+                            >
+                              {x.nome}
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
 
       {noApp && (
         <div className="w-4/5 mx-auto mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

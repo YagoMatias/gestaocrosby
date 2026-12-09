@@ -82,7 +82,8 @@ const ChevronIcon = ({ open }) =>
     />
   );
 
-import { solicitacoesCrosby, financeiro, painelVendasItems, varejo, marketing, multimarcas, tecnologiaItems, adminItems, minhaFranquiaItem, headcoach, comercialItems } from '../config/menuSidebar';
+// ordem e conteúdo do menu: config/menuSidebar.js (menuPrincipal) — Yago, 09/12/2026
+import { menuPrincipal } from '../config/menuSidebar';
 
 const getRoleLabel = (role) => {
   const roleConfig = {
@@ -197,68 +198,13 @@ const MenuItem = memo(
 );
 MenuItem.displayName = 'MenuItem';
 
-const MenuSection = memo(
-  ({
-    title,
-    items,
-    isOpen,
-    onToggle,
-    icon: SectionIcon,
-    color = 'text-gray-600',
-    hasAccessToPage,
-    pathname,
-    onNavigate,
-  }) => {
-    const hasVisibleItems = items.some((item) =>
-      itemVisivel(item, hasAccessToPage),
-    );
-
-    if (!hasVisibleItems) return null;
-
-    return (
-      <div className="mb-2">
-        <button
-          onClick={onToggle}
-          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg transition-all duration-200 hover:bg-gray-200 group font-barlow"
-        >
-          <SectionIcon size={14} className="text-gray-500" />
-          <span className="flex-1 text-left text-gray-800">{title}</span>
-          <ChevronIcon open={isOpen} />
-        </button>
-
-        {isOpen && (
-          <div className="mt-2 space-y-1 animate-in slide-in-from-top-2 duration-200">
-            {items.map((item) => (
-              <MenuItem
-                key={item.name}
-                item={item}
-                isActive={pathname === item.href}
-                level={1}
-                hasAccessToPage={hasAccessToPage}
-                pathname={pathname}
-                onNavigate={onNavigate}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  },
-);
-MenuSection.displayName = 'MenuSection';
-
 // ======================== SIDEBAR PRINCIPAL ========================
 
 const Sidebar = ({ isOpen, onClose, onToggle }) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { user } = useAuth();
-  const [openSection, setOpenSection] = useState(null);
   const tabCtx = useTabContext();
-
-  const handleSectionToggle = useCallback((section) => {
-    setOpenSection((prev) => (prev === section ? null : section));
-  }, []);
 
   const handleNavigation = useCallback(
     (href, external = false) => {
@@ -323,105 +269,18 @@ const Sidebar = ({ isOpen, onClose, onToggle }) => {
           isActive={pathname === '/home'}
         />
 
-        {/* Seção HEADCOACH */}
-        <MenuSection
-          {...menuProps}
-          title="HeadCoach"
-          items={headcoach}
-          isOpen={openSection === 'headcoach'}
-          onToggle={() => handleSectionToggle('headcoach')}
-          icon={Database}
-          color="text-indigo-600"
-        />
-
-        {/* Seção Solicitaçõ Crosby */}
-        <MenuSection
-          {...menuProps}
-          title="Solicitações Crosby"
-          items={solicitacoesCrosby}
-          isOpen={openSection === 'solicitacoesCrosby'}
-          onToggle={() => handleSectionToggle('solicitacoesCrosby')}
-          icon={ClipboardText}
-          color="text-orange-600"
-        />
-
-        {/* Seção Financeiro */}
-        <MenuSection
-          {...menuProps}
-          title="Financeiro"
-          items={financeiro}
-          isOpen={openSection === 'financeiro'}
-          onToggle={() => handleSectionToggle('financeiro')}
-          icon={Money}
-          color="text-emerald-600"
-        />
-
-        {/* Seção Comercial (Painel de Vendas + Varejo, Multimarcas, Franquias, Revenda) */}
-        <MenuSection
-          {...menuProps}
-          title="Comercial"
-          items={comercialItems}
-          isOpen={openSection === 'comercial'}
-          onToggle={() => handleSectionToggle('comercial')}
-          icon={ShoppingCart}
-          color="text-blue-600"
-        />
-
-        {/* Seção Marketing */}
-        <MenuSection
-          {...menuProps}
-          title="Marketing"
-          items={marketing}
-          isOpen={openSection === 'marketing'}
-          onToggle={() => handleSectionToggle('marketing')}
-          icon={Megaphone}
-          color="text-pink-600"
-        />
-
-        {/* Minha Franquia (pasta) */}
-        <MenuItem {...menuProps} item={minhaFranquiaItem} isActive={false} />
-
-        {/* Ranking Faturamento */}
-        {hasAccessToPage('/ranking-faturamento') && (
-          <div className="pt-4 border-t border-gray-100">
-            <MenuItem
-              {...menuProps}
-              item={{
-                name: 'Ranking Faturamento',
-                href: '/ranking-faturamento',
-                icon: Trophy,
-                color: 'text-yellow-600',
-              }}
-              isActive={pathname === '/ranking-faturamento'}
-            />
-          </div>
-        )}
-
-        {/* Seção Tecnologia */}
-        <div className="pt-6 border-t border-gray-200">
-          <MenuSection
-            {...menuProps}
-            title="Tecnologia"
-            items={tecnologiaItems}
-            isOpen={openSection === 'tecnologia'}
-            onToggle={() => handleSectionToggle('tecnologia')}
-            icon={Cpu}
-            color="text-cyan-600"
-          />
-        </div>
-
-        {/* Seção Administrativa */}
-        <div className="pt-6 border-t border-gray-200">
-          <MenuSection
-            {...menuProps}
-            title="Administração"
-            items={adminItems}
-            isOpen={openSection === 'admin'}
-            onToggle={() => handleSectionToggle('admin')}
-            icon={Shield}
-            color="text-red-600"
-          />
-        </div>
+        {/* Áreas na ordem de menuPrincipal (a aba HeadCoach saiu: cada área fica solta;
+            as telas do TOTVS ficam na aba TOTVS). Divisor só entre áreas visíveis. */}
+        {menuPrincipal
+          .filter((it) => it.divisor || itemVisivel(it, hasAccessToPage))
+          .filter((it, i, a) => !it.divisor || (i > 0 && i < a.length - 1 && !a[i - 1].divisor))
+          .map((it, i) =>
+            it.divisor ? (
+              <div key={`divisor-${i}`} className="border-t border-gray-200" />
+            ) : (
+              <MenuItem key={it.name} {...menuProps} item={it} isActive={pathname === it.href} />
+            ),
+          )}
       </nav>
 
       {/* Footer com info do usuário */}
