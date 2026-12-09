@@ -13,7 +13,8 @@
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { autorExibicao } from '../utils/autorExibicao';
-import { Receipt, MagnifyingGlass, Spinner, X, CheckCircle, Plus, Trash, Copy, FilePdf, PencilSimple, Prohibit, PaperPlaneTilt } from '@phosphor-icons/react';
+import { Receipt, MagnifyingGlass, Spinner, X, CheckCircle, Plus, Trash, Copy, FilePdf, PencilSimple, Prohibit, PaperPlaneTilt, FileXls } from '@phosphor-icons/react';
+import * as XLSX from 'xlsx';
 import { Link } from 'react-router-dom';
 import PageTitle from '../components/ui/PageTitle';
 import { useAuth } from '../components/AuthContext';
@@ -385,6 +386,55 @@ function CredorRj({ c }) {
   );
 }
 
+const situacaoTexto = (t) => {
+  if (t.situacao === 'cancelado') return 'CANCELADA';
+  if (abatimento(t)) return 'ABATIMENTO';
+  if (t.situacao === 'pago') return 'PAGA';
+  const dias = t.tela?.diasAtraso || 0;
+  if (parcial(t)) return `PAGA PARCIAL${dias > 0 ? ` · VENCIDA ${dias}d` : ''}`;
+  return dias > 0 ? `VENCIDA ${dias}d` : 'EM ABERTO';
+};
+
+/** Excel com TODAS as duplicatas da consulta (não só a página da tabela). */
+function exportarExcel(titulos, { nomeEmpresa, formas, f }) {
+  const dataBr = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
+  const n2 = (v) => Math.round(Number(v || 0) * 100) / 100;
+  const linhas = titulos.map((t) => ({
+    Empresa: t.empresa,
+    'Nome da empresa': nomeEmpresa[t.empresa] || '',
+    'Cód. fornecedor': t.fornecedor_code,
+    Fornecedor: t.fornecedor_nome,
+    'CPF/CNPJ': t.fornecedor_cpf_cnpj || '',
+    'Dup./parc.': rotuloDup(t),
+    'Doc. fiscal': t.documento_fiscal || '',
+    'Tipo doc.': t.tipo_documento || '',
+    Despesa: t.despesa_code ? `${t.despesa_code} · ${t.despesa_nome || ''}` : '',
+    'Centro de custo': (t.rateio || []).map((r) => `${r.centro_custo_code ?? ''} ${r.centro_custo_nome || ''}${(t.rateio || []).length > 1 ? ` (${r.percentual}%)` : ''}`.trim()).join(' | '),
+    Forma: formas[t.forma_pagamento] || t.forma_pagamento || '',
+    Competência: t.referencia || '',
+    Emissão: dataBr(t.emissao),
+    Vencimento: dataBr(t.vencimento),
+    Valor: n2(t.valor),
+    Juros: n2(t.juros),
+    Multa: n2(t.multa),
+    Desconto: n2(t.desconto),
+    Pago: t.situacao === 'pago' || parcial(t) ? n2(t.valor_pago) : 0,
+    'Falta pagar': t.situacao === 'aberto' ? n2(t.tela?.saldo ?? t.valor) : 0,
+    Pagamento: dataBr(t.data_pagamento),
+    'Conta do pagamento': t.conta_pagamento || '',
+    Situação: situacaoTexto(t),
+    Escrituração: t.escrituracao || '',
+    Origem: t.origem || '',
+    Observação: t.observacao || '',
+  }));
+  const ws = XLSX.utils.json_to_sheet(linhas.length ? linhas : [{ Aviso: 'Nenhuma duplicata com esses filtros' }]);
+  ws['!cols'] = Object.keys(linhas[0] || { Aviso: '' }).map((k) => ({ wch: ['Fornecedor', 'Observação', 'Despesa', 'Nome da empresa', 'Centro de custo'].includes(k) ? 36 : 14 }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Contas a pagar');
+  const filiais = (f.empresa || []).length ? `_filiais-${f.empresa.join('-')}` : '';
+  XLSX.writeFile(wb, `contas-a-pagar_${f.campoData || 'vencimento'}_${f.de || ''}_a_${f.ate || ''}${filiais}.xlsx`);
+}
+
 export default function HcContasPagar() {
   const { user } = useAuth();
   const podeFinanceiro = PERFIS_FINANCEIRO.includes(user?.role);
@@ -622,6 +672,15 @@ export default function HcContasPagar() {
               </button>
               <button type="button" onClick={() => setIncluindo(true)} disabled={!op} className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 lg:w-48 lg:flex-none text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-40">
                 <Plus size={15} weight="bold" /> NOVA DUPLICATA
+              </button>
+              <button
+                type="button"
+                onClick={() => exportarExcel(todasDuplicatas, { nomeEmpresa, formas, f })}
+                disabled={!dados || carregando || !todasDuplicatas.length}
+                title="Baixa em Excel todas as duplicatas desta consulta (não só a página)"
+                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-3 text-sm font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 lg:w-48 lg:flex-none"
+              >
+                <FileXls size={15} weight="bold" /> EXPORTAR EXCEL
               </button>
             </div>
           </form>
