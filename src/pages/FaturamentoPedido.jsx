@@ -3517,6 +3517,14 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
                         ? 'Peças da separação do Dryland (tela Separar · Loja Virtual Max).'
                         : 'Este pedido não tem separação no Dryland: peças do card do pedido.'}
                   </p>
+                  {!avulso && !bonificacao && pedido?.itensAtualizadosPeloSite?.trocas > 0 && (
+                    <p
+                      className="border-b border-sky-100 bg-sky-50 px-3 py-1.5 text-[11px] font-semibold text-sky-800"
+                      title={(pedido.itensAtualizadosPeloSite.lista || []).map((t) => `${t.qtd}x ${t.de} → ${t.para}${t.descricao ? ` ${t.descricao}` : ''}`).join('\n')}
+                    >
+                      Itens atualizados pelo site ({pedido.itensAtualizadosPeloSite.trocas} {pedido.itensAtualizadosPeloSite.trocas === 1 ? 'troca' : 'trocas'}): as peças já estão com os códigos novos que o vendedor trocou no site, não precisa substituir à mão.
+                    </p>
+                  )}
                   {conf.linhas.length === 0 ? (
                     <p className="px-3 py-8 text-center text-xs text-gray-400">{avulso ? 'Nenhuma peça ainda: ligue o portal ou digite o código ao lado.' : 'Este pedido não tem itens no Dryland.'}</p>
                   ) : (
