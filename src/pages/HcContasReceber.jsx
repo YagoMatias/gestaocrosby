@@ -20,7 +20,9 @@ import {
   Link as LinkIcon,
   CaretLeft,
   CaretRight,
+  FileXls,
 } from '@phosphor-icons/react';
+import * as XLSX from 'xlsx';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
 import useLojasPrincipais, { propsPrincipais } from '../hooks/useLojasPrincipais';
@@ -97,6 +99,17 @@ function SeloCanal({ canal }) {
     </span>
   );
 }
+
+// texto da situação para o Excel (igual ao selo da tabela)
+const situacaoTexto = (t) => {
+  if (t.situacao === 'cancelado') return 'CANCELADO';
+  if (t.situacao === 'renegociado') return 'RENEGOCIADO';
+  if (t.situacao === 'abatido') return 'ABATIDO';
+  if (t.situacao === 'pago') return t.origem === 'totvs' && t.baixa && t.baixa !== 'Recebimento' ? `PAGO · ${String(t.baixa).toUpperCase()}` : 'PAGO';
+  const dias = t.atualizado?.diasAtraso || 0;
+  const parcial = Number(t.valor_pago) > 0 ? 'PARCIAL · ' : '';
+  return dias > 0 ? `${parcial}VENCIDO ${dias}d` : `${parcial}EM ABERTO`;
+};
 
 function Situacao({ t }) {
   if (t.origem === 'totvs' && t.situacao === 'pago')
@@ -269,6 +282,68 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
   };
   const irParaPagina = (p) => consultado && p >= 1 && consultar(consultado, p);
 
+  // Excel com TODOS os títulos da última busca (a tela mostra 50 por página; aqui vem de 500 em 500)
+  const [exportando, setExportando] = useState('');
+  const exportarExcel = async () => {
+    if (!consultado) return;
+    setExportando('0%');
+    setErro('');
+    try {
+      const todos = [];
+      let pagina = 1;
+      let totalPaginas = 1;
+      do {
+        const qs = new URLSearchParams(Object.entries({ ...consultado, pagina, porPagina: 500 }).filter(([, v]) => v !== '' && v != null)).toString();
+        const j = await apiJson(`${API}/titulos?${qs}`);
+        todos.push(...(j.data?.titulos || []));
+        totalPaginas = j.data?.paginacao?.totalPaginas || 1;
+        setExportando(`${Math.round((pagina / totalPaginas) * 100)}%`);
+        pagina += 1;
+      } while (pagina <= totalPaginas);
+      const dataBr = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
+      const n2 = (v) => round2(Number(v || 0));
+      const linhas = todos.map((t) => {
+        const jm = t.situacao === 'aberto' ? round2((t.atualizado?.juros || 0) + (t.atualizado?.multa || 0)) : round2(Number(t.juros || 0) + Number(t.multa || 0));
+        return {
+          'Fatura/parc.': `${t.fatura}/${t.parcela}`,
+          Empresa: t.empresa,
+          'Nome da empresa': nomeEmpresa[t.empresa] || '',
+          'Cód. cliente': t.cliente_code || '',
+          Cliente: t.cliente_nome || 'Consumidor',
+          'CPF/CNPJ': t.cliente_cpf_cnpj || '',
+          Forma: FORMAS[t.forma] || t.tipo_documento_nome || t.forma || '',
+          'Parcelas cartão': t.parcelas_cartao || '',
+          Portador: t.portador || '',
+          Emissão: dataBr(t.emissao),
+          Vencimento: dataBr(t.vencimento),
+          Valor: n2(t.valor),
+          'Juros + multa': jm,
+          Taxa: n2(t.boleto_emitido ? t.taxa_boleto : t.taxa_valor),
+          Recebido: t.situacao === 'pago' || Number(t.valor_pago) > 0 ? n2(t.valor_pago) : 0,
+          'Falta receber': t.situacao === 'aberto' ? saldoDe(t) : 0,
+          Pagamento: dataBr(t.data_pagamento),
+          Liquidação: dataBr(t.data_liquidacao),
+          Situação: situacaoTexto(t),
+          Conciliado: t.precisa_conciliar ? (t.conciliado_em ? 'Sim' : 'Não') : '',
+          Canal: t.canal_inadimplencia || '',
+          Origem: t.origem === 'totvs' ? 'TOTVS' : 'HeadCoach',
+          'NF-e/NFC-e': t.nf_numero ? `${t.nf_numero}${t.nf_serie ? '/' + t.nf_serie : ''}` : '',
+          Vendedor: t.vendedor_nome || '',
+          Observação: t.observacao || '',
+        };
+      });
+      const ws = XLSX.utils.json_to_sheet(linhas.length ? linhas : [{ Aviso: 'Nenhum título com esses filtros' }]);
+      ws['!cols'] = Object.keys(linhas[0] || { Aviso: '' }).map((k) => ({ wch: ['Cliente', 'Nome da empresa', 'Observação', 'Vendedor'].includes(k) ? 34 : 13 }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Contas a receber');
+      XLSX.writeFile(wb, `contas-a-receber_${consultado.campoData || 'emissao'}_${consultado.de || ''}_a_${consultado.ate || ''}.xlsx`);
+    } catch (e) {
+      setErro(`Não consegui exportar: ${e.message}`);
+    } finally {
+      setExportando('');
+    }
+  };
+
   const tot = dados?.totais || {};
   const tv = dados?.totvs || null;
   const nomeEmpresa = useMemo(() => Object.fromEntries([...(empresas || []), ...(outrasEmpresas || [])].map((e) => [e.code, e.nome])), [empresas, outrasEmpresas]);
@@ -381,6 +456,17 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
         <div className="col-span-2 flex items-end lg:col-span-1">
           <button type="submit" disabled={carregando} className={`${btnPri} w-full`}>
             {carregando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
+          </button>
+        </div>
+        <div className="col-span-2 flex items-end lg:col-span-1">
+          <button
+            type="button"
+            onClick={exportarExcel}
+            disabled={!consultado || !dados || carregando || !!exportando || !Number(dados?.paginacao?.total || 0)}
+            title="Baixa em Excel todos os títulos da última busca (não só a página)"
+            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-3 text-sm font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40"
+          >
+            {exportando ? <Spinner size={15} className="animate-spin" /> : <FileXls size={15} weight="bold" />} {exportando ? `EXPORTANDO ${exportando}` : 'EXCEL'}
           </button>
         </div>
       </form>
