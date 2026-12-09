@@ -40,6 +40,7 @@ import {
   FilePdf,
   UploadSimple,
   Eye,
+  Receipt,
 } from '@phosphor-icons/react';
 import * as XLSX from 'xlsx';
 import DESPESAS_TOTVS from '../config/despesas.json';
@@ -1374,6 +1375,45 @@ const Conciliacao = () => {
       setConciliando(false);
     }
   };
+  // GERAR TARIFAS (Yago, 09/12/2026): consulta as saídas pendentes de todas as contas no período,
+  // separa as tarifas/encargos e cria de uma vez a duplicata de cada uma no Contas a Pagar HeadCoach,
+  // já conciliada — o mesmo que marcar todas as tarifas na janela "Saídas pendentes" e criar.
+  const [gerandoTarifas, setGerandoTarifas] = useState(null); // null | { feitos, total }
+  const gerarTarifas = async () => {
+    setErro(null);
+    setGerandoTarifas({ feitos: 0, total: 0 });
+    try {
+      const j = await apiConc(`${API}/conciliacao/saidas-pendentes?de=${de}&ate=${ate}`);
+      const tarifas = (j.data.itens || []).filter((i) => i.tarifa);
+      if (!tarifas.length) {
+        setAviso(`Nenhuma tarifa pendente nos extratos de ${fmtData(de)} a ${fmtData(ate)}.`);
+        return;
+      }
+      const total = tarifas.reduce((s, i) => s + i.valor, 0);
+      const contas = new Set(tarifas.map((i) => `${i.banco} ${i.conta}`)).size;
+      if (!window.confirm(`Gerar ${tarifas.length} tarifa(s) de ${contas} conta(s) (total ${fmt(total)}), de ${fmtData(de)} a ${fmtData(ate)}?\n\nCada uma vira duplicata no Contas a Pagar HeadCoach (fornecedor e despesa sugeridos; sem sugestão: banco da conta + 7008 TARIFAS BANCARIAS) e a saída já fica conciliada.`)) return;
+      const acc = { criadas: [], recusadas: [], total: 0 };
+      for (let k = 0; k < tarifas.length; k += 10) {
+        setGerandoTarifas({ feitos: k, total: tarifas.length });
+        const lote = tarifas.slice(k, k + 10).map((i) => ({ lancamentoId: i.id, fornecedorCodigo: i.sugestao?.fornecedorCodigo || null, despesaCodigo: i.sugestao?.despesaCodigo || null }));
+        try {
+          const r = await apiConc(`${API}/conciliacao/tarifas`, { method: 'POST', body: JSON.stringify({ itens: lote }) });
+          acc.criadas.push(...r.data.criadas);
+          acc.recusadas.push(...r.data.recusadas);
+          acc.total += r.data.total || 0;
+        } catch (e) {
+          acc.recusadas.push(...lote.map((x) => ({ lancamentoId: x.lancamentoId, motivo: e.message })));
+        }
+      }
+      const motivos = [...new Set(acc.recusadas.map((x) => x.motivo))].slice(0, 3).join('; ');
+      setAviso(`${acc.criadas.length} tarifa(s) gerada(s) e conciliada(s) (${fmt(acc.total)})${acc.recusadas.length ? ` · ${acc.recusadas.length} não gerada(s): ${motivos}` : ''}`);
+      await carregar();
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setGerandoTarifas(null);
+    }
+  };
   const [importandoTechfin, setImportandoTechfin] = useState(false);
   const [saidasPendAberta, setSaidasPendAberta] = useState(false);
   const [entradasPendAberta, setEntradasPendAberta] = useState(false); // janela "Entradas pendentes (todas as contas)"
@@ -1621,6 +1661,15 @@ const Conciliacao = () => {
           {conciliando ? <ArrowsClockwise size={14} className="animate-spin" /> : <Lightning size={14} weight="fill" />}
           {conciliando ? 'Conciliando…' : 'Conciliar automático (todas as contas)'}
         </button>
+        <button
+          onClick={gerarTarifas}
+          disabled={!!gerandoTarifas || conciliando || !totais.pendSaidas}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-40 text-xs font-semibold"
+          title="Consulta os extratos de todas as contas no período, separa as tarifas e encargos pendentes e gera a duplicata de cada uma no Contas a Pagar HeadCoach, já conciliada"
+        >
+          {gerandoTarifas ? <ArrowsClockwise size={14} className="animate-spin" /> : <Receipt size={14} weight="fill" />}
+          {gerandoTarifas ? (gerandoTarifas.total ? `Gerando tarifas… ${gerandoTarifas.feitos}/${gerandoTarifas.total}` : 'Consultando extratos…') : 'Gerar tarifas (todas as contas)'}
+        </button>
       </div>
 
       {/* KPIs */}
@@ -1799,6 +1848,14 @@ const Conciliacao = () => {
             title="Saídas: procura em Liberação de Pagamento e Contas a Pagar. Entradas: antecipação e vendas da Stone e Pix de cliente. Grava só o que bate com segurança"
           >
             {conciliando ? <ArrowsClockwise size={12} className="animate-spin" /> : <Lightning size={12} weight="fill" />} Conciliar automático (todas as contas)
+          </button>
+          <button
+            onClick={gerarTarifas}
+            disabled={!!gerandoTarifas || conciliando || !totais.pendSaidas}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-40 text-[11px] font-medium"
+            title="Consulta os extratos de todas as contas no período, separa as tarifas e encargos pendentes e gera a duplicata de cada uma no Contas a Pagar HeadCoach, já conciliada"
+          >
+            {gerandoTarifas ? <ArrowsClockwise size={12} className="animate-spin" /> : <Receipt size={12} weight="fill" />} {gerandoTarifas ? (gerandoTarifas.total ? `Gerando… ${gerandoTarifas.feitos}/${gerandoTarifas.total}` : 'Consultando…') : 'Gerar tarifas (todas as contas)'}
           </button>
         </div>
       </div>
