@@ -1289,7 +1289,7 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou, onNovaParcela }) {
       if (modo === 'editar') {
         const rateio = form.rateio.map((l) => ({ despesaCode: l.despesaCode, centroCustoCode: l.centroCustoCode, percentual: num(l.percentual) }));
         // paga: só despesa / centro de custo e observação (a API ignora o resto)
-        const body = t.situacao === 'pago' ? { rateio, observacao: form.observacao } : { ...form, valor: num(form.valor), rateio };
+        const body = t.situacao === 'pago' ? { rateio, observacao: form.observacao, emissao: form.emissao, referencia: form.referencia } : { ...form, valor: num(form.valor), rateio };
         j = await apiJson(`${API}/titulos/${t.id}`, { method: 'PUT', body });
       }
       if (modo === 'baixar') j = await apiJson(`${API}/titulos/${t.id}/baixar`, { method: 'POST', body: { dataPagamento: form.data, valorPago: String(form.valorPago || '').trim() ? num(form.valorPago) : null, juros: num(form.juros), multa: num(form.multa), desconto: num(form.desconto), formaPagamento: form.forma, conta: form.conta, observacao: form.obs, senha: form.senha } });
@@ -1534,15 +1534,26 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou, onNovaParcela }) {
                   </button>
                 )}
                 <button onClick={() => abrir('editar')} className={`${btnSec} h-10`}>
-                  <PencilSimple size={14} weight="bold" /> Editar despesa / centro de custo
+                  <PencilSimple size={14} weight="bold" /> Editar emissão, despesa e centro de custo
                 </button>
               </div>
             )}
 
             {modo === 'editar' && t.situacao === 'pago' && (
               <div className="rounded-xl bg-indigo-50/50 p-3 ring-1 ring-indigo-200">
-                <p className="mb-1 text-sm font-bold text-[#000638]">Editar despesa / centro de custo</p>
-                <p className="mb-2 text-[11px] text-gray-500">Duplicata paga: o valor, as datas e a forma ficam como foram pagos.</p>
+                <p className="mb-1 text-sm font-bold text-[#000638]">Editar emissão, despesa e centro de custo</p>
+                <p className="mb-2 text-[11px] text-gray-500">Duplicata paga: o valor, o vencimento, o pagamento e a forma ficam como foram pagos.</p>
+                <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div>
+                    <label className={labelCls}>Emissão</label>
+                    {/* a competência acompanha a emissão (mês/ano) */}
+                    <input type="date" value={form.emissao} onChange={(e) => { const v = e.target.value; setForm((x) => ({ ...x, emissao: v, referencia: competenciaDe(v) || x.referencia })); }} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Competência</label>
+                    <input value={form.referencia} onChange={setCampo('referencia')} maxLength={20} className={inputCls} />
+                  </div>
+                </div>
                 <EditorRateio linhas={form.rateio} onChange={(r) => setForm((x) => ({ ...x, rateio: r }))} op={op} valorBase={num(form.valor)} />
                 <div className="mt-2">
                   <label className={labelCls}>Observação</label>
