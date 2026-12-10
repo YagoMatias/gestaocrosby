@@ -2062,11 +2062,32 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
   const [vencimentos, setVencimentos] = useState([]);
   // Operadoras/parcelamentos de cartão do cadastro do TOTVS (como na FGRFM003)
   const [cartoes, setCartoes] = useState(null);
+  // Falhou ou veio vazia (servidor reiniciando): tenta de novo, até 6 vezes. Antes a
+  // tela guardava a lista vazia e OPERADORA/PARCELAMENTO ficavam só com "Selecione…"
+  // até recarregar a página (RV2732, 10/12/2026).
   useEffect(() => {
-    fetch(`${API}/cartoes`)
-      .then((r) => r.json())
-      .then((j) => setCartoes(j.success ? j.data : { credito: [], debito: [], padrao: {} }))
-      .catch(() => setCartoes({ credito: [], debito: [], padrao: {} }));
+    let vivo = true;
+    let espera = null;
+    const carregar = (tentativa) => {
+      fetch(`${API}/cartoes`)
+        .then((r) => r.json())
+        .then((j) => {
+          if (!vivo) return;
+          const d = j?.success ? j.data : null;
+          if (d && ((d.credito || []).length || (d.debito || []).length)) return setCartoes(d);
+          throw new Error(j?.message || 'lista de cartões vazia');
+        })
+        .catch(() => {
+          if (!vivo) return;
+          if (tentativa >= 6) return setCartoes({ credito: [], debito: [], padrao: {}, falhou: true });
+          espera = setTimeout(() => carregar(tentativa + 1), Math.min(2000 * tentativa, 8000));
+        });
+    };
+    carregar(1);
+    return () => {
+      vivo = false;
+      clearTimeout(espera);
+    };
   }, []);
   // Cartão efetivo de um pagamento: o que o vendedor escolheu ou o padrão
   // (Pagar.me) com o parcelamento do pedido
@@ -4042,7 +4063,13 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
                           {(p.forma === 'credito' || p.forma === 'debito') &&
                             (() => {
                               const c = cartaoDe(p);
-                              if (!cartoes) return <div className="flex items-end text-[11px] text-gray-400">carregando cartões do TOTVS…</div>;
+                              if (!cartoes) return <div className="flex items-end text-[11px] text-gray-400">carregando operadoras e parcelamentos…</div>;
+                              if (cartoes.falhou)
+                                return (
+                                  <div className="flex items-end text-[11px] font-semibold text-amber-700">
+                                    Não consegui carregar as operadoras de cartão. Recarregue a página (F5) em alguns segundos.
+                                  </div>
+                                );
                               return (
                                 <>
                                   <div>
