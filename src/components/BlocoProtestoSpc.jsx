@@ -50,14 +50,15 @@ function Quadro({ icone: Icone, titulo, cor, dados, rotuloRecuperado }) {
   );
 }
 
-export default function BlocoProtestoSpc({ empresas, de, ate, dadosIniciais = null }) {
-  const [todaVida, setTodaVida] = useState(false);
+// soTodaVida (Esteira de Cobrança, 10/12/2026): sem período, usa só os dados já buscados
+export default function BlocoProtestoSpc({ empresas, de, ate, dadosIniciais = null, soTodaVida = false }) {
+  const [todaVida, setTodaVida] = useState(soTodaVida);
   const [dados, setDados] = useState(dadosIniciais);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
 
   useEffect(() => {
-    if (!empresas) return undefined;
+    if (!empresas || (soTodaVida && dadosIniciais)) return undefined;
     let vivo = true;
     setCarregando(true);
     setErro('');
@@ -69,7 +70,7 @@ export default function BlocoProtestoSpc({ empresas, de, ate, dadosIniciais = nu
     return () => {
       vivo = false;
     };
-  }, [empresas, de, ate, todaVida]);
+  }, [empresas, de, ate, todaVida]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <section className="space-y-2" data-protesto-spc>
@@ -78,7 +79,7 @@ export default function BlocoProtestoSpc({ empresas, de, ate, dadosIniciais = nu
           Protesto e SPC · {todaVida ? 'toda a vida' : `${fmtData(de)} a ${fmtData(ate)}`}
           {carregando && <Spinner size={13} className="ml-1.5 inline animate-spin text-gray-400" />}
         </p>
-        <div className="inline-flex rounded-lg bg-gray-100 p-0.5 text-[11px] font-bold">
+        <div className={`inline-flex rounded-lg bg-gray-100 p-0.5 text-[11px] font-bold ${soTodaVida ? 'hidden' : ''}`}>
           {[
             [false, 'Período'],
             [true, 'Toda a vida'],

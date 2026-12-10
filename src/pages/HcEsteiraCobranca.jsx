@@ -319,8 +319,8 @@ function Resultados({ quadro, periodo, rotuloPeriodo, historico }) {
         <Kpi titulo="A vencer" valor={fmtCurto(quadro.totais.aVencer)} cor="text-sky-700" explica="Foto de hoje: o que esses clientes ainda têm para vencer." />
         <Kpi titulo="Acima de 30 dias" valor={fmtCurto(acima30)} sub={total ? `${((acima30 / total) * 100).toFixed(1)}% do vencido` : ''} cor="text-orange-700" explica="Clientes da etapa Protestar em diante." />
         <Kpi titulo="10 maiores devedores" valor={`${concentracao.toFixed(1)}%`} sub="do vencido" cor="text-rose-700" explica="Quanto do vencido está concentrado em 10 clientes." />
-        <Kpi titulo="Protestados" valor={fmtInt(prot.qtd)} sub={`${fmtCurto(prot.valor)} · ${rotuloPeriodo}`} cor="text-violet-700" explica="Títulos protestados no período escolhido." />
-        <Kpi titulo="Recuperado" valor={fmtCurto(recuperado)} sub={rotuloPeriodo} cor="text-emerald-700" explica="Protestados ou negativados no período que já foram pagos." />
+        <Kpi titulo="Protestados" valor={fmtInt(prot.qtd)} sub={`${fmtCurto(prot.valor)} · ${rotuloPeriodo}`} cor="text-violet-700" explica="Títulos protestados desde sempre." />
+        <Kpi titulo="Recuperado" valor={fmtCurto(recuperado)} sub={rotuloPeriodo} cor="text-emerald-700" explica="Protestados ou negativados que já foram pagos." />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
@@ -364,7 +364,7 @@ function Resultados({ quadro, periodo, rotuloPeriodo, historico }) {
           <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Protestados e negativados por mês · {rotuloPeriodo}</p>
           <Explica>Barras: quantos títulos foram protestados e negativados no SPC em cada mês. Linha verde: valor desses títulos que foi pago depois. Protestos antigos sem data usam o vencimento; o SPC só tem registro desde 08/12/2026.</Explica>
           {meses.length === 0 ? (
-            <p className="py-10 text-center text-sm text-gray-400">Nada no período.</p>
+            <p className="py-10 text-center text-sm text-gray-400">Nenhum protesto ou negativação.</p>
           ) : (
             <ResponsiveContainer width="100%" height={260}>
               <ComposedChart data={meses} margin={{ left: 10, right: 10 }}>
@@ -647,12 +647,9 @@ export default function HcEsteiraCobranca() {
   const hoje = hojeIso();
   const [empresas, setEmpresas] = useState([]);
   const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]);
-  const [de, setDe] = useState(`${hoje.slice(0, 4)}-01-01`);
-  const [ate, setAte] = useState(hoje);
   const [quadro, setQuadro] = useState(null);
   const [periodo, setPeriodo] = useState(null);
   const [historico, setHistorico] = useState(null);
-  const [busca, setBusca] = useState(null); // { empresas, de, ate } da última busca
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
   const [aba, setAba] = useState('quadro'); // quadro | resultados | etapas
@@ -680,13 +677,13 @@ export default function HcEsteiraCobranca() {
       const emp = marcadas.join(',');
       const [jq, ji, jh] = await Promise.all([
         apiJson(`/api/hc/esteira-cobranca/quadro?empresas=${emp}`, { timeoutMs: 300000 }),
-        apiJson(`/api/hc/esteira-cobranca/indicadores?${new URLSearchParams({ empresas: emp, de, ate })}`, { timeoutMs: 300000 }),
+        // sem período (Yago, 10/12/2026): a esteira é de todos os vencidos, desde sempre
+        apiJson(`/api/hc/esteira-cobranca/indicadores?empresas=${emp}`, { timeoutMs: 300000 }),
         apiJson('/api/hc/inadimplencia/historico').catch(() => ({ data: [] })),
       ]);
       setQuadro(jq.data);
       setPeriodo(ji.data);
       setHistorico(Array.isArray(jh.data) ? jh.data : jh.data?.historico || jh.data?.dias || []);
-      setBusca({ empresas: emp, de, ate });
     } catch (e2) {
       setErro(e2.message);
     } finally {
@@ -695,7 +692,7 @@ export default function HcEsteiraCobranca() {
     return null;
   };
 
-  const rotuloPeriodo = busca ? `${fmtData(busca.de)} a ${fmtData(busca.ate)}` : '';
+  const rotuloPeriodo = 'toda a vida';
 
   return (
     <div className="flex-1 overflow-y-auto p-3 lg:p-4">
@@ -714,21 +711,13 @@ export default function HcEsteiraCobranca() {
                 </>
               )}
             </div>
-            <div>
-              <label className={labelCls}>Período de</label>
-              <input type="date" value={de} onChange={(e) => setDe(e.target.value)} className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>Até</label>
-              <input type="date" value={ate} onChange={(e) => setAte(e.target.value)} className={inputCls} />
-            </div>
-            <div className="col-span-2 lg:col-span-3">
+            <div className="col-span-2 lg:col-span-5">
               <button type="submit" disabled={carregando} className={`${btnBuscar} w-full`}>
                 {carregando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
               </button>
             </div>
           </div>
-          <p className="mt-1 text-[11px] text-gray-400">A esteira e as etapas são a foto de hoje; o período vale para protestados, negativados e recuperados.</p>
+          <p className="mt-1 text-[11px] text-gray-400">Todos os títulos vencidos em aberto, de qualquer data. Protestados, negativados e recuperados são de toda a vida.</p>
         </form>
 
         {erro && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</div>}
@@ -757,7 +746,7 @@ export default function HcEsteiraCobranca() {
             {aba === 'resultados' && (
               <>
                 <Resultados quadro={quadro} periodo={periodo} rotuloPeriodo={rotuloPeriodo} historico={historico} />
-                {busca && <BlocoProtestoSpc empresas={busca.empresas} de={busca.de} ate={busca.ate} dadosIniciais={periodo} />}
+                {periodo && <BlocoProtestoSpc empresas="todas" dadosIniciais={periodo} soTodaVida />}
               </>
             )}
             {aba === 'etapas' && <EtapasTitulos quadro={quadro} onAbrir={setClienteAberto} />}
