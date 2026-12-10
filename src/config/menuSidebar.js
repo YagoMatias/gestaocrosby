@@ -77,6 +77,7 @@ import {
   Stethoscope,
   MapTrifold,
   Warning,
+  Funnel,
 } from '@phosphor-icons/react';
 
 // Compras & Manutenção e Transferências de Mercadoria saíram daqui (Yago, 09/12/2026):
@@ -609,6 +610,8 @@ export const headcoach = [
           { name: 'Consulta', href: '/headcoach/contas-receber', icon: HandCoins, color: 'text-indigo-600' },
           // Inadimplência lida do banco do HeadCoach, por canal, com o histórico (Yago, 03/12/2026)
           { name: 'Inadimplência', href: '/headcoach/inadimplencia', icon: Warning, color: 'text-rose-600' },
+          // Esteira de Cobrança (Yago, 10/12/2026): vencido → atraso → inadimplente → SPC → protesto
+          { name: 'Esteira de Cobrança', href: '/headcoach/esteira-cobranca', icon: Funnel, color: 'text-violet-600' },
           { name: 'Saldo Cliente', href: '/headcoach/saldos-clientes', icon: Wallet, color: 'text-indigo-600' },
           { name: 'Liberação de Desconto', href: '/headcoach/liberacao-desconto', icon: Percent, color: 'text-indigo-600' },
           { name: 'Limite de Clientes', href: '/headcoach/limite-clientes', icon: LockKey, color: 'text-indigo-600' },

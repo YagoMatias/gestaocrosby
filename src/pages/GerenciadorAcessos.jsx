@@ -449,6 +449,7 @@ const PAGINAS_CADASTRADAS = [
   { path: '/headcoach/clientes', name: 'Clientes — consulta do cadastro por código, nome, fantasia, CPF ou CNPJ e CADASTRAR CLIENTE (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/contas-receber', name: 'Contas a Receber (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/inadimplencia', name: 'Inadimplência (HeadCoach)', category: 'HeadCoach' },
+  { path: '/headcoach/esteira-cobranca', name: 'Esteira de Cobrança (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/spc/consulta', name: 'Consulta SPC (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/spc/negativacao', name: 'Negativação de Inadimplentes no SPC (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/contas-pagar', name: 'Contas a Pagar (HeadCoach)', category: 'HeadCoach' },

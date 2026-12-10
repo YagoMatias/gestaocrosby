@@ -17,6 +17,7 @@ import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
 import useLojasPrincipais, { propsPrincipais } from '../hooks/useLojasPrincipais';
 import { apiJson } from '../utils/apiAuth';
+import BlocoProtestoSpc from '../components/BlocoProtestoSpc';
 
 const API = '/api/hc/contas-receber';
 const POR_PAGINA = 50;
@@ -591,6 +592,7 @@ export default function DashContasAReceber() {
   const [salvando, setSalvando] = useState(null);
   const [erro, setErro] = useState('');
   const [consultaFeita, setConsultaFeita] = useState(null); // empresas da última busca
+  const [periodoBusca, setPeriodoBusca] = useState(null); // de/até da última busca (bloco Protesto e SPC)
 
   useEffect(() => {
     apiJson(`${API}/empresas`)
@@ -628,6 +630,7 @@ export default function DashContasAReceber() {
     if (!marcadas.length) return setErro('Selecione ao menos uma empresa.');
     const texto = marcadas.join(',');
     setConsultaFeita(texto);
+    setPeriodoBusca({ de, ate });
     // a outra aba recarrega quando for aberta, com as mesmas empresas
     if (aba === 'geral') setPrevisao(null);
     else setPainel(null);
@@ -718,7 +721,8 @@ export default function DashContasAReceber() {
             <Spinner size={18} className="animate-spin" /> Carregando...
           </div>
         )}
-        {!carregando && aba === 'geral' && (painel ? <VisaoGeral dados={painel} nomeEmpresa={nomeEmpresa} /> : <div className="py-16 text-center text-sm text-gray-400">Escolha as empresas e clique em BUSCAR.</div>)}
+        {aba === 'geral' && consultaFeita && periodoBusca && <BlocoProtestoSpc empresas={consultaFeita} de={periodoBusca.de} ate={periodoBusca.ate} />}
+        {!carregando && aba === 'geral' && (painel ? <VisaoGeral dados={painel} nomeEmpresa={nomeEmpresa} /> :<div className="py-16 text-center text-sm text-gray-400">Escolha as empresas e clique em BUSCAR.</div>)}
         {!carregando && aba === 'previsao' && (previsao ? <Previsao dados={previsao} onClassificar={classificar} salvando={salvando} /> : <div className="py-16 text-center text-sm text-gray-400">Escolha as empresas e clique em BUSCAR.</div>)}
       </div>
     </div>
