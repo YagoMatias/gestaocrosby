@@ -74,7 +74,7 @@ const daAnalise = (a) => ({
   solicitante: a.solicitado_por_nome || a.solicitado_por_email,
   solicitadoEm: a.solicitado_em,
   motivo: a.observacoes_solicitacao,
-  limitePedido: null,
+  limitePedido: limiteDoTexto(a.observacoes_solicitacao),
   status: a.status,
   limiteAprovado: a.limite_aprovado,
   decididoPor: a.aprovado_por_nome,
@@ -102,6 +102,78 @@ const daAutorizacao = (a) => {
     decididoEm: a.decididoEm,
     resposta: a.resposta,
   };
+};
+
+// ─── situação do cliente hoje (limite, em aberto, disponível) ────────────────
+function SituacaoCliente({ code, onCarregar }) {
+  const [info, setInfo] = useState(null);
+  const [erro, setErro] = useState('');
+  useEffect(() => {
+    let vivo = true;
+    setInfo(null);
+    setErro('');
+    apiJson(`/api/hc/limites-clientes/${code}`)
+      .then((j) => {
+        if (!vivo) return;
+        setInfo(j.data);
+        onCarregar?.(j.data);
+      })
+      .catch((e) => vivo && setErro(e.message));
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code]);
+  if (erro) return <div className="rounded-lg bg-rose-50 px-2 py-1.5 text-xs text-rose-700">{erro}</div>;
+  if (!info)
+    return (
+      <div className="flex items-center gap-2 py-2 text-xs text-gray-500">
+        <Spinner size={14} className="animate-spin" /> Carregando a situação do cliente...
+      </div>
+    );
+  const semLimite = info.limite == null;
+  const itens = [
+    ['Limite atual', semLimite ? 'sem limite' : fmtBRL(info.limite), 'text-[#000638]'],
+    ['Em aberto', fmtBRL(info.emAberto), 'text-amber-700'],
+    ['Vencido', fmtBRL(info.vencido), 'text-rose-700'],
+    ['A vencer', fmtBRL(info.aVencer), 'text-amber-700'],
+  ];
+  return (
+    <div data-situacao-cliente className="space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        {itens.map(([t, v, c]) => (
+          <div key={t} className="rounded-lg bg-gray-50 px-2 py-1.5">
+            <div className="text-[10px] uppercase text-gray-400">{t}</div>
+            <div className={`text-sm font-bold tabular-nums ${c}`}>{v}</div>
+          </div>
+        ))}
+      </div>
+      <div className={`rounded-lg px-3 py-2 ${semLimite ? 'bg-gray-100 text-gray-700' : info.disponivel > 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>
+        <div className="text-[10px] font-bold uppercase">Disponível hoje</div>
+        <div className="text-lg font-extrabold tabular-nums">{semLimite ? 'sem limite cadastrado' : fmtBRL(info.disponivel)}</div>
+        {!semLimite && <div className="text-[11px]">{info.disponivel > 0 ? 'O cliente ainda tem limite para comprar.' : 'Sem limite disponível: para comprar precisa aumentar o limite ou pagar o que está em aberto.'}</div>}
+      </div>
+    </div>
+  );
+}
+
+// Aumento pedido pelo solicitante (Yago, 10/12/2026): novo limite = limite atual + aumento.
+// Aumento 0 = o financeiro analisa e define o valor.
+function calculoDoPedido(info, valor) {
+  if (!info || !Number.isFinite(valor) || valor < 0) return null;
+  const aumento = Math.round(valor * 100) / 100;
+  const semLimite = info.limite == null;
+  const limiteAtual = semLimite ? 0 : Number(info.limite);
+  const novoLimite = Math.round((limiteAtual + aumento) * 100) / 100;
+  const disponivelDepois = Math.round((novoLimite - (Number(info.emAberto) || 0)) * 100) / 100;
+  return { aumento, semLimite, limiteAtual, novoLimite, disponivelDepois };
+}
+const textoDoPedido = (c) =>
+  c.aumento > 0 ? `Aumento pedido: ${fmtBRL(c.aumento)}. Novo limite pedido: ${fmtBRL(c.novoLimite)}.` : 'Sem valor: o financeiro analisa e define o limite.';
+// lê o "Novo limite pedido: R$ X" que o pedido grava na observação (para já vir preenchido na análise)
+const limiteDoTexto = (s) => {
+  const m = String(s || '').match(/Novo limite pedido:\s*R\$\s*([\d.,]+)/i);
+  return m ? numero(m[1].replace(/\.$/, '')) : null;
 };
 
 // ─── painel de um pedido ─────────────────────────────────────────────────────
@@ -200,11 +272,12 @@ function PainelAnalise({ pedido, podeAnalisar, onFechar, onConcluido, onVerPerfi
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                     {[
                       ['Limite atual', info.limite == null ? 'sem limite' : fmtBRL(info.limite), 'text-[#000638]'],
                       ['Em aberto', fmtBRL(info.emAberto), 'text-amber-700'],
                       ['Vencido', fmtBRL(info.vencido), 'text-rose-700'],
+                      ['A vencer', fmtBRL(info.aVencer), 'text-amber-700'],
                       ['Disponível', info.disponivel == null ? '—' : fmtBRL(info.disponivel), info.disponivel < 0 ? 'text-rose-700' : 'text-emerald-700'],
                     ].map(([t, v, c]) => (
                       <div key={t} className="rounded-lg bg-gray-50 px-2 py-1.5">
@@ -344,8 +417,15 @@ export default function AnaliseCreditoMultimarcas() {
   const [buscando, setBuscando] = useState(false);
   const [jaPedidos, setJaPedidos] = useState({}); // person_code → status da última análise
   const [modalPedir, setModalPedir] = useState(null);
-  const [obsPedido, setObsPedido] = useState('');
+  const [valorPedido, setValorPedido] = useState(''); // pedido a faturar agora
+  const [infoPedido, setInfoPedido] = useState(null); // situação do cliente (limite, em aberto, disponível)
   const [enviando, setEnviando] = useState(false);
+  // cada abertura da janela começa limpa (a situação do cliente chega depois, pelo onCarregar)
+  useEffect(() => {
+    setValorPedido('');
+    setInfoPedido(null);
+  }, [modalPedir]);
+  const calcPedido = useMemo(() => calculoDoPedido(infoPedido, numero(valorPedido)), [infoPedido, valorPedido]);
 
   // Analisar e Analisados
   const [pendentes, setPendentes] = useState(null);
@@ -431,6 +511,7 @@ export default function AnaliseCreditoMultimarcas() {
 
   const enviarPedido = async () => {
     const c = modalPedir;
+    if (!calcPedido) return setErro('Informe quanto precisa de aumento (0 para o financeiro analisar).');
     setEnviando(true);
     try {
       const { error } = await supabase.from('analises_credito').insert({
@@ -440,12 +521,12 @@ export default function AnaliseCreditoMultimarcas() {
         solicitado_por: user?.id || null,
         solicitado_por_nome: nomeUsuario,
         solicitado_por_email: user?.email || null,
-        observacoes_solicitacao: obsPedido.trim() || null,
+        observacoes_solicitacao: textoDoPedido(calcPedido),
         status: 'pendente',
       });
       if (error) throw error;
       setModalPedir(null);
-      setObsPedido('');
+      setValorPedido('');
       setAviso(`Análise de ${c.nome} pedida. Ela aparece na aba Analisar.`);
       carregarJaPedidos();
     } catch (e) {
@@ -663,10 +744,7 @@ export default function AnaliseCreditoMultimarcas() {
                           ) : (
                             <button
                               type="button"
-                              onClick={() => {
-                                setObsPedido('');
-                                setModalPedir(c);
-                              }}
+                              onClick={() => setModalPedir(c)}
                               className={btnPeq}
                             >
                               <PaperPlaneTilt size={13} /> Pedir análise
@@ -756,13 +834,30 @@ export default function AnaliseCreditoMultimarcas() {
             <div className="mb-2 text-xs text-gray-600">
               {modalPedir.nome} · {modalPedir.code}
             </div>
-            <label className={labelCls}>Observação</label>
-            <textarea value={obsPedido} onChange={(e) => setObsPedido(e.target.value)} rows={4} className="w-full rounded-lg border border-gray-300 p-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30" placeholder="Por que o cliente precisa de crédito?" />
+            <div className="mb-3">
+              <SituacaoCliente code={modalPedir.code} onCarregar={setInfoPedido} />
+            </div>
+            <label className={labelCls}>Quanto precisa de aumento? (Digite 0 se quer que o financeiro analise)</label>
+            <input data-valor-pedido value={valorPedido} onChange={(e) => setValorPedido(e.target.value)} className={inputCls} inputMode="decimal" placeholder="Ex.: 1.753,67" disabled={!infoPedido} />
+            {calcPedido && (
+              <div data-calculo-pedido className={`mt-2 rounded-lg px-3 py-2 text-sm ${calcPedido.aumento > 0 ? 'bg-amber-50 text-amber-900' : 'bg-gray-100 text-gray-700'}`}>
+                {calcPedido.aumento > 0 ? (
+                  <>
+                    Novo limite pedido: <b>{fmtBRL(calcPedido.novoLimite)}</b>
+                    <div className="text-xs">
+                      {calcPedido.semLimite ? 'Sem limite hoje' : `Limite atual ${fmtBRL(calcPedido.limiteAtual)}`} + aumento {fmtBRL(calcPedido.aumento)} · disponível depois: {fmtBRL(calcPedido.disponivelDepois)}
+                    </div>
+                  </>
+                ) : (
+                  <>Sem valor: o financeiro analisa e define o limite.</>
+                )}
+              </div>
+            )}
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" onClick={() => setModalPedir(null)} className={btnPeq}>
                 Cancelar
               </button>
-              <button type="button" onClick={enviarPedido} disabled={enviando} className={btnBuscar}>
+              <button type="button" data-enviar-pedido onClick={enviarPedido} disabled={enviando || !calcPedido} className={btnBuscar}>
                 {enviando ? <Spinner size={14} className="animate-spin" /> : <PaperPlaneTilt size={14} />} Enviar
               </button>
             </div>
