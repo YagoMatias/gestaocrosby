@@ -246,8 +246,12 @@ function beep(ok = true) {
 }
 
 // parcelas iguais; a diferença de centavos vai na última (igual ao TOTVS)
+// (até 24, o máximo do campo; um código de barras lido no campo de parcelas
+// virava trilhões de parcelas e a tela caía com "Invalid array length")
+const MAX_PARCELAS = 24;
+const parcelasValidas = (n) => Math.min(MAX_PARCELAS, Math.max(1, Math.floor(Number(n)) || 1));
 function parcelasIguais(total, n) {
-  const q = Math.max(1, Number(n) || 1);
+  const q = parcelasValidas(n);
   const p = round2(total / q);
   return Array.from({ length: q }, (_, i) => (i === q - 1 ? round2(total - p * (q - 1)) : p));
 }
@@ -4057,7 +4061,7 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
                           {p.forma === 'boleto' && (
                             <div>
                               <label className={labelCls}>Parcelas</label>
-                              <input type="number" min="1" max="24" value={p.parcelas} onChange={(e) => setPag(i, { parcelas: Math.max(1, parseInt(e.target.value, 10) || 1) })} className={inputCls} />
+                              <input type="number" min="1" max="24" value={p.parcelas} onChange={(e) => setPag(i, { parcelas: parcelasValidas(parseInt(e.target.value, 10)) })} className={inputCls} />
                             </div>
                           )}
                           {(p.forma === 'credito' || p.forma === 'debito') &&
