@@ -176,6 +176,192 @@ const limiteDoTexto = (s) => {
   return m ? numero(m[1].replace(/\.$/, '')) : null;
 };
 
+// ─── NOVO CLIENTE (só no HeadCoach) ──────────────────────────────────────────
+// Requisito mínimo = o que o perfil mostra em "Informações" (CNPJ, razão social,
+// telefone, e-mail, endereço; Instagram opcional) + o cartão CNPJ. O cliente
+// nasce em erp_pessoas (POST /api/hc/clientes/so-headcoach), os documentos vão
+// para o bucket clientes-confianca + clientes_confianca_documentos (a aba
+// Documentos do perfil) e o pedido entra na fila Analisar.
+const CATEGORIAS_DOC = [
+  ['comprovante_endereco', 'Comprovante de endereço'],
+  ['rg_cpf_socios', 'RG/CPF dos sócios'],
+  ['comprovante_qsa', 'Comprovante QSA'],
+  ['google_maps', 'Google Maps (fachada)'],
+  ['score_cnpj', 'Score do CNPJ'],
+  ['score_socios', 'Score dos sócios'],
+  ['nf_outros_fornecedores', 'NF de outros fornecedores'],
+  ['declaracao_fiador', 'Declaração de fiador'],
+];
+const NOVO_VAZIO = { cnpj: '', razaoSocial: '', fantasia: '', telefone: '', email: '', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '', instagram: '', limite: '' };
+
+async function enviarDocumento(personCode, file, categoria, userId) {
+  const uid = (window.crypto?.randomUUID && window.crypto.randomUUID()) || String(Date.now());
+  const nomeSeguro = file.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const path = `documentos/${personCode}/${categoria}/${uid}_${nomeSeguro}`;
+  const { error } = await supabase.storage.from(BUCKET_DOCS).upload(path, file, { upsert: false });
+  if (error) throw new Error(`Documento ${file.name}: ${error.message}`);
+  const { error: e2 } = await supabase.from('clientes_confianca_documentos').insert({ person_code: personCode, nome_arquivo: file.name, file_path: path, tipo: file.type, uploaded_by: userId || null, categoria });
+  if (e2) throw new Error(`Documento ${file.name}: ${e2.message}`);
+}
+
+function NovoClienteModal({ user, nomeUsuario, onFechar, onCriado }) {
+  const [f, setF] = useState(NOVO_VAZIO);
+  const [cartao, setCartao] = useState(null);
+  const [outros, setOutros] = useState([]);
+  const [catOutros, setCatOutros] = useState('comprovante_endereco');
+  const [buscandoCnpj, setBuscandoCnpj] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [aviso, setAviso] = useState('');
+  const muda = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  const buscarCnpj = async () => {
+    const cnpj = f.cnpj.replace(/\D/g, '');
+    if (cnpj.length !== 14) return setErro('CNPJ com 14 números.');
+    setBuscandoCnpj(true);
+    setErro('');
+    setAviso('');
+    try {
+      const r = await fetch(`${TotvsURL}cnpj/${cnpj}`);
+      const j = await r.json();
+      if (!j.success || !j.data) throw new Error(j.message || 'CNPJ não encontrado na Receita');
+      const d = j.data;
+      const tel = String(d.ddd_telefone_1 || '').replace(/\D/g, '');
+      setF((x) => ({
+        ...x,
+        razaoSocial: d.razao_social || x.razaoSocial,
+        fantasia: d.nome_fantasia || x.fantasia,
+        telefone: x.telefone || tel,
+        email: x.email || (d.email || '').toLowerCase(),
+        cep: String(d.cep || x.cep || '').replace(/\D/g, ''),
+        logradouro: [d.descricao_tipo_de_logradouro, d.logradouro].filter(Boolean).join(' ') || x.logradouro,
+        numero: d.numero || x.numero,
+        complemento: d.complemento || x.complemento,
+        bairro: d.bairro || x.bairro,
+        cidade: d.municipio || x.cidade,
+        uf: d.uf || x.uf,
+      }));
+      setAviso(`Receita: ${d.descricao_situacao_cadastral || '—'}${d.data_inicio_atividade ? ` · aberta em ${fmtData(d.data_inicio_atividade)}` : ''}. Confira os dados.`);
+    } catch (e) {
+      setErro(`Não consegui buscar o CNPJ: ${e.message}. Preencha à mão.`);
+    } finally {
+      setBuscandoCnpj(false);
+    }
+  };
+
+  const salvar = async () => {
+    setErro('');
+    if (!cartao) return setErro('Anexe o cartão CNPJ.');
+    const limite = numero(f.limite);
+    if (!(limite >= 0)) return setErro('Informe o limite que precisa (0 se quer que o financeiro analise).');
+    setSalvando(true);
+    try {
+      const j = await apiJson('/api/hc/clientes/so-headcoach', { method: 'POST', body: f });
+      const c = j.data;
+      await enviarDocumento(c.codigo, cartao, 'cartao_cnpj', user?.id);
+      for (const doc of outros) await enviarDocumento(c.codigo, doc, catOutros, user?.id);
+      const insta = f.instagram.trim().replace(/^@/, '');
+      if (insta) await supabase.from('clientes_confianca_perfil').upsert({ person_code: c.codigo, instagram: insta, updated_at: new Date().toISOString() }, { onConflict: 'person_code' });
+      const { error } = await supabase.from('analises_credito').insert({
+        person_code: c.codigo,
+        cliente_nome: c.nome,
+        cliente_cpf_cnpj: c.cnpj,
+        cliente_uf: f.uf.toUpperCase() || null,
+        solicitado_por: user?.id || null,
+        solicitado_por_nome: nomeUsuario,
+        solicitado_por_email: user?.email || null,
+        observacoes_solicitacao: `Cliente novo (cadastrado no HeadCoach). ${limite > 0 ? `Novo limite pedido: ${fmtBRL(limite)}.` : 'Sem valor: o financeiro analisa e define o limite.'}`,
+        status: 'pendente',
+      });
+      if (error) throw new Error(`Cliente ${c.codigo} criado, mas o pedido de análise falhou: ${error.message}`);
+      onCriado(c);
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const campo = (k, rotulo, props = {}) => (
+    <div className={props.className || ''}>
+      <label className={labelCls}>{rotulo}</label>
+      <input data-novo={k} value={f[k]} onChange={muda(k)} className={inputCls} {...props.input} />
+    </div>
+  );
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-3" onClick={onFechar} data-novo-cliente>
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between border-b border-gray-200 px-4 py-3">
+          <div>
+            <div className="text-sm font-bold text-[#000638]">Novo cliente · pedir análise</div>
+            <div className="text-[11px] text-gray-500">Cadastro só no HeadCoach (não vai para o TOTVS). Obrigatório: CNPJ, razão social, telefone, e-mail, endereço e o cartão CNPJ.</div>
+          </div>
+          <button type="button" onClick={onFechar} className="rounded p-1 text-gray-400 hover:bg-gray-100" aria-label="Fechar">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="space-y-3 overflow-auto p-4">
+          <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
+            {campo('cnpj', 'CNPJ *', { className: 'sm:col-span-2', input: { placeholder: '00.000.000/0000-00', inputMode: 'numeric' } })}
+            <button type="button" onClick={buscarCnpj} disabled={buscandoCnpj} className={`${btnPeq} h-9 justify-center`}>
+              {buscandoCnpj ? <Spinner size={13} className="animate-spin" /> : <MagnifyingGlass size={13} />} Buscar na Receita
+            </button>
+          </div>
+          {aviso && <div className="rounded bg-blue-50 px-2 py-1 text-xs text-blue-800">{aviso}</div>}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {campo('razaoSocial', 'Razão social *')}
+            {campo('fantasia', 'Nome fantasia')}
+            {campo('telefone', 'Telefone (com DDD) *', { input: { placeholder: '(84) 99999-9999', inputMode: 'tel' } })}
+            {campo('email', 'E-mail *', { input: { type: 'email' } })}
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+            {campo('cep', 'CEP *', { className: 'sm:col-span-2', input: { inputMode: 'numeric' } })}
+            {campo('logradouro', 'Logradouro *', { className: 'col-span-2 sm:col-span-4' })}
+            {campo('numero', 'Número *')}
+            {campo('complemento', 'Complemento', { className: 'sm:col-span-2' })}
+            {campo('bairro', 'Bairro *', { className: 'col-span-2 sm:col-span-3' })}
+            {campo('cidade', 'Cidade *', { className: 'col-span-2 sm:col-span-4' })}
+            {campo('uf', 'UF *', { className: 'sm:col-span-2', input: { maxLength: 2 } })}
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {campo('instagram', 'Instagram', { input: { placeholder: '@loja' } })}
+            {campo('limite', 'Quanto precisa de limite? * (0 = financeiro define)', { input: { inputMode: 'decimal', placeholder: 'Ex.: 5.000,00' } })}
+          </div>
+          <div className="rounded-lg border border-gray-200 p-3">
+            <div className={labelCls}>Documentos</div>
+            <label className="block text-xs font-semibold text-gray-700">
+              Cartão CNPJ *
+              <input data-cartao-cnpj type="file" accept=".pdf,image/*" onChange={(e) => setCartao(e.target.files?.[0] || null)} className="mt-1 block w-full text-xs" />
+            </label>
+            <div className="mt-2 grid grid-cols-1 items-end gap-2 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-gray-700">
+                Outros documentos (opcional)
+                <input type="file" multiple accept=".pdf,image/*" onChange={(e) => setOutros([...(e.target.files || [])])} className="mt-1 block w-full text-xs" />
+              </label>
+              <select value={catOutros} onChange={(e) => setCatOutros(e.target.value)} className={inputCls}>
+                {CATEGORIAS_DOC.map(([k, n]) => (
+                  <option key={k} value={k}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {erro && <div className="rounded bg-rose-50 px-2 py-1.5 text-xs text-rose-700">{erro}</div>}
+        </div>
+        <div className="flex justify-end gap-2 border-t border-gray-200 px-4 py-3">
+          <button type="button" onClick={onFechar} className={btnPeq}>
+            Cancelar
+          </button>
+          <button type="button" data-salvar-novo onClick={salvar} disabled={salvando} className={btnBuscar}>
+            {salvando ? <Spinner size={14} className="animate-spin" /> : <PaperPlaneTilt size={14} />} Cadastrar e pedir análise
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── painel de um pedido ─────────────────────────────────────────────────────
 function PainelAnalise({ pedido, podeAnalisar, onFechar, onConcluido, onVerPerfil, onExcluir }) {
   const [info, setInfo] = useState(null); // limite e em aberto do HeadCoach
@@ -420,6 +606,7 @@ export default function AnaliseCreditoMultimarcas() {
   const [valorPedido, setValorPedido] = useState(''); // pedido a faturar agora
   const [infoPedido, setInfoPedido] = useState(null); // situação do cliente (limite, em aberto, disponível)
   const [enviando, setEnviando] = useState(false);
+  const [novoAberto, setNovoAberto] = useState(false);
   // cada abertura da janela começa limpa (a situação do cliente chega depois, pelo onCarregar)
   useEffect(() => {
     setValorPedido('');
@@ -500,7 +687,18 @@ export default function AnaliseCreditoMultimarcas() {
       const r = await fetch(`${TotvsURL}clientes/search-name?${p}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const j = await r.json();
-      setClientes((j?.data?.clientes || j?.clientes || []).map((c) => ({ code: Number(c.code), nome: c.nm_pessoa, fantasia: c.fantasy_name, doc: c.cpf, telefone: c.telefone })));
+      const lista = (j?.data?.clientes || j?.clientes || []).map((c) => ({ code: Number(c.code), nome: c.nm_pessoa, fantasia: c.fantasy_name, doc: c.cpf, telefone: c.telefone }));
+      // clientes cadastrados só no HeadCoach (Novo cliente) não estão na base antiga de pessoas
+      let qh = supabase.from('erp_pessoas').select('code, nome, fantasia, cpf_cnpj, telefone').eq('origem', 'headcoach').eq('is_cliente', true).limit(50);
+      const t = termo.replace(/[%,()]/g, ' ');
+      if (tipoBusca === 'nome') qh = qh.ilike('nome', `%${t}%`);
+      else if (tipoBusca === 'fantasia') qh = qh.ilike('fantasia', `%${t}%`);
+      else if (tipoBusca === 'cnpj') qh = qh.eq('cpf_cnpj', termo.replace(/\D/g, ''));
+      else qh = qh.eq('code', Number(termo.replace(/\D/g, '')) || 0);
+      const { data: hc } = await qh;
+      const vistos = new Set(lista.map((c) => c.code));
+      for (const p of hc || []) if (!vistos.has(Number(p.code))) lista.push({ code: Number(p.code), nome: p.nome, fantasia: p.fantasia, doc: p.cpf_cnpj, telefone: p.telefone });
+      setClientes(lista);
     } catch (e) {
       setErro(`Erro ao buscar clientes: ${e.message}`);
       setClientes([]);
@@ -710,9 +908,12 @@ export default function AnaliseCreditoMultimarcas() {
                 <label className={labelCls}>Cliente</label>
                 <input value={busca} onChange={(e) => setBusca(e.target.value)} className={inputCls} placeholder="Digite e clique em BUSCAR" />
               </div>
-              <div className="col-span-2">
+              <div className="col-span-2 grid grid-cols-2 gap-2">
                 <button type="submit" disabled={buscando} className={`${btnBuscar} w-full`}>
                   {buscando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
+                </button>
+                <button type="button" data-novo-cliente-btn onClick={() => setNovoAberto(true)} className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-sm font-bold text-white hover:bg-emerald-700">
+                  <User size={15} weight="bold" /> NOVO CLIENTE
                 </button>
               </div>
             </form>
@@ -863,6 +1064,19 @@ export default function AnaliseCreditoMultimarcas() {
             </div>
           </div>
         </div>
+      )}
+
+      {novoAberto && (
+        <NovoClienteModal
+          user={user}
+          nomeUsuario={nomeUsuario}
+          onFechar={() => setNovoAberto(false)}
+          onCriado={(c) => {
+            setNovoAberto(false);
+            setAviso(`Cliente ${c.nome} cadastrado no HeadCoach (código ${c.codigo}) e enviado para análise.`);
+            carregarJaPedidos();
+          }}
+        />
       )}
 
       <ClientePerfilModal isOpen={!!perfilDe} onClose={() => setPerfilDe(null)} clienteCode={perfilDe?.code} clienteNome={perfilDe?.nome} clienteCnpj={perfilDe?.doc} />

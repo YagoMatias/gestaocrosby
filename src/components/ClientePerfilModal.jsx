@@ -238,7 +238,18 @@ const ClientePerfilModal = ({
         )
         .eq("code", personCode)
         .maybeSingle();
-      setDadosPessoa(data || null);
+      if (data) return setDadosPessoa(data);
+      // cliente cadastrado só no HeadCoach (Análise de Crédito › Novo cliente): vem de erp_pessoas
+      const { data: p } = await supabase
+        .from("erp_pessoas")
+        .select("code, nome, fantasia, cpf_cnpj, telefone, email, enderecos, uf")
+        .eq("code", personCode)
+        .maybeSingle();
+      setDadosPessoa(
+        p
+          ? { code: p.code, nm_pessoa: p.nome, fantasy_name: p.fantasia, cpf: p.cpf_cnpj, telefone: p.telefone, email: p.email, addresses: p.enderecos || [], uf: p.uf }
+          : null,
+      );
     } catch {
       setDadosPessoa(null);
     }
@@ -320,14 +331,20 @@ const ClientePerfilModal = ({
       setLoading(true);
       try {
         const personCode = parseInt(clienteCode);
-        const resp = await fetch(`${TotvsURL}person-statistics`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ personCode }),
-        });
-        const json = await resp.json();
-        if (json.success) {
-          setDados(json.data);
+        // Cliente só do HeadCoach (código 950.000.000+) não existe no TOTVS: sem
+        // estatísticas, mas o resto do perfil (informações e documentos) abre.
+        const soHeadcoach = personCode >= 950000000;
+        const json = soHeadcoach
+          ? { success: true, data: {} }
+          : await fetch(`${TotvsURL}person-statistics`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ personCode }),
+            })
+              .then((r) => r.json())
+              .catch(() => ({ success: false }));
+        if (json.success || soHeadcoach) {
+          setDados(json.data || {});
           await carregarPerfil(personCode);
           await carregarDadosPessoa(personCode);
           await carregarDocumentos(personCode);
