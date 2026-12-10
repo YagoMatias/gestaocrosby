@@ -17,6 +17,8 @@ import { Receipt, MagnifyingGlass, Spinner, X, CheckCircle, Plus, Trash, Copy, F
 import * as XLSX from 'xlsx';
 import { Link } from 'react-router-dom';
 import PageTitle from '../components/ui/PageTitle';
+import FiltroEmpresa from '../components/FiltroEmpresa';
+import useLojasPrincipais, { propsPrincipais } from '../hooks/useLojasPrincipais';
 import { useAuth } from '../components/AuthContext';
 import { apiJson } from '../utils/apiAuth';
 
@@ -482,7 +484,6 @@ export default function HcContasPagar() {
     apiJson(`${API}/opcoes`)
       .then((j) => setOp(j.data))
       .catch((e) => setErro(e.message));
-    buscar(f);
   }, [podeFinanceiro]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tot = dados?.totais || {};
@@ -538,6 +539,33 @@ export default function HcContasPagar() {
     buscar(novo);
   };
   const empresas = op?.empresas || [];
+  // Filtro de filiais igual ao do Contas a Receber (Yago, 10/12/2026): atalhos "Principais"
+  // (as lojas do caixa do HeadCoach, já marcadas ao abrir) e "Lojas próprias"
+  const principais = useLojasPrincipais();
+  const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]); // FiltroEmpresa: { cd_empresa, nm_grupoempresa }
+  const codigosPermitidos = useMemo(() => empresas.map((e) => String(e.code)), [empresas]);
+  const presetsEmpresa = useMemo(() => (empresas.length ? [{ nome: 'Lojas próprias', codigos: empresas.map((e) => e.code), cor: 'bg-indigo-600 hover:bg-indigo-700' }] : []), [empresas]);
+  const escolherEmpresas = (sel) => {
+    setEmpresasSelecionadas(sel);
+    const marcadas = [...new Set((sel || []).map((x) => String(x.cd_empresa)))].filter((c) => codigosPermitidos.includes(c));
+    // todas marcadas = sem lista (todas as empresas que a pessoa vê)
+    const valor = marcadas.length === codigosPermitidos.length ? [] : marcadas.map(Number);
+    setF((x) => ({ ...x, empresa: valor }));
+    // primeira busca: assim que o filtro marcar as filiais iniciais
+    if (!primeiraBusca.current && marcadas.length) {
+      primeiraBusca.current = true;
+      buscar({ ...f, empresa: valor });
+    }
+  };
+  const primeiraBusca = React.useRef(false);
+  // sem a lista de lojas principais (falhou) ou sem empresas: busca como antes, todas
+  useEffect(() => {
+    if (primeiraBusca.current || !op) return;
+    if (principais !== null && codigosPermitidos.length === 0) {
+      primeiraBusca.current = true;
+      buscar(f);
+    }
+  }, [op, principais, codigosPermitidos.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const formas = op?.formas || {};
   const nomeEmpresa = useMemo(() => Object.fromEntries(empresas.map((e) => [e.code, e.nome])), [empresas]);
 
@@ -553,7 +581,7 @@ export default function HcContasPagar() {
   }
 
   return (
-    <div className="flex-1 overflow-y-auto bg-gray-100 p-3 lg:p-4">
+    <div className="flex-1 overflow-y-auto bg-gray-100 p-3 lg:p-4" style={{ minHeight: 'max(600px, calc(100vh - 130px))' }}>
       <div className="mx-auto max-w-7xl">
         <PageTitle title="Contas a Pagar" subtitle="Duplicatas do HeadCoach — uma por fornecedor e empresa, com as parcelas (1/11, 1/12), documento fiscal, portador, despesa e rateio por centro de custo; baixa com juros e desconto, sem o TOTVS" icon={Receipt} />
         {aviso && <p className={`mb-3 rounded-xl px-3 py-2 text-sm ring-1 ${aviso.tipo === 'ok' ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-rose-50 text-rose-700 ring-rose-200'}`}>{aviso.msg}</p>}
@@ -566,9 +594,15 @@ export default function HcContasPagar() {
             }}
             className="grid grid-cols-2 gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:grid-cols-4 lg:grid-cols-8"
           >
-            <div className="col-span-2">
-              <label className={labelCls}>Empresa</label>
-              <MultiSelect opcoes={empresas} valor={f.empresa} onChange={(v) => setF((x) => ({ ...x, empresa: v }))} rotuloTodos="Todas" busca />
+            <div className="col-span-2" data-filtro-empresa>
+              {codigosPermitidos.length > 0 && principais !== null ? (
+                <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={escolherEmpresas} restrictCodes={codigosPermitidos} {...propsPrincipais(principais, presetsEmpresa)} />
+              ) : (
+                <>
+                  <label className={labelCls}>Empresas</label>
+                  <div className={`${inputCls} flex items-center text-gray-400`}>Carregando empresas...</div>
+                </>
+              )}
             </div>
             <div>
               <label className={labelCls}>Data de</label>
