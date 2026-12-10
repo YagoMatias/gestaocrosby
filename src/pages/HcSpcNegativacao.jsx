@@ -1,5 +1,6 @@
 // ============================================================================
 // HEADCOACH › FINANCEIRO › CONTAS A RECEBER › SPC › NEGATIVAÇÃO DE INADIMPLENTES (Yago, 07/12/2026)
+// (desde 10/12/2026 a regra é acima de 30 dias, BlueCard inclusive)
 // "Aparece todos os clientes inadimplentes acima de 60 dias, e eu posso enviar todos para o
 // SPC, fica marcado no cadastro do cliente que enviamos ele ao SPC, mostrando as faturas que
 // enviamos e todas as informações."
@@ -98,7 +99,7 @@ function ModalCliente({ cliente, naturezas, nomeEmpresa, onFechar, onEnviar, env
           )}
           <div>
             <div className="mb-1 flex items-center gap-2 text-xs font-bold text-[#000638]">
-              Faturas vencidas no prazo de negativação ({cliente.canal === 'BLUECRED' ? 'BlueCard: mais de 40 dias' : 'mais de 60 dias'})
+              Faturas vencidas no prazo de negativação (mais de 30 dias)
               <span className="font-normal text-gray-500">
                 {cliente.qtd} · {fmtBRL(cliente.valor)} · no SPC {cliente.qtdNoSpc} ({fmtBRL(cliente.valorNoSpc)})
               </span>
@@ -387,7 +388,7 @@ export default function HcSpcNegativacao() {
   return (
     <div className="flex-1 overflow-y-auto bg-gray-100 p-3 lg:p-4" style={{ minHeight: ALTURA_MINIMA }}>
       <div className="mx-auto max-w-[1600px] space-y-3">
-        <PageTitle title="Negativação de Inadimplentes" subtitle="Clientes com faturas vencidas há mais de 60 dias (BlueCard: mais de 40 dias): envie ao SPC, acompanhe o que já está negativado e tire do SPC quem pagou." icon={Prohibit} />
+        <PageTitle title="Negativação de Inadimplentes" subtitle="Clientes com faturas vencidas há mais de 30 dias: envie ao SPC, acompanhe o que já está negativado e tire do SPC quem pagou." icon={Prohibit} />
 
         {status && !status.configurado && <div className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-300">O SPC ainda não está configurado no servidor.</div>}
 
@@ -441,7 +442,7 @@ export default function HcSpcNegativacao() {
           <>
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {[
-                ['Inadimplentes (+60 d · BlueCard +30 d)', `${totais.clientes} clientes`, fmtBRL(totais.valor), 'todos'],
+                ['Inadimplentes (+30 dias)', `${totais.clientes} clientes`, fmtBRL(totais.valor), 'todos'],
                 ['A enviar', `${totais.aEnviar} clientes`, fmtBRL(totais.valorAEnviar), 'a_enviar'],
                 ['Já no SPC', `${totais.noSpc} clientes`, fmtBRL(totais.valorNoSpc), 'no_spc'],
                 ['Cadastro incompleto', `${totais.incompletos} clientes`, 'não podem ir ao SPC', 'incompletos'],
