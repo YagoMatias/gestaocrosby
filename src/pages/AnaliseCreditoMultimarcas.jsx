@@ -168,8 +168,6 @@ function calculoDoPedido(info, valor) {
   const disponivelDepois = Math.round((novoLimite - (Number(info.emAberto) || 0)) * 100) / 100;
   return { aumento, semLimite, limiteAtual, novoLimite, disponivelDepois };
 }
-const textoDoPedido = (c) =>
-  c.aumento > 0 ? `Aumento pedido: ${fmtBRL(c.aumento)}. Novo limite pedido: ${fmtBRL(c.novoLimite)}.` : 'Sem valor: o financeiro analisa e define o limite.';
 // lê o "Novo limite pedido: R$ X" que o pedido grava na observação (para já vir preenchido na análise)
 const limiteDoTexto = (s) => {
   const m = String(s || '').match(/Novo limite pedido:\s*R\$\s*([\d.,]+)/i);
@@ -189,7 +187,7 @@ const CATEGORIAS_DOC = [
   ['google_maps', 'Google Maps (fachada)'],
   ['score_cnpj', 'Score do CNPJ'],
   ['score_socios', 'Score dos sócios'],
-  ['nf_outros_fornecedores', 'NF de outros fornecedores'],
+  ['nf_outros_fornecedores', 'Outras notas de compra'],
   ['declaracao_fiador', 'Declaração de fiador'],
 ];
 const NOVO_VAZIO = { cnpj: '', razaoSocial: '', fantasia: '', telefone: '', email: '', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '', instagram: '', limite: '' };
@@ -207,6 +205,7 @@ async function enviarDocumento(personCode, file, categoria, userId) {
 function NovoClienteModal({ user, nomeUsuario, onFechar, onCriado }) {
   const [f, setF] = useState(NOVO_VAZIO);
   const [cartao, setCartao] = useState(null);
+  const [notaCompra, setNotaCompra] = useState(null); // obrigatória (Yago, 10/12/2026)
   const [outros, setOutros] = useState([]);
   const [catOutros, setCatOutros] = useState('comprovante_endereco');
   const [buscandoCnpj, setBuscandoCnpj] = useState(false);
@@ -252,6 +251,7 @@ function NovoClienteModal({ user, nomeUsuario, onFechar, onCriado }) {
   const salvar = async () => {
     setErro('');
     if (!cartao) return setErro('Anexe o cartão CNPJ.');
+    if (!notaCompra) return setErro('Anexe a nota de compra.');
     const limite = numero(f.limite);
     if (!(limite >= 0)) return setErro('Informe o limite que precisa (0 se quer que o financeiro analise).');
     setSalvando(true);
@@ -259,21 +259,16 @@ function NovoClienteModal({ user, nomeUsuario, onFechar, onCriado }) {
       const j = await apiJson('/api/hc/clientes/so-headcoach', { method: 'POST', body: f });
       const c = j.data;
       await enviarDocumento(c.codigo, cartao, 'cartao_cnpj', user?.id);
+      await enviarDocumento(c.codigo, notaCompra, 'nf_outros_fornecedores', user?.id);
       for (const doc of outros) await enviarDocumento(c.codigo, doc, catOutros, user?.id);
       const insta = f.instagram.trim().replace(/^@/, '');
       if (insta) await supabase.from('clientes_confianca_perfil').upsert({ person_code: c.codigo, instagram: insta, updated_at: new Date().toISOString() }, { onConflict: 'person_code' });
-      const { error } = await supabase.from('analises_credito').insert({
-        person_code: c.codigo,
-        cliente_nome: c.nome,
-        cliente_cpf_cnpj: c.cnpj,
-        cliente_uf: f.uf.toUpperCase() || null,
-        solicitado_por: user?.id || null,
-        solicitado_por_nome: nomeUsuario,
-        solicitado_por_email: user?.email || null,
-        observacoes_solicitacao: `Cliente novo (cadastrado no HeadCoach). ${limite > 0 ? `Novo limite pedido: ${fmtBRL(limite)}.` : 'Sem valor: o financeiro analisa e define o limite.'}`,
-        status: 'pendente',
-      });
-      if (error) throw new Error(`Cliente ${c.codigo} criado, mas o pedido de análise falhou: ${error.message}`);
+      // pela API: grava o pedido e avisa o agente de crédito
+      try {
+        await apiJson('/api/hc/analise-credito/pedidos', { method: 'POST', body: { customerCode: c.codigo, requestedLimit: limite > 0 ? limite : null, notes: `Cliente novo (cadastrado no HeadCoach).${limite > 0 ? '' : ' Sem valor: o financeiro analisa e define o limite.'}`, requestedByName: nomeUsuario } });
+      } catch (e) {
+        throw new Error(`Cliente ${c.codigo} criado, mas o pedido de análise falhou: ${e.message}`);
+      }
       onCriado(c);
     } catch (e) {
       setErro(e.message);
@@ -294,7 +289,7 @@ function NovoClienteModal({ user, nomeUsuario, onFechar, onCriado }) {
         <div className="flex items-start justify-between border-b border-gray-200 px-4 py-3">
           <div>
             <div className="text-sm font-bold text-[#000638]">Novo cliente · pedir análise</div>
-            <div className="text-[11px] text-gray-500">Cadastro só no HeadCoach (não vai para o TOTVS). Obrigatório: CNPJ, razão social, telefone, e-mail, endereço e o cartão CNPJ.</div>
+            <div className="text-[11px] text-gray-500">Cadastro só no HeadCoach (não vai para o TOTVS). Obrigatório: CNPJ, razão social, telefone, e-mail, endereço, o cartão CNPJ e a nota de compra.</div>
           </div>
           <button type="button" onClick={onFechar} className="rounded p-1 text-gray-400 hover:bg-gray-100" aria-label="Fechar">
             <X size={18} />
@@ -332,6 +327,10 @@ function NovoClienteModal({ user, nomeUsuario, onFechar, onCriado }) {
             <label className="block text-xs font-semibold text-gray-700">
               Cartão CNPJ *
               <input data-cartao-cnpj type="file" accept=".pdf,image/*" onChange={(e) => setCartao(e.target.files?.[0] || null)} className="mt-1 block w-full text-xs" />
+            </label>
+            <label className="mt-2 block text-xs font-semibold text-gray-700">
+              Nota de compra * <span className="font-normal text-gray-500">(nota fiscal de compra do cliente em outro fornecedor)</span>
+              <input data-nota-compra type="file" accept=".pdf,.xml,image/*" onChange={(e) => setNotaCompra(e.target.files?.[0] || null)} className="mt-1 block w-full text-xs" />
             </label>
             <div className="mt-2 grid grid-cols-1 items-end gap-2 sm:grid-cols-2">
               <label className="block text-xs font-semibold text-gray-700">
@@ -712,17 +711,16 @@ export default function AnaliseCreditoMultimarcas() {
     if (!calcPedido) return setErro('Informe quanto precisa de aumento (0 para o financeiro analisar).');
     setEnviando(true);
     try {
-      const { error } = await supabase.from('analises_credito').insert({
-        person_code: c.code,
-        cliente_nome: c.nome || null,
-        cliente_cpf_cnpj: c.doc || null,
-        solicitado_por: user?.id || null,
-        solicitado_por_nome: nomeUsuario,
-        solicitado_por_email: user?.email || null,
-        observacoes_solicitacao: textoDoPedido(calcPedido),
-        status: 'pendente',
+      // pela API: grava o pedido e avisa o agente de crédito
+      await apiJson('/api/hc/analise-credito/pedidos', {
+        method: 'POST',
+        body: {
+          customerCode: c.code,
+          requestedLimit: calcPedido.aumento > 0 ? calcPedido.novoLimite : null,
+          notes: calcPedido.aumento > 0 ? `Aumento pedido: ${fmtBRL(calcPedido.aumento)}.` : 'Sem valor: o financeiro analisa e define o limite.',
+          requestedByName: nomeUsuario,
+        },
       });
-      if (error) throw error;
       setModalPedir(null);
       setValorPedido('');
       setAviso(`Análise de ${c.nome} pedida. Ela aparece na aba Analisar.`);
@@ -769,6 +767,20 @@ export default function AnaliseCreditoMultimarcas() {
     carregarPendentes();
   };
 
+  // um clique na fila: aprova o limite pedido ou reprova (Yago, 10/12/2026)
+  const [decidindo, setDecidindo] = useState(null);
+  const decidirRapido = async (p, decisao) => {
+    setDecidindo(`${p.chave}${decisao}`);
+    setErro('');
+    try {
+      await concluir(p, decisao, decisao === 'aprovar' ? Number(p.limitePedido) : null, decisao === 'negar' ? 'Reprovado pelo financeiro na Análise de Crédito' : '');
+    } catch (e) {
+      setErro(`${p.nome || p.code}: ${e.message}`);
+    } finally {
+      setDecidindo(null);
+    }
+  };
+
   const excluir = async (p) => {
     if (!window.confirm(`Excluir o pedido de análise de ${p.nome}?`)) return;
     const { error } = await supabase.from('analises_credito').delete().eq('id', p.id);
@@ -787,7 +799,7 @@ export default function AnaliseCreditoMultimarcas() {
 
         <div className="flex gap-1 border-b border-gray-200" data-abas>
           {[
-            ['analisar', `Analisar${pendentes ? ` (${pendentes.length})` : ''}`, ListChecks],
+            ['analisar', `Análises Solicitadas${pendentes ? ` (${pendentes.length})` : ''}`, ListChecks],
             ['solicitar', 'Pedir análise', PaperPlaneTilt],
             ['analisados', 'Analisados', ClipboardText],
           ].map(([k, nome, Icone]) => (
@@ -866,10 +878,35 @@ export default function AnaliseCreditoMultimarcas() {
                         <td className={`${td} max-w-xs truncate text-gray-600`} title={p.motivo || ''}>
                           {p.motivo || '—'}
                         </td>
-                        <td className={`${td} text-right`}>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#000638]">
-                            <Eye size={13} /> Analisar
-                          </span>
+                        <td className={`${td} whitespace-nowrap text-right`} onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1.5">
+                            {podeAnalisar && (
+                              <>
+                                <button
+                                  type="button"
+                                  data-aprovar-rapido={p.chave}
+                                  disabled={!!decidindo}
+                                  onClick={() => (p.limitePedido > 0 ? decidirRapido(p, 'aprovar') : setAberto(p))}
+                                  title={p.limitePedido > 0 ? `Aprova o novo limite de ${fmtBRL(p.limitePedido)}` : 'Sem valor pedido: abre a análise para você definir o limite'}
+                                  className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
+                                >
+                                  {decidindo === `${p.chave}aprovar` ? <Spinner size={12} className="animate-spin" /> : <CheckCircle size={13} weight="bold" />} Aprovar
+                                </button>
+                                <button
+                                  type="button"
+                                  data-reprovar-rapido={p.chave}
+                                  disabled={!!decidindo}
+                                  onClick={() => decidirRapido(p, 'negar')}
+                                  className="inline-flex h-7 items-center gap-1 rounded-lg bg-rose-600 px-2.5 text-[11px] font-bold text-white hover:bg-rose-700 disabled:opacity-40"
+                                >
+                                  {decidindo === `${p.chave}negar` ? <Spinner size={12} className="animate-spin" /> : <XCircle size={13} weight="bold" />} Reprovar
+                                </button>
+                              </>
+                            )}
+                            <button type="button" onClick={() => setAberto(p)} className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50">
+                              <Eye size={13} /> Detalhes
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))
