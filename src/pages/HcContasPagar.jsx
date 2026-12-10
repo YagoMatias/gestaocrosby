@@ -22,6 +22,8 @@ import useLojasPrincipais, { propsPrincipais } from '../hooks/useLojasPrincipais
 import { useAuth } from '../components/AuthContext';
 import { apiJson } from '../utils/apiAuth';
 
+// competência = mês/ano da emissão ("2026-11-15" → "11/2026") — Yago, 10/12/2026
+const competenciaDe = (iso) => (/^\d{4}-\d{2}/.test(String(iso || '')) ? `${String(iso).slice(5, 7)}/${String(iso).slice(0, 4)}` : '');
 const API = '/api/hc/contas-pagar';
 const round2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
 const num = (v) => Number(String(v ?? '').replace(/\./g, '').replace(',', '.')) || 0;
@@ -974,8 +976,8 @@ function BuscaFornecedor({ valor, onEscolher }) {
 function NovaDuplicata({ op, onFechar, onSalvou, base = null }) {
   const [d, setD] = useState(() =>
     base
-      ? { empresa: String(base.empresa ?? ''), documentoFiscal: base.documento_fiscal || '', tipoDocumento: base.tipo_documento || 'duplicata', portadorCode: base.portador_code ? String(base.portador_code) : '', formaPagamento: base.forma_pagamento || '', chavePix: base.chave_pix || '', codigoBarras: base.codigo_barras || '', previsao: base.previsao === 'previsao' ? 'previsao' : 'real', emissao: base.emissao ? String(base.emissao).slice(0, 10) : hojeIso(), entrada: hojeIso(), referencia: base.referencia || '', observacao: '' }
-      : { empresa: '', documentoFiscal: '', tipoDocumento: 'duplicata', portadorCode: '', formaPagamento: '', chavePix: '', codigoBarras: '', previsao: 'real', emissao: hojeIso(), entrada: hojeIso(), referencia: '', observacao: '' },
+      ? { empresa: String(base.empresa ?? ''), documentoFiscal: base.documento_fiscal || '', tipoDocumento: base.tipo_documento || 'duplicata', portadorCode: base.portador_code ? String(base.portador_code) : '', formaPagamento: base.forma_pagamento || '', chavePix: base.chave_pix || '', codigoBarras: base.codigo_barras || '', previsao: base.previsao === 'previsao' ? 'previsao' : 'real', emissao: base.emissao ? String(base.emissao).slice(0, 10) : hojeIso(), entrada: hojeIso(), referencia: base.referencia || competenciaDe(base.emissao || hojeIso()), observacao: '' }
+      : { empresa: '', documentoFiscal: '', tipoDocumento: 'duplicata', portadorCode: '', formaPagamento: '', chavePix: '', codigoBarras: '', previsao: 'real', emissao: hojeIso(), entrada: hojeIso(), referencia: competenciaDe(hojeIso()), observacao: '' },
   );
   const [fornecedor, setFornecedor] = useState(() => (base ? { code: base.fornecedor_code, nome: base.fornecedor_nome, cpf_cnpj: base.fornecedor_cpf_cnpj } : null));
   const [parcelas, setParcelas] = useState(() => [{ numero: '', vencimento: base?.proximoVencimento || '', valor: base?.valor != null ? String(base.valor).replace('.', ',') : '' }]);
@@ -1092,7 +1094,7 @@ function NovaDuplicata({ op, onFechar, onSalvou, base = null }) {
           </div>
           <div>
             <label className={labelCls}>Emissão</label>
-            <input type="date" value={d.emissao} onChange={set('emissao')} className={inputCls} />
+            <input type="date" value={d.emissao} onChange={(e) => { const v = e.target.value; setD((x) => ({ ...x, emissao: v, referencia: competenciaDe(v) || x.referencia })); }} className={inputCls} />
           </div>
           <div>
             <label className={labelCls}>Entrada</label>
@@ -1267,7 +1269,7 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou, onNovaParcela }) {
   };
   const abrir = (m) => {
     setErro('');
-    if (m === 'editar') setForm({ vencimento: String(t.vencimento).slice(0, 10), valor: String(t.valor).replace('.', ','), formaPagamento: t.forma_pagamento || '', portadorCode: t.portador_code || '', rateio: (t.rateio?.length ? t.rateio : [{ despesa_code: t.despesa_code, centro_custo_code: t.centro_custo_code, percentual: 100 }]).map((r) => ({ despesaCode: r.despesa_code || '', centroCustoCode: r.centro_custo_code || '', percentual: String(r.percentual).replace('.', ',') })), chavePix: t.chave_pix || '', codigoBarras: t.codigo_barras || '', referencia: t.referencia || '', documentoFiscal: t.documento_fiscal || '', observacao: t.observacao || '', previsao: t.previsao });
+    if (m === 'editar') setForm({ emissao: String(t.emissao).slice(0, 10), vencimento: String(t.vencimento).slice(0, 10), valor: String(t.valor).replace('.', ','), formaPagamento: t.forma_pagamento || '', portadorCode: t.portador_code || '', rateio: (t.rateio?.length ? t.rateio : [{ despesa_code: t.despesa_code, centro_custo_code: t.centro_custo_code, percentual: 100 }]).map((r) => ({ despesaCode: r.despesa_code || '', centroCustoCode: r.centro_custo_code || '', percentual: String(r.percentual).replace('.', ',') })), chavePix: t.chave_pix || '', codigoBarras: t.codigo_barras || '', referencia: t.referencia || competenciaDe(t.emissao), documentoFiscal: t.documento_fiscal || '', observacao: t.observacao || '', previsao: t.previsao });
     if (m === 'baixar') setForm({ data: hojeIso(), valorPago: '', juros: '', multa: '', desconto: '', forma: t.forma_pagamento || 'pix', conta: '', obs: '', senha: '' });
     if (m === 'cancelar') setForm({ motivo: '', senha: '' });
     setModo(m);
@@ -1561,6 +1563,11 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou, onNovaParcela }) {
               <div className="rounded-xl bg-indigo-50/50 p-3 ring-1 ring-indigo-200">
                 <p className="mb-2 text-sm font-bold text-[#000638]">Alterar duplicata</p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div>
+                    <label className={labelCls}>Emissão</label>
+                    {/* a competência acompanha a emissão (mês/ano) */}
+                    <input type="date" value={form.emissao} onChange={(e) => { const v = e.target.value; setForm((x) => ({ ...x, emissao: v, referencia: competenciaDe(v) || x.referencia })); }} className={inputCls} />
+                  </div>
                   <div>
                     <label className={labelCls}>Vencimento</label>
                     <input type="date" value={form.vencimento} onChange={setCampo('vencimento')} className={inputCls} />
