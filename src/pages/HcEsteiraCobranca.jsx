@@ -1,14 +1,18 @@
 // ============================================================================
 // HEADCOACH › FINANCEIRO › CONTAS A RECEBER › ESTEIRA DE COBRANÇA (Yago, 10/12/2026)
-// Onde está cada título vencido em aberto, etapa por etapa:
-//   Vencido (1–30) → Em atraso (31–60) → Inadimplente (+60) → Negativado no SPC → Protestado
-// por canal, com a lista de cada etapa, e o Protesto/SPC do período (ou toda a vida).
-// Protestado = tipo de cobrança 8 no TOTVS. API: /api/hc/esteira-cobranca
+// O roteiro de cobrança do Yago, por cliente (o título vencido mais antigo define
+// a etapa; os dias contam do 1º dia útil depois do vencimento):
+//   1 dia lembrete · 2 pergunta · 3 primeiras ligações · 4–6 últimas ligações ·
+//   7–9 mudança de data verbal · 10–29 mudança de data em ligação e aviso de
+//   protesto · 30–39 protestar (sem protesto) / protesto feito · 40–49
+//   notificação extrajudicial · 50+ execução extrajudicial (50–90, 91–180, 180+)
+// Abas: Esteira Por Cliente (quadro), Resultados (gráficos) e Etapas e Títulos (lista).
+// API: /api/hc/esteira-cobranca (quadro, indicadores, cliente/:code)
 // ============================================================================
 import React, { useEffect, useMemo, useState } from 'react';
-import { MagnifyingGlass, Spinner, CaretRight, CaretLeft, Funnel, DownloadSimple, ChartBar } from '@phosphor-icons/react';
+import { MagnifyingGlass, Spinner, CaretRight, CaretLeft, Funnel, DownloadSimple, ChartBar, Kanban, WhatsappLogo, X, Gavel, Prohibit, UserCircle, Phone, Info, ListBullets, PhoneSlash } from '@phosphor-icons/react';
 import * as XLSX from 'xlsx';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Cell, ComposedChart, Line } from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Cell, ComposedChart, Line, LineChart } from 'recharts';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
 import BlocoProtestoSpc from '../components/BlocoProtestoSpc';
@@ -18,166 +22,423 @@ const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency'
 const fmtInt = (n) => Number(n || 0).toLocaleString('pt-BR');
 const fmtData = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '—');
 const hojeIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Recife' }).format(new Date());
-const labelCls = 'mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-gray-500';
-const inputCls = 'mb-0 h-9 w-full rounded-lg border border-gray-300 bg-white px-2 py-0 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30';
-const btnBuscar = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#000638] px-4 text-sm font-bold text-white hover:bg-[#000638]/90 disabled:opacity-40';
-const card = 'rounded-xl border border-gray-200 bg-white shadow-sm';
-const POR_PAGINA = 50;
-
-const COR_ETAPA = {
-  vencido: { barra: 'bg-sky-500', texto: 'text-sky-700', fundo: 'bg-sky-50', anel: 'ring-sky-300' },
-  atraso: { barra: 'bg-amber-500', texto: 'text-amber-700', fundo: 'bg-amber-50', anel: 'ring-amber-300' },
-  inadimplente: { barra: 'bg-orange-600', texto: 'text-orange-700', fundo: 'bg-orange-50', anel: 'ring-orange-300' },
-  negativado: { barra: 'bg-rose-600', texto: 'text-rose-700', fundo: 'bg-rose-50', anel: 'ring-rose-300' },
-  protestado: { barra: 'bg-violet-700', texto: 'text-violet-700', fundo: 'bg-violet-50', anel: 'ring-violet-300' },
-};
-const NOME_CANAL = { MTM: 'Multimarcas', BLUECRED: 'BlueCard', FRANQUIAS: 'Franquias', REVENDA: 'Revenda', 'SEM CANAL': 'Sem canal' };
-const HEX_ETAPA = { vencido: '#0ea5e9', atraso: '#f59e0b', inadimplente: '#ea580c', negativado: '#e11d48', protestado: '#6d28d9' };
-const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-const fmtMes = (k) => `${MESES[Number(k.slice(5, 7)) - 1]}/${k.slice(2, 4)}`;
 const fmtCurto = (v) => {
   const n = Number(v || 0);
   if (Math.abs(n) >= 1e6) return `R$ ${(n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} mi`;
   if (Math.abs(n) >= 1e3) return `R$ ${(n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} mil`;
   return fmtBRL(n);
 };
-const ORDEM_ETAPA = ['vencido', 'atraso', 'inadimplente', 'negativado', 'protestado'];
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const fmtMes = (k) => `${MESES[Number(k.slice(5, 7)) - 1]}/${k.slice(2, 4)}`;
+const labelCls = 'mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-gray-500';
+const inputCls = 'mb-0 h-9 w-full rounded-lg border border-gray-300 bg-white px-2 py-0 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30';
+const btnBuscar = 'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#000638] px-4 text-sm font-bold text-white hover:bg-[#000638]/90 disabled:opacity-40';
+const card = 'rounded-xl border border-gray-200 bg-white shadow-sm';
+const chip = (ativo) => `rounded-full px-3 py-1 text-xs font-semibold ring-1 ${ativo ? 'bg-[#000638] text-white ring-[#000638]' : 'bg-white text-gray-600 ring-gray-300 hover:bg-gray-50'}`;
+const POR_PAGINA = 50;
+const NOME_CANAL = { MTM: 'Multimarcas', BLUECRED: 'BlueCard', FRANQUIAS: 'Franquias', REVENDA: 'Revenda', 'SEM CANAL': 'Sem canal' };
+const ORDEM_CANAL = ['MTM', 'BLUECRED', 'FRANQUIAS', 'REVENDA', 'SEM CANAL'];
+// cor por fase: contato (azul), negociação (âmbar), protesto (violeta), extrajudicial (vermelho)
+const COR = { d1: '#38bdf8', d2: '#0ea5e9', d3: '#0284c7', d4: '#0369a1', d7: '#f59e0b', d10: '#d97706', d30: '#8b5cf6', d31: '#6d28d9', d40: '#e11d48', d50: '#be123c', d91: '#9f1239', d181: '#4c0519' };
+const zap = (n) => `https://wa.me/${n}`;
 
-function Kpi({ titulo, valor, sub, cor = 'text-[#000638]' }) {
+function Explica({ children }) {
   return (
-    <div className={`${card} px-3 py-2.5`}>
+    <p className="flex items-start gap-1 text-[10.5px] leading-snug text-gray-500">
+      <Info size={12} className="mt-px shrink-0 text-gray-400" /> <span>{children}</span>
+    </p>
+  );
+}
+
+function Kpi({ titulo, valor, sub, cor = 'text-[#000638]', explica }) {
+  return (
+    <div className={`${card} px-3 py-2.5`} title={explica || ''}>
       <p className="text-[10.5px] font-bold uppercase tracking-wide text-gray-500">{titulo}</p>
       <p className={`text-xl font-bold tabular-nums ${cor}`}>{valor}</p>
       {sub && <p className="text-[11px] text-gray-500">{sub}</p>}
+      {explica && <p className="mt-1 text-[10px] leading-snug text-gray-400">{explica}</p>}
     </div>
   );
 }
 
-function Resultados({ dados, periodo, rotuloPeriodo }) {
-  const etapas = dados.etapas;
-  const total = etapas.reduce((s, e) => s + e.valor, 0);
-  const maisDe60 = etapas.filter((e) => ['inadimplente', 'negativado', 'protestado'].includes(e.k)).reduce((s, e) => s + e.valor, 0);
+// ─── ESTEIRA POR CLIENTE ─────────────────────────────────────────────────────
+function Quadro({ dados, onAbrir }) {
+  const [busca, setBusca] = useState('');
+  const [canalQ, setCanalQ] = useState('');
+  const [ordem, setOrdem] = useState('valor'); // valor | dias | nome
+  const q = busca.trim().toLowerCase();
+  const canaisQ = useMemo(() => [...new Set(dados.etapas.flatMap((e) => e.clientes.map((c) => c.canal)))].sort((a, b) => ORDEM_CANAL.indexOf(a) - ORDEM_CANAL.indexOf(b)), [dados]);
+  const ordenar = (a, b) => (ordem === 'dias' ? b.dias - a.dias : ordem === 'nome' ? String(a.nome).localeCompare(String(b.nome)) : b.vencido - a.vencido);
+  const etapas = useMemo(
+    () =>
+      dados.etapas.map((e) => {
+        const cs = e.clientes.filter((c) => (!canalQ || c.canal === canalQ) && (!q || String(c.nome).toLowerCase().includes(q) || String(c.code).includes(q))).sort(ordenar);
+        return { ...e, clientes: cs, qtd: cs.length, vencido: cs.reduce((s, c) => s + c.vencido, 0), aVencer: cs.reduce((s, c) => s + c.aVencer, 0) };
+      }),
+    [dados, q, canalQ, ordem], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const tot = etapas.reduce((a, e) => ({ clientes: a.clientes + e.qtd, vencido: a.vencido + e.vencido, aVencer: a.aVencer + e.aVencer }), { clientes: 0, vencido: 0, aVencer: 0 });
+  return (
+    <div className="space-y-2" data-quadro>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <Kpi titulo="Clientes em cobrança" valor={fmtInt(tot.clientes)} explica="Clientes com pelo menos um título vencido em aberto." />
+        <Kpi titulo="Total vencido" valor={fmtBRL(tot.vencido)} cor="text-rose-700" explica="Soma do saldo em aberto dos títulos já vencidos." />
+        <Kpi titulo="A vencer desses clientes" valor={fmtBRL(tot.aVencer)} cor="text-sky-700" explica="O que esses mesmos clientes ainda têm para vencer." />
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar cliente ou código" className="mb-0 h-8 w-56 rounded-md border border-gray-300 px-2 py-0 text-xs" />
+        {['', ...canaisQ].map((cn) => (
+          <button key={cn || 'todos'} type="button" onClick={() => setCanalQ(cn)} className={chip(canalQ === cn)}>
+            {cn ? NOME_CANAL[cn] || cn : 'Todos'}
+          </button>
+        ))}
+        <span className="ml-auto text-[11px] font-semibold text-gray-500">Ordenar:</span>
+        {[
+          ['valor', 'Maior valor'],
+          ['dias', 'Mais dias'],
+          ['nome', 'Nome'],
+        ].map(([k, n]) => (
+          <button key={k} type="button" onClick={() => setOrdem(k)} className={chip(ordem === k)}>
+            {n}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-2" data-colunas>
+        {etapas.map((e, i) => (
+          <div key={e.k} data-coluna={e.k} className="flex w-72 shrink-0 flex-col rounded-xl border border-gray-200 bg-gray-50">
+            <div className="rounded-t-xl border-b border-gray-200 bg-white px-3 py-2" style={{ borderTop: `4px solid ${COR[e.k]}` }}>
+              <div className="flex items-baseline justify-between gap-1">
+                <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: COR[e.k] }}>
+                  {i + 1}. {e.faixa}
+                </p>
+                <span className="rounded-full bg-gray-100 px-2 text-[10px] font-bold text-gray-600">{fmtInt(e.qtd)} cli.</span>
+              </div>
+              <p className="text-sm font-bold leading-tight text-[#000638]">{e.nome}</p>
+              <p className="text-[10.5px] text-gray-500">{e.acao}</p>
+              <div className="mt-1.5 grid grid-cols-2 gap-1 text-[11px]">
+                <div className="rounded bg-rose-50 px-1.5 py-1">
+                  <p className="text-[9.5px] font-bold uppercase text-rose-600">Vencido</p>
+                  <p className="font-bold tabular-nums text-rose-800">{fmtCurto(e.vencido)}</p>
+                </div>
+                <div className="rounded bg-sky-50 px-1.5 py-1">
+                  <p className="text-[9.5px] font-bold uppercase text-sky-600">A vencer</p>
+                  <p className="font-bold tabular-nums text-sky-800">{fmtCurto(e.aVencer)}</p>
+                </div>
+              </div>
+            </div>
+            <div className="max-h-[60vh] space-y-1.5 overflow-y-auto p-2">
+              {e.clientes.length === 0 && <p className="py-6 text-center text-[11px] text-gray-400">Nenhum cliente.</p>}
+              {e.clientes.map((c) => (
+                <div key={c.code} data-cliente={c.code} role="button" tabIndex={0} onClick={() => onAbrir(c.code)} onKeyDown={(ev) => ev.key === 'Enter' && onAbrir(c.code)} className="cursor-pointer rounded-lg border border-gray-200 bg-white p-2 shadow-sm transition hover:border-[#000638]/30 hover:shadow">
+                  <div className="flex items-start justify-between gap-1">
+                    <p className="line-clamp-2 text-xs font-bold leading-tight text-[#000638]">{c.nome}</p>
+                    {c.whatsapp ? (
+                      <a href={zap(c.whatsapp)} target="_blank" rel="noreferrer" onClick={(ev) => ev.stopPropagation()} title="Abrir o WhatsApp do cliente" className="shrink-0 rounded-md bg-emerald-500 p-1 text-white hover:bg-emerald-600">
+                        <WhatsappLogo size={14} weight="fill" />
+                      </a>
+                    ) : (
+                      <span title="Sem telefone no cadastro" className="shrink-0 rounded-md bg-gray-100 p-1 text-gray-400">
+                        <PhoneSlash size={14} />
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[10px] text-gray-400">
+                    cód. {c.code} · {NOME_CANAL[c.canal] || c.canal} · {c.dias} dias
+                  </p>
+                  <div className="mt-1 flex items-center justify-between text-[11px]">
+                    <span className="font-bold tabular-nums text-rose-700">{fmtBRL(c.vencido)}</span>
+                    {c.aVencer > 0 && <span className="tabular-nums text-sky-700">+ {fmtBRL(c.aVencer)} a vencer</span>}
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {c.protestados > 0 && (
+                      <span className="inline-flex items-center gap-0.5 rounded bg-violet-50 px-1 text-[9.5px] font-bold text-violet-700 ring-1 ring-violet-200">
+                        <Gavel size={10} /> protestado
+                      </span>
+                    )}
+                    {c.protestados === 0 && c.dias >= 30 && <span className="rounded bg-amber-50 px-1 text-[9.5px] font-bold text-amber-700 ring-1 ring-amber-200">sem protesto</span>}
+                    {c.negativados > 0 && (
+                      <span className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1 text-[9.5px] font-bold text-rose-700 ring-1 ring-rose-200">
+                        <Prohibit size={10} /> SPC
+                      </span>
+                    )}
+                    {!c.whatsapp && <span className="rounded bg-gray-100 px-1 text-[9.5px] font-bold text-gray-500">sem telefone</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <Explica>O cliente fica na etapa do título vencido mais antigo dele; os dias contam do 1º dia útil depois do vencimento. De 30 a 39 dias, quem ainda não foi protestado fica em "Protestar". Clique no cliente para ver o resumo; o botão verde abre o WhatsApp dele.</Explica>
+    </div>
+  );
+}
+
+// ─── CARD DO CLIENTE ─────────────────────────────────────────────────────────
+function CardCliente({ code, onFechar }) {
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  useEffect(() => {
+    let vivo = true;
+    apiJson(`/api/hc/esteira-cobranca/cliente/${code}`)
+      .then((j) => vivo && setD(j.data))
+      .catch((e) => vivo && setErro(e.message));
+    return () => {
+      vivo = false;
+    };
+  }, [code]);
+  const h = d?.historico;
+  const vencidos = (d?.abertos || []).filter((t) => t.vencido);
+  const aVencer = (d?.abertos || []).filter((t) => !t.vencido);
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" role="dialog" aria-modal="true" onClick={onFechar}>
+      <div className={`${card} my-8 w-full max-w-2xl p-4`} onClick={(e) => e.stopPropagation()} data-card-cliente>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <UserCircle size={36} weight="duotone" className="text-[#000638]" />
+            <div>
+              <p className="text-base font-bold text-[#000638]">{d?.cliente?.fantasia || d?.cliente?.nome || `Cliente ${code}`}</p>
+              <p className="text-xs text-gray-500">
+                cód. {code}
+                {d?.cliente?.cpfCnpj ? ` · ${d.cliente.cpfCnpj}` : ''}
+                {d?.cliente?.cidade ? ` · ${d.cliente.cidade}` : ''}
+                {d?.canal ? ` · ${NOME_CANAL[d.canal] || d.canal}` : ''}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {d?.cliente?.whatsapp && (
+              <a href={zap(d.cliente.whatsapp)} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-500 px-3 text-xs font-bold text-white hover:bg-emerald-600">
+                <WhatsappLogo size={15} weight="fill" /> WhatsApp
+              </a>
+            )}
+            <button type="button" onClick={onFechar} className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700" aria-label="Fechar">
+              <X size={18} weight="bold" />
+            </button>
+          </div>
+        </div>
+        {erro && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</p>}
+        {!d && !erro && (
+          <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-500">
+            <Spinner size={16} className="animate-spin" /> Carregando...
+          </div>
+        )}
+        {d && (
+          <div className="mt-3 space-y-3">
+            {(d.cliente.telefone || d.cliente.email) && (
+              <p className="flex flex-wrap items-center gap-3 text-xs text-gray-600">
+                {d.cliente.telefone && (
+                  <span className="inline-flex items-center gap-1">
+                    <Phone size={12} /> {d.cliente.telefone}
+                  </span>
+                )}
+                {d.cliente.email && <span>{d.cliente.email}</span>}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Kpi titulo="Vencido" valor={fmtBRL(vencidos.reduce((s, t) => s + t.saldo, 0))} sub={`${vencidos.length} título(s)`} cor="text-rose-700" />
+              <Kpi titulo="A vencer" valor={fmtBRL(aVencer.reduce((s, t) => s + t.saldo, 0))} sub={`${aVencer.length} título(s)`} cor="text-sky-700" />
+              <Kpi titulo="Pago em 12 meses" valor={fmtBRL(h.pagoUltimos12Meses)} sub={`${fmtInt(h.titulosPagos)} títulos pagos na vida`} cor="text-emerald-700" />
+              <Kpi titulo="Atraso médio" valor={h.atrasoMedioDias == null ? '—' : `${h.atrasoMedioDias} dias`} sub={h.titulosPagos ? `${Math.round((h.pagosEmDia / h.titulosPagos) * 100)}% pagos em dia` : ''} />
+            </div>
+            <p className="text-xs text-gray-600">
+              Último pagamento: <b>{h.ultimoPagamento ? fmtData(h.ultimoPagamento) : 'nunca'}</b> · Negativações no SPC: <b>{h.negativacoesSpc}</b> · Reparcelamentos: <b>{h.reparcelamentos}</b>
+            </p>
+            <div>
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#000638]">Em aberto</p>
+              <div className="max-h-48 overflow-y-auto rounded-lg border border-gray-200">
+                <table className="w-full text-xs">
+                  <tbody className="divide-y divide-gray-100">
+                    {d.abertos.map((t) => (
+                      <tr key={t.titulo} className={t.vencido ? 'bg-rose-50/40' : ''}>
+                        <td className="px-2 py-1 tabular-nums">{t.titulo}</td>
+                        <td className="px-2 py-1 tabular-nums">{fmtData(t.vencimento)}</td>
+                        <td className="px-2 py-1 text-[10.5px]">
+                          {t.vencido ? <span className="font-semibold text-rose-600">{t.dias} dias</span> : <span className="text-sky-700">a vencer</span>}
+                          {t.protestado && <span className="ml-1 font-bold text-violet-700">· protestado</span>}
+                        </td>
+                        <td className="px-2 py-1 text-right font-semibold tabular-nums">{fmtBRL(t.saldo)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            {h.ultimosPagamentos.length > 0 && (
+              <div>
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#000638]">Últimos pagamentos</p>
+                <div className="rounded-lg border border-gray-200">
+                  <table className="w-full text-xs">
+                    <tbody className="divide-y divide-gray-100">
+                      {h.ultimosPagamentos.map((t) => {
+                        const atraso = Math.round((Date.parse(t.pagoEm) - Date.parse(String(t.vencimento).slice(0, 10))) / 864e5);
+                        return (
+                          <tr key={`${t.titulo}-${t.pagoEm}`}>
+                            <td className="px-2 py-1 tabular-nums">{t.titulo}</td>
+                            <td className="px-2 py-1 tabular-nums">venc. {fmtData(t.vencimento)}</td>
+                            <td className="px-2 py-1 tabular-nums">pago {fmtData(t.pagoEm)}</td>
+                            <td className={`px-2 py-1 text-[10.5px] ${atraso > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>{atraso > 0 ? `${atraso} dias de atraso` : 'em dia'}</td>
+                            <td className="px-2 py-1 text-right tabular-nums">{fmtBRL(t.valor)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── RESULTADOS ──────────────────────────────────────────────────────────────
+function Resultados({ quadro, periodo, rotuloPeriodo, historico }) {
+  const etapas = quadro.etapas;
+  const clientes = etapas.flatMap((e) => e.clientes);
+  const total = quadro.totais.vencido;
+  const acima30 = clientes.filter((c) => c.dias >= 30).reduce((s, c) => s + c.vencido, 0);
   const prot = periodo?.protestados || {};
   const neg = periodo?.negativados || {};
   const recuperado = (prot.valorRecuperado || 0) + (neg.valorRecuperado || 0);
-  const emCobranca = (prot.valor || 0) + (neg.valor || 0);
-  const canais = [...new Set(dados.titulos.map((t) => t.canal))].sort((a, b) => ['MTM', 'BLUECRED', 'FRANQUIAS', 'REVENDA', 'SEM CANAL'].indexOf(a) - ['MTM', 'BLUECRED', 'FRANQUIAS', 'REVENDA', 'SEM CANAL'].indexOf(b));
-  const porCanal = canais.map((c) => ({ canal: NOME_CANAL[c] || c, ...Object.fromEntries(etapas.map((e) => [e.k, e.porCanal[c]?.valor || 0])) }));
-  const funil = etapas.map((e) => ({ nome: e.nome, valor: e.valor, qtd: e.qtd, k: e.k }));
+  const top10 = [...clientes].sort((a, b) => b.vencido - a.vencido).slice(0, 10);
+  const concentracao = total ? (top10.reduce((s, c) => s + c.vencido, 0) / total) * 100 : 0;
+  const funil = etapas.map((e, i) => ({ nome: `${i + 1}. ${e.faixa}`, etapa: e.nome, valor: e.vencido, qtd: e.qtd, k: e.k }));
+  const canais = [...new Set(clientes.map((c) => c.canal))].sort((a, b) => ORDEM_CANAL.indexOf(a) - ORDEM_CANAL.indexOf(b));
+  const porCanal = canais.map((cn) => ({ canal: NOME_CANAL[cn] || cn, ...Object.fromEntries(etapas.map((e) => [e.k, e.clientes.filter((c) => c.canal === cn).reduce((s, c) => s + c.vencido, 0)])) }));
   const meses = (periodo?.porMes || []).map((m) => ({ ...m, nome: fmtMes(m.mes) }));
-  const top = useMemo(() => {
-    const m = new Map();
-    for (const t of dados.titulos) {
-      const k = t.cliente_code;
-      const x = m.get(k) || { code: k, nome: t.cliente_nome, canal: t.canal, titulos: 0, valor: 0, etapa: 'vencido', maisAntigo: t.vencimento };
-      x.titulos += 1;
-      x.valor += t.valor;
-      if (ORDEM_ETAPA.indexOf(t.etapa) > ORDEM_ETAPA.indexOf(x.etapa)) x.etapa = t.etapa;
-      if (String(t.vencimento) < String(x.maisAntigo)) x.maisAntigo = t.vencimento;
-      m.set(k, x);
-    }
-    return [...m.values()].sort((a, b) => b.valor - a.valor).slice(0, 10);
-  }, [dados]);
+  const evolucao = (historico || []).slice(-90).map((h) => ({ data: fmtData(h.data).slice(0, 5), valor: h.valor_total }));
   const tip = { contentStyle: { fontSize: 12, borderRadius: 8 }, formatter: (v) => fmtBRL(v) };
 
   return (
     <div className="space-y-3" data-resultados>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-        <Kpi titulo="Em cobrança hoje" valor={fmtCurto(total)} sub={`${fmtInt(dados.titulos.length)} títulos vencidos`} />
-        <Kpi titulo="Acima de 60 dias" valor={fmtCurto(maisDe60)} sub={total ? `${((maisDe60 / total) * 100).toFixed(1)}% do vencido` : ''} cor="text-orange-700" />
-        <Kpi titulo={`Protestados · ${rotuloPeriodo}`} valor={fmtInt(prot.qtd)} sub={`${fmtCurto(prot.valor)} · ${fmtInt(prot.clientes)} clientes`} cor="text-violet-700" />
-        <Kpi titulo={`Negativados SPC · ${rotuloPeriodo}`} valor={fmtInt(neg.qtd)} sub={`${fmtCurto(neg.valor)} · ${fmtInt(neg.clientes)} clientes`} cor="text-rose-700" />
-        <Kpi titulo="Recuperado (pago depois)" valor={fmtCurto(recuperado)} sub={emCobranca ? `${((recuperado / emCobranca) * 100).toFixed(1)}% do protestado + negativado` : ''} cor="text-emerald-700" />
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+        <Kpi titulo="Vencido hoje" valor={fmtCurto(total)} sub={`${fmtInt(quadro.totais.clientes)} clientes`} explica="Foto de hoje: saldo vencido em aberto." />
+        <Kpi titulo="A vencer" valor={fmtCurto(quadro.totais.aVencer)} cor="text-sky-700" explica="Foto de hoje: o que esses clientes ainda têm para vencer." />
+        <Kpi titulo="Acima de 30 dias" valor={fmtCurto(acima30)} sub={total ? `${((acima30 / total) * 100).toFixed(1)}% do vencido` : ''} cor="text-orange-700" explica="Clientes da etapa Protestar em diante." />
+        <Kpi titulo="10 maiores devedores" valor={`${concentracao.toFixed(1)}%`} sub="do vencido" cor="text-rose-700" explica="Quanto do vencido está concentrado em 10 clientes." />
+        <Kpi titulo="Protestados" valor={fmtInt(prot.qtd)} sub={`${fmtCurto(prot.valor)} · ${rotuloPeriodo}`} cor="text-violet-700" explica="Títulos protestados no período escolhido." />
+        <Kpi titulo="Recuperado" valor={fmtCurto(recuperado)} sub={rotuloPeriodo} cor="text-emerald-700" explica="Protestados ou negativados no período que já foram pagos." />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
-        <div className={`${card} p-3`} data-grafico-funil>
-          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-[#000638]">Valor em cada etapa (hoje)</p>
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={funil} layout="vertical" margin={{ left: 10, right: 50 }}>
+        <div className={`${card} space-y-2 p-3`} data-grafico-funil>
+          <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Vencido em cada etapa da esteira (hoje)</p>
+          <Explica>Quanto está vencido em cada etapa do roteiro de cobrança. Cada barra soma os clientes daquela etapa (mesmas colunas da Esteira Por Cliente).</Explica>
+          <ResponsiveContainer width="100%" height={330}>
+            <BarChart data={funil} layout="vertical" margin={{ left: 10, right: 60 }}>
               <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#eee" />
               <XAxis type="number" tickFormatter={fmtCurto} tick={{ fontSize: 10 }} />
-              <YAxis type="category" dataKey="nome" width={120} tick={{ fontSize: 11 }} />
-              <Tooltip {...tip} />
-              <Bar dataKey="valor" name="Valor" radius={[0, 4, 4, 0]} label={{ position: 'right', formatter: fmtCurto, fontSize: 10 }}>
+              <YAxis type="category" dataKey="nome" width={95} tick={{ fontSize: 10 }} />
+              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v, n, p) => [`${fmtBRL(v)} · ${fmtInt(p.payload.qtd)} clientes`, p.payload.etapa]} />
+              <Bar dataKey="valor" radius={[0, 4, 4, 0]} label={{ position: 'right', formatter: fmtCurto, fontSize: 10 }}>
                 {funil.map((f) => (
-                  <Cell key={f.k} fill={HEX_ETAPA[f.k]} />
+                  <Cell key={f.k} fill={COR[f.k]} />
                 ))}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
 
-        <div className={`${card} p-3`} data-grafico-canal>
-          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-[#000638]">Etapas por canal (valor, hoje)</p>
-          <ResponsiveContainer width="100%" height={240}>
+        <div className={`${card} space-y-2 p-3`} data-grafico-canal>
+          <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Etapas por canal (hoje)</p>
+          <Explica>Para cada canal, quanto está vencido em cada etapa. As cores seguem as fases: azul = contato, âmbar = negociação, violeta = protesto, vermelho = extrajudicial.</Explica>
+          <ResponsiveContainer width="100%" height={330}>
             <BarChart data={porCanal} margin={{ left: 10 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
               <XAxis dataKey="canal" tick={{ fontSize: 11 }} />
               <YAxis tickFormatter={fmtCurto} tick={{ fontSize: 10 }} width={70} />
               <Tooltip {...tip} />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              {etapas.map((e) => (
-                <Bar key={e.k} dataKey={e.k} name={e.nome} stackId="a" fill={HEX_ETAPA[e.k]} />
+              {etapas.map((e, i) => (
+                <Bar key={e.k} dataKey={e.k} name={`${i + 1}. ${e.faixa} · ${e.nome}`} stackId="a" fill={COR[e.k]} />
               ))}
             </BarChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      <div className={`${card} p-3`} data-grafico-mes>
-        <p className="mb-2 text-xs font-bold uppercase tracking-wide text-[#000638]">Por mês · {rotuloPeriodo}: títulos protestados e negativados, e o que foi recuperado</p>
-        {meses.length === 0 ? (
-          <p className="py-10 text-center text-sm text-gray-400">Nada no período.</p>
-        ) : (
-          <ResponsiveContainer width="100%" height={260}>
-            <ComposedChart data={meses} margin={{ left: 10, right: 10 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
-              <XAxis dataKey="nome" tick={{ fontSize: 11 }} />
-              <YAxis yAxisId="q" allowDecimals={false} tick={{ fontSize: 10 }} width={40} />
-              <YAxis yAxisId="v" orientation="right" tickFormatter={fmtCurto} tick={{ fontSize: 10 }} width={70} />
-              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v, n) => (String(n).startsWith('Recuperado') ? fmtBRL(v) : `${fmtInt(v)} títulos`)} />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar yAxisId="q" dataKey="protestados" name="Protestados" fill={HEX_ETAPA.protestado} radius={[3, 3, 0, 0]} />
-              <Bar yAxisId="q" dataKey="negativados" name="Negativados SPC" fill={HEX_ETAPA.negativado} radius={[3, 3, 0, 0]} />
-              <Line yAxisId="v" type="monotone" dataKey="valorRecuperado" name="Recuperado (R$)" stroke="#059669" strokeWidth={2} dot={{ r: 3 }} />
-            </ComposedChart>
-          </ResponsiveContainer>
-        )}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className={`${card} space-y-2 p-3`} data-grafico-mes>
+          <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Protestados e negativados por mês · {rotuloPeriodo}</p>
+          <Explica>Barras: quantos títulos foram protestados e negativados no SPC em cada mês. Linha verde: valor desses títulos que foi pago depois. Protestos antigos sem data usam o vencimento; o SPC só tem registro desde 08/12/2026.</Explica>
+          {meses.length === 0 ? (
+            <p className="py-10 text-center text-sm text-gray-400">Nada no período.</p>
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              <ComposedChart data={meses} margin={{ left: 10, right: 10 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
+                <XAxis dataKey="nome" tick={{ fontSize: 11 }} />
+                <YAxis yAxisId="q" allowDecimals={false} tick={{ fontSize: 10 }} width={40} />
+                <YAxis yAxisId="v" orientation="right" tickFormatter={fmtCurto} tick={{ fontSize: 10 }} width={70} />
+                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} formatter={(v, n) => (String(n).startsWith('Recuperado') ? fmtBRL(v) : `${fmtInt(v)} títulos`)} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Bar yAxisId="q" dataKey="protestados" name="Protestados" fill={COR.d31} radius={[3, 3, 0, 0]} />
+                <Bar yAxisId="q" dataKey="negativados" name="Negativados SPC" fill={COR.d40} radius={[3, 3, 0, 0]} />
+                <Line yAxisId="v" type="monotone" dataKey="valorRecuperado" name="Recuperado (R$)" stroke="#059669" strokeWidth={2} dot={{ r: 3 }} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+
+        <div className={`${card} space-y-2 p-3`} data-grafico-evolucao>
+          <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Evolução do vencido (foto diária, 90 dias)</p>
+          <Explica>Total vencido em aberto registrado todo dia. Até 09/12/2026 a foto incluía a empresa 990 e as franquias, que saíram depois — por isso a queda nessa data.</Explica>
+          {evolucao.length === 0 ? (
+            <p className="py-10 text-center text-sm text-gray-400">Sem histórico.</p>
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart data={evolucao} margin={{ left: 10, right: 10 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
+                <XAxis dataKey="data" tick={{ fontSize: 10 }} minTickGap={20} />
+                <YAxis tickFormatter={fmtCurto} tick={{ fontSize: 10 }} width={70} />
+                <Tooltip {...tip} />
+                <Line type="monotone" dataKey="valor" name="Vencido" stroke="#000638" strokeWidth={2} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </div>
       </div>
 
       <div className={`${card} overflow-hidden`} data-top-clientes>
-        <p className="border-b border-gray-100 px-3 py-2 text-xs font-bold uppercase tracking-wide text-[#000638]">10 clientes com mais valor na esteira</p>
+        <div className="border-b border-gray-100 px-3 py-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">10 clientes com mais valor vencido</p>
+          <Explica>Juntos somam {concentracao.toFixed(1)}% do vencido. A etapa é a da Esteira Por Cliente.</Explica>
+        </div>
         <table className="w-full text-xs">
           <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
             <tr>
               <th className="px-2 py-2">#</th>
               <th className="px-2 py-2">Cliente</th>
               <th className="px-2 py-2">Canal</th>
-              <th className="px-2 py-2">Etapa mais avançada</th>
-              <th className="px-2 py-2">Vencido desde</th>
+              <th className="px-2 py-2">Etapa</th>
+              <th className="px-2 py-2 text-right">Dias</th>
               <th className="px-2 py-2 text-right">Títulos</th>
-              <th className="px-2 py-2 text-right">Valor</th>
+              <th className="px-2 py-2 text-right">Vencido</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {top.map((c, i) => (
-              <tr key={c.code}>
-                <td className="px-2 py-1.5 text-gray-400">{i + 1}</td>
-                <td className="px-2 py-1.5">
-                  <span className="font-semibold text-[#000638]">{c.nome}</span> <span className="text-[10px] text-gray-400">cód. {c.code}</span>
-                </td>
-                <td className="px-2 py-1.5 text-gray-600">{NOME_CANAL[c.canal] || c.canal}</td>
-                <td className="px-2 py-1.5">
-                  <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase text-white" style={{ background: HEX_ETAPA[c.etapa] }}>
-                    {etapas.find((e) => e.k === c.etapa)?.nome}
-                  </span>
-                </td>
-                <td className="px-2 py-1.5 tabular-nums">{fmtData(c.maisAntigo)}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{fmtInt(c.titulos)}</td>
-                <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{fmtBRL(c.valor)}</td>
-              </tr>
-            ))}
+            {top10.map((c, i) => {
+              const e = etapas.find((x) => x.k === c.etapa);
+              return (
+                <tr key={c.code}>
+                  <td className="px-2 py-1.5 text-gray-400">{i + 1}</td>
+                  <td className="px-2 py-1.5">
+                    <span className="font-semibold text-[#000638]">{c.nome}</span> <span className="text-[10px] text-gray-400">cód. {c.code}</span>
+                  </td>
+                  <td className="px-2 py-1.5 text-gray-600">{NOME_CANAL[c.canal] || c.canal}</td>
+                  <td className="px-2 py-1.5">
+                    <span className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ background: COR[c.etapa] }}>
+                      {e?.nome} · {e?.faixa}
+                    </span>
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{c.dias}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{fmtInt(c.titulosVencidos)}</td>
+                  <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{fmtBRL(c.vencido)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -185,21 +446,217 @@ function Resultados({ dados, periodo, rotuloPeriodo }) {
   );
 }
 
+// ─── ETAPAS E TÍTULOS ────────────────────────────────────────────────────────
+function EtapasTitulos({ quadro, onAbrir }) {
+  const [visao, setVisao] = useState('cliente'); // cliente | titulo
+  const [etapa, setEtapa] = useState('');
+  const [canal, setCanal] = useState('');
+  const [texto, setTexto] = useState('');
+  const [pagina, setPagina] = useState(1);
+  const etapas = quadro.etapas;
+  const nomeEtapa = Object.fromEntries(etapas.map((e, i) => [e.k, { ...e, n: i + 1 }]));
+  const clientes = useMemo(() => etapas.flatMap((e) => e.clientes), [etapas]);
+  const canais = [...new Set(clientes.map((c) => c.canal))].sort((a, b) => ORDEM_CANAL.indexOf(a) - ORDEM_CANAL.indexOf(b));
+  const q = texto.trim().toLowerCase();
+  const linhas = useMemo(() => {
+    const base = visao === 'cliente' ? clientes.map((c) => ({ ...c, etapaCliente: c.etapa, cliente_code: c.code, cliente_nome: c.nome })) : quadro.titulos;
+    return base
+      .filter((t) => (!etapa || t.etapaCliente === etapa) && (!canal || t.canal === canal))
+      .filter((t) => !q || String(t.cliente_nome || '').toLowerCase().includes(q) || String(t.cliente_code).includes(q) || String(t.fatura || '').includes(q))
+      .sort((a, b) => (visao === 'cliente' ? b.vencido - a.vencido : b.dias - a.dias));
+  }, [visao, clientes, quadro.titulos, etapa, canal, q]);
+  useEffect(() => setPagina(1), [visao, etapa, canal, texto]);
+  const soma = linhas.reduce((s, t) => s + (visao === 'cliente' ? t.vencido : t.valor), 0);
+  const pag = linhas.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+  const totalPaginas = Math.ceil(linhas.length / POR_PAGINA);
+  const whatsDe = useMemo(() => new Map(clientes.map((c) => [c.code, c.whatsapp])), [clientes]);
+
+  const exportar = () => {
+    const rows =
+      visao === 'cliente'
+        ? linhas.map((c) => ({ Etapa: `${nomeEtapa[c.etapa]?.n}. ${nomeEtapa[c.etapa]?.nome}`, Faixa: nomeEtapa[c.etapa]?.faixa, Ação: nomeEtapa[c.etapa]?.acao, Código: c.code, Cliente: c.nome, Canal: NOME_CANAL[c.canal] || c.canal, Dias: c.dias, 'Títulos vencidos': c.titulosVencidos, Vencido: c.vencido, 'A vencer': c.aVencer, Protestado: c.protestados ? 'sim' : '', SPC: c.negativados ? 'sim' : '', WhatsApp: c.whatsapp || '' }))
+        : linhas.map((t) => ({ 'Etapa do cliente': `${nomeEtapa[t.etapaCliente]?.n}. ${nomeEtapa[t.etapaCliente]?.nome}`, Ação: nomeEtapa[t.etapaCliente]?.acao, Código: t.cliente_code, Cliente: t.cliente_nome, Canal: NOME_CANAL[t.canal] || t.canal, Empresa: t.empresa, Fatura: t.fatura, Parcela: t.parcela, Vencimento: fmtData(t.vencimento), Dias: t.dias, Valor: t.valor, Protestado: t.protestado ? 'sim' : '', 'Negativado em': fmtData(t.negativado_em), WhatsApp: whatsDe.get(t.cliente_code) || '' }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), visao === 'cliente' ? 'Clientes' : 'Títulos');
+    XLSX.writeFile(wb, `esteira-cobranca-${visao}-${hojeIso()}.xlsx`);
+  };
+
+  return (
+    <div className="space-y-3" data-etapas-titulos>
+      <div className={`${card} p-3`} data-legenda>
+        <p className="mb-2 text-xs font-bold uppercase tracking-wide text-[#000638]">Legenda das etapas · clique para filtrar</p>
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
+          {etapas.map((e, i) => (
+            <button key={e.k} type="button" onClick={() => setEtapa(etapa === e.k ? '' : e.k)} className={`flex items-start gap-2 rounded-lg px-2 py-1.5 text-left ring-1 transition ${etapa === e.k ? 'bg-[#000638]/5 ring-[#000638]' : 'ring-gray-200 hover:bg-gray-50'}`}>
+              <span className="mt-0.5 h-3 w-3 shrink-0 rounded-sm" style={{ background: COR[e.k] }} />
+              <span className="min-w-0">
+                <span className="block text-[11px] font-bold text-[#000638]">
+                  {i + 1}. {e.nome} <span className="font-normal text-gray-500">· {e.faixa}</span>
+                </span>
+                <span className="block text-[10.5px] text-gray-500">{e.acao}</span>
+                <span className="block text-[10.5px] font-semibold tabular-nums text-gray-700">
+                  {fmtInt(e.qtd)} clientes · {fmtCurto(e.vencido)}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="inline-flex rounded-lg bg-gray-100 p-0.5 text-[11px] font-bold">
+          {[
+            ['cliente', 'Por cliente'],
+            ['titulo', 'Por título'],
+          ].map(([k, n]) => (
+            <button key={k} type="button" onClick={() => setVisao(k)} className={`rounded-md px-3 py-1 ${visao === k ? 'bg-white text-[#000638] shadow-sm' : 'text-gray-500'}`}>
+              {n}
+            </button>
+          ))}
+        </div>
+        {['', ...canais].map((cn) => (
+          <button key={cn || 'todos'} type="button" onClick={() => setCanal(cn)} className={chip(canal === cn)}>
+            {cn ? NOME_CANAL[cn] || cn : 'Todos os canais'}
+          </button>
+        ))}
+        {etapa && (
+          <button type="button" onClick={() => setEtapa('')} className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+            Etapa: {nomeEtapa[etapa]?.nome} <X size={11} weight="bold" />
+          </button>
+        )}
+      </div>
+
+      <div className={`${card} overflow-hidden`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-3 py-2">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">
+              {fmtInt(linhas.length)} {visao === 'cliente' ? 'cliente(s)' : 'título(s)'} · {fmtBRL(soma)} vencido
+            </p>
+            <Explica>{visao === 'cliente' ? 'Um cliente por linha, na etapa do título vencido mais antigo dele. Clique para ver o resumo.' : 'Um título vencido por linha. A etapa é a do cliente (pelo título mais antigo dele), por isso um título novo pode estar numa etapa avançada.'}</Explica>
+          </div>
+          <div className="flex items-center gap-2">
+            <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="cliente, código ou fatura" className="mb-0 h-8 w-56 rounded-md border border-gray-300 px-2 py-0 text-xs" />
+            <button type="button" onClick={exportar} disabled={!linhas.length} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50 disabled:opacity-40">
+              <DownloadSimple size={14} /> Excel
+            </button>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[980px] text-xs">
+            <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+              <tr>
+                <th className="px-2 py-2">Etapa{visao === 'titulo' ? ' do cliente' : ''}</th>
+                <th className="px-2 py-2">O que fazer</th>
+                <th className="px-2 py-2">Cliente</th>
+                <th className="px-2 py-2">Canal</th>
+                {visao === 'titulo' && <th className="px-2 py-2">Título</th>}
+                {visao === 'titulo' && <th className="px-2 py-2">Vencimento</th>}
+                <th className="px-2 py-2 text-right">Dias</th>
+                {visao === 'cliente' && <th className="px-2 py-2 text-right">Títulos</th>}
+                <th className="px-2 py-2 text-right">Vencido</th>
+                {visao === 'cliente' && <th className="px-2 py-2 text-right">A vencer</th>}
+                <th className="px-2 py-2">Situação</th>
+                <th className="px-2 py-2 text-center">Contato</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {!pag.length && (
+                <tr>
+                  <td colSpan={12} className="px-3 py-10 text-center text-gray-400">
+                    Nenhum resultado.
+                  </td>
+                </tr>
+              )}
+              {pag.map((t) => {
+                const e = nomeEtapa[t.etapaCliente] || {};
+                const whats = visao === 'cliente' ? t.whatsapp : whatsDe.get(t.cliente_code);
+                const prot = visao === 'cliente' ? t.protestados > 0 : t.protestado;
+                const spc = visao === 'cliente' ? t.negativados > 0 : !!t.negativado_em;
+                return (
+                  <tr key={visao === 'cliente' ? t.code : t.id} className="cursor-pointer hover:bg-gray-50" onClick={() => onAbrir(t.cliente_code)}>
+                    <td className="px-2 py-1.5">
+                      <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ background: COR[t.etapaCliente] }}>
+                        {e.n}. {e.faixa}
+                      </span>
+                    </td>
+                    <td className="px-2 py-1.5 text-[10.5px] text-gray-600">{e.acao}</td>
+                    <td className="px-2 py-1.5">
+                      <span className="font-semibold text-[#000638]">{t.cliente_nome}</span>
+                      <span className="block text-[10px] text-gray-400">cód. {t.cliente_code}</span>
+                    </td>
+                    <td className="px-2 py-1.5 text-gray-600">{NOME_CANAL[t.canal] || t.canal}</td>
+                    {visao === 'titulo' && (
+                      <td className="px-2 py-1.5 tabular-nums">
+                        {t.empresa}/{t.fatura}-{t.parcela}
+                      </td>
+                    )}
+                    {visao === 'titulo' && <td className="px-2 py-1.5 tabular-nums">{fmtData(t.vencimento)}</td>}
+                    <td className={`px-2 py-1.5 text-right font-semibold tabular-nums ${t.dias >= 30 ? 'text-rose-600' : 'text-gray-700'}`}>{t.dias}</td>
+                    {visao === 'cliente' && <td className="px-2 py-1.5 text-right tabular-nums">{fmtInt(t.titulosVencidos)}</td>}
+                    <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{fmtBRL(visao === 'cliente' ? t.vencido : t.valor)}</td>
+                    {visao === 'cliente' && <td className="px-2 py-1.5 text-right tabular-nums text-sky-700">{t.aVencer ? fmtBRL(t.aVencer) : '—'}</td>}
+                    <td className="px-2 py-1.5">
+                      <div className="flex flex-wrap gap-1">
+                        {prot && <span className="rounded bg-violet-50 px-1 text-[9.5px] font-bold text-violet-700 ring-1 ring-violet-200">protestado</span>}
+                        {!prot && t.dias >= 30 && <span className="rounded bg-amber-50 px-1 text-[9.5px] font-bold text-amber-700 ring-1 ring-amber-200">sem protesto</span>}
+                        {spc && <span className="rounded bg-rose-50 px-1 text-[9.5px] font-bold text-rose-700 ring-1 ring-rose-200">SPC</span>}
+                      </div>
+                    </td>
+                    <td className="px-2 py-1.5 text-center">
+                      {whats ? (
+                        <a href={zap(whats)} target="_blank" rel="noreferrer" onClick={(ev) => ev.stopPropagation()} title="Abrir o WhatsApp" className="inline-flex rounded-md bg-emerald-500 p-1 text-white hover:bg-emerald-600">
+                          <WhatsappLogo size={13} weight="fill" />
+                        </a>
+                      ) : (
+                        <span title="Sem telefone no cadastro" className="text-gray-300">
+                          <PhoneSlash size={13} />
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {totalPaginas > 1 && (
+          <div className="flex items-center justify-between border-t border-gray-100 px-3 py-2 text-xs text-gray-600">
+            <span>
+              {fmtInt((pagina - 1) * POR_PAGINA + 1)} a {fmtInt(Math.min(pagina * POR_PAGINA, linhas.length))} de {fmtInt(linhas.length)}
+            </span>
+            <div className="flex items-center gap-1">
+              <button type="button" disabled={pagina === 1} onClick={() => setPagina((p) => p - 1)} className="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1 disabled:opacity-40">
+                <CaretLeft size={12} /> Anterior
+              </button>
+              <span className="px-2">
+                {pagina} / {totalPaginas}
+              </span>
+              <button type="button" disabled={pagina === totalPaginas} onClick={() => setPagina((p) => p + 1)} className="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1 disabled:opacity-40">
+                Próximo <CaretRight size={12} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── PÁGINA ──────────────────────────────────────────────────────────────────
 export default function HcEsteiraCobranca() {
   const hoje = hojeIso();
   const [empresas, setEmpresas] = useState([]);
   const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]);
   const [de, setDe] = useState(`${hoje.slice(0, 4)}-01-01`);
   const [ate, setAte] = useState(hoje);
-  const [dados, setDados] = useState(null);
+  const [quadro, setQuadro] = useState(null);
+  const [periodo, setPeriodo] = useState(null);
+  const [historico, setHistorico] = useState(null);
   const [busca, setBusca] = useState(null); // { empresas, de, ate } da última busca
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
-  const [etapa, setEtapa] = useState('');
-  const [canal, setCanal] = useState('');
-  const [texto, setTexto] = useState('');
-  const [pagina, setPagina] = useState(1);
-  const [aba, setAba] = useState('resultados'); // resultados | esteira
+  const [aba, setAba] = useState('quadro'); // quadro | resultados | etapas
+  const [clienteAberto, setClienteAberto] = useState(null);
 
   useEffect(() => {
     apiJson('/api/hc/contas-receber/empresas')
@@ -220,11 +677,16 @@ export default function HcEsteiraCobranca() {
     setCarregando(true);
     setErro('');
     try {
-      const qs = new URLSearchParams({ empresas: marcadas.join(','), de, ate });
-      const j = await apiJson(`/api/hc/esteira-cobranca?${qs}`, { timeoutMs: 300000 });
-      setDados(j.data);
-      setBusca({ empresas: marcadas.join(','), de, ate });
-      setPagina(1);
+      const emp = marcadas.join(',');
+      const [jq, ji, jh] = await Promise.all([
+        apiJson(`/api/hc/esteira-cobranca/quadro?empresas=${emp}`, { timeoutMs: 300000 }),
+        apiJson(`/api/hc/esteira-cobranca/indicadores?${new URLSearchParams({ empresas: emp, de, ate })}`, { timeoutMs: 300000 }),
+        apiJson('/api/hc/inadimplencia/historico').catch(() => ({ data: [] })),
+      ]);
+      setQuadro(jq.data);
+      setPeriodo(ji.data);
+      setHistorico(Array.isArray(jh.data) ? jh.data : jh.data?.historico || jh.data?.dias || []);
+      setBusca({ empresas: emp, de, ate });
     } catch (e2) {
       setErro(e2.message);
     } finally {
@@ -233,38 +695,12 @@ export default function HcEsteiraCobranca() {
     return null;
   };
 
-  const canais = useMemo(() => [...new Set((dados?.titulos || []).map((t) => t.canal))].sort(), [dados]);
-  const filtrados = useMemo(() => {
-    const q = texto.trim().toLowerCase();
-    return (dados?.titulos || [])
-      .filter((t) => (!etapa || t.etapa === etapa) && (!canal || t.canal === canal))
-      .filter((t) => !q || String(t.cliente_nome || '').toLowerCase().includes(q) || String(t.cliente_code).includes(q) || String(t.fatura).includes(q))
-      .sort((a, b) => b.dias - a.dias);
-  }, [dados, etapa, canal, texto]);
-  useEffect(() => setPagina(1), [etapa, canal, texto]);
-  const totalEtapas = (dados?.etapas || []).reduce((s, e) => s + e.valor, 0);
-  const etapasVisiveis = useMemo(() => {
-    if (!dados) return [];
-    if (!canal) return dados.etapas;
-    return dados.etapas.map((e) => ({ ...e, qtd: e.porCanal[canal]?.qtd || 0, valor: e.porCanal[canal]?.valor || 0 }));
-  }, [dados, canal]);
-
-  const exportar = () => {
-    const ws = XLSX.utils.json_to_sheet(
-      filtrados.map((t) => ({ Etapa: t.etapa, Canal: NOME_CANAL[t.canal] || t.canal, Empresa: t.empresa, Cliente: t.cliente_code, Nome: t.cliente_nome, Fatura: t.fatura, Parcela: t.parcela, Vencimento: fmtData(t.vencimento), Dias: t.dias, Valor: t.valor, 'Negativado em': fmtData(t.negativado_em), Protestado: t.protestado ? 'sim' : '' })),
-    );
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Esteira');
-    XLSX.writeFile(wb, `esteira-cobranca-${hoje}.xlsx`);
-  };
-
-  const pag = filtrados.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
-  const totalPaginas = Math.ceil(filtrados.length / POR_PAGINA);
+  const rotuloPeriodo = busca ? `${fmtData(busca.de)} a ${fmtData(busca.ate)}` : '';
 
   return (
     <div className="flex-1 overflow-y-auto p-3 lg:p-4">
-      <div className="mx-auto max-w-[1500px] space-y-3">
-        <PageTitle title="Esteira de Cobrança" subtitle="Onde está cada título vencido: vencido, em atraso, inadimplente, negativado no SPC e protestado — por canal, com o protesto e o SPC do período." icon={Funnel} />
+      <div className="mx-auto max-w-[1600px] space-y-3">
+        <PageTitle title="Esteira de Cobrança" subtitle="O roteiro de cobrança por cliente: lembrete, ligações, mudança de data, protesto e extrajudicial — com os números de cada etapa." icon={Funnel} />
 
         <form onSubmit={buscar} className={`${card} p-3`}>
           <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-4 lg:grid-cols-7">
@@ -292,7 +728,7 @@ export default function HcEsteiraCobranca() {
               </button>
             </div>
           </div>
-          <p className="mt-1 text-[11px] text-gray-400">As etapas mostram a situação de hoje; o período vale para o Protesto e SPC.</p>
+          <p className="mt-1 text-[11px] text-gray-400">A esteira e as etapas são a foto de hoje; o período vale para protestados, negativados e recuperados.</p>
         </form>
 
         {erro && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</div>}
@@ -301,153 +737,33 @@ export default function HcEsteiraCobranca() {
             <Spinner size={18} className="animate-spin" /> Carregando a esteira...
           </div>
         )}
-        {!carregando && !dados && <div className="py-16 text-center text-sm text-gray-400">Escolha as empresas e clique em BUSCAR.</div>}
+        {!carregando && !quadro && <div className="py-16 text-center text-sm text-gray-400">Escolha as empresas e clique em BUSCAR.</div>}
 
-        {!carregando && dados && (
-          <div className="flex gap-1 border-b border-gray-200" data-abas>
-            {[
-              ['resultados', 'Resultados', ChartBar],
-              ['esteira', 'Esteira e títulos', Funnel],
-            ].map(([k, nome, Icone]) => (
-              <button key={k} type="button" data-aba={k} onClick={() => setAba(k)} className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold ${aba === k ? 'border-[#000638] text-[#000638]' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-                <Icone size={15} /> {nome}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {!carregando && dados && aba === 'resultados' && <Resultados dados={dados} periodo={dados.periodo} rotuloPeriodo={busca ? `${fmtData(busca.de)} a ${fmtData(busca.ate)}` : ''} />}
-
-        {!carregando && dados && aba === 'esteira' && (
+        {!carregando && quadro && (
           <>
-            {/* etapas */}
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5" data-etapas>
-              {etapasVisiveis.map((e, i) => {
-                const c = COR_ETAPA[e.k];
-                const ativo = etapa === e.k;
-                return (
-                  <button
-                    key={e.k}
-                    type="button"
-                    data-etapa={e.k}
-                    onClick={() => setEtapa(ativo ? '' : e.k)}
-                    className={`${card} relative overflow-hidden p-3 text-left transition hover:shadow-md ${ativo ? `ring-2 ${c.anel}` : ''}`}
-                  >
-                    <span className={`absolute inset-x-0 top-0 h-1 ${c.barra}`} />
-                    <div className="flex items-center justify-between">
-                      <p className={`text-[11px] font-bold uppercase tracking-wide ${c.texto}`}>
-                        {i + 1}. {e.nome}
-                      </p>
-                      {i < etapasVisiveis.length - 1 && <CaretRight size={14} className="hidden text-gray-300 lg:block" />}
-                    </div>
-                    <p className="mt-1 text-xl font-bold tabular-nums text-[#000638]">{fmtBRL(e.valor)}</p>
-                    <p className="text-xs text-gray-500">
-                      {fmtInt(e.qtd)} títulos{!canal && ` · ${fmtInt(e.clientes)} clientes`}
-                    </p>
-                    <p className="mt-1 text-[10.5px] text-gray-400">{e.desc}</p>
-                    {totalEtapas > 0 && !canal && (
-                      <div className="mt-2 h-1.5 w-full rounded-full bg-gray-100">
-                        <div className={`h-1.5 rounded-full ${c.barra}`} style={{ width: `${Math.max(2, (e.valor / totalEtapas) * 100)}%` }} />
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* canais */}
-            <div className="flex flex-wrap items-center gap-1.5" data-canais>
-              <span className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Canal:</span>
-              {['', ...canais].map((cn) => (
-                <button key={cn || 'todos'} type="button" onClick={() => setCanal(cn)} className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ${canal === cn ? 'bg-[#000638] text-white ring-[#000638]' : 'bg-white text-gray-600 ring-gray-300 hover:bg-gray-50'}`}>
-                  {cn ? NOME_CANAL[cn] || cn : 'Todos'}
+            <div className="flex gap-1 border-b border-gray-200" data-abas>
+              {[
+                ['quadro', 'Esteira Por Cliente', Kanban],
+                ['resultados', 'Resultados', ChartBar],
+                ['etapas', 'Etapas e Títulos', ListBullets],
+              ].map(([k, nome, Icone]) => (
+                <button key={k} type="button" data-aba={k} onClick={() => setAba(k)} className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold ${aba === k ? 'border-[#000638] text-[#000638]' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+                  <Icone size={15} /> {nome}
                 </button>
               ))}
             </div>
 
-            {busca && <BlocoProtestoSpc empresas={busca.empresas} de={busca.de} ate={busca.ate} dadosIniciais={dados.periodo} />}
-
-            {/* títulos */}
-            <div className={`${card} overflow-hidden`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-3 py-2">
-                <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">
-                  {etapa ? dados.etapas.find((x) => x.k === etapa)?.nome : 'Todos os títulos vencidos'} · {fmtInt(filtrados.length)} título(s) · {fmtBRL(filtrados.reduce((s, t) => s + t.valor, 0))}
-                </p>
-                <div className="flex items-center gap-2">
-                  <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="cliente, código ou fatura" className="mb-0 h-8 w-56 rounded-md border border-gray-300 px-2 py-0 text-xs" />
-                  <button type="button" onClick={exportar} disabled={!filtrados.length} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50 disabled:opacity-40">
-                    <DownloadSimple size={14} /> Excel
-                  </button>
-                </div>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px] text-xs">
-                  <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
-                    <tr>
-                      <th className="px-2 py-2">Etapa</th>
-                      <th className="px-2 py-2">Cliente</th>
-                      <th className="px-2 py-2">Canal</th>
-                      <th className="px-2 py-2">Título</th>
-                      <th className="px-2 py-2">Vencimento</th>
-                      <th className="px-2 py-2 text-right">Dias</th>
-                      <th className="px-2 py-2 text-right">Valor</th>
-                      <th className="px-2 py-2">SPC</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {!pag.length && (
-                      <tr>
-                        <td colSpan={8} className="px-3 py-10 text-center text-gray-400">
-                          Nenhum título.
-                        </td>
-                      </tr>
-                    )}
-                    {pag.map((t) => {
-                      const c = COR_ETAPA[t.etapa];
-                      return (
-                        <tr key={t.id} className="hover:bg-gray-50">
-                          <td className="px-2 py-1.5">
-                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ring-1 ${c.fundo} ${c.texto} ${c.anel}`}>{dados.etapas.find((x) => x.k === t.etapa)?.nome}</span>
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <span className="font-semibold text-[#000638]">{t.cliente_nome}</span>
-                            <span className="block text-[10px] text-gray-400">cód. {t.cliente_code}</span>
-                          </td>
-                          <td className="px-2 py-1.5 text-gray-600">{NOME_CANAL[t.canal] || t.canal}</td>
-                          <td className="px-2 py-1.5 tabular-nums">
-                            {t.empresa}/{t.fatura}-{t.parcela}
-                          </td>
-                          <td className="px-2 py-1.5 tabular-nums">{fmtData(t.vencimento)}</td>
-                          <td className={`px-2 py-1.5 text-right font-semibold tabular-nums ${t.dias > 60 ? 'text-rose-600' : 'text-gray-700'}`}>{t.dias}</td>
-                          <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{fmtBRL(t.valor)}</td>
-                          <td className="px-2 py-1.5 tabular-nums text-gray-600">{t.negativado_em ? fmtData(t.negativado_em) : '—'}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              {totalPaginas > 1 && (
-                <div className="flex items-center justify-between border-t border-gray-100 px-3 py-2 text-xs text-gray-600">
-                  <span>
-                    {fmtInt((pagina - 1) * POR_PAGINA + 1)} a {fmtInt(Math.min(pagina * POR_PAGINA, filtrados.length))} de {fmtInt(filtrados.length)}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button type="button" disabled={pagina === 1} onClick={() => setPagina((p) => p - 1)} className="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1 disabled:opacity-40">
-                      <CaretLeft size={12} /> Anterior
-                    </button>
-                    <span className="px-2">
-                      {pagina} / {totalPaginas}
-                    </span>
-                    <button type="button" disabled={pagina === totalPaginas} onClick={() => setPagina((p) => p + 1)} className="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1 disabled:opacity-40">
-                      Próximo <CaretRight size={12} />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+            {aba === 'quadro' && <Quadro dados={quadro} onAbrir={setClienteAberto} />}
+            {aba === 'resultados' && (
+              <>
+                <Resultados quadro={quadro} periodo={periodo} rotuloPeriodo={rotuloPeriodo} historico={historico} />
+                {busca && <BlocoProtestoSpc empresas={busca.empresas} de={busca.de} ate={busca.ate} dadosIniciais={periodo} />}
+              </>
+            )}
+            {aba === 'etapas' && <EtapasTitulos quadro={quadro} onAbrir={setClienteAberto} />}
           </>
         )}
+        {clienteAberto && <CardCliente code={clienteAberto} onFechar={() => setClienteAberto(null)} />}
       </div>
     </div>
   );
