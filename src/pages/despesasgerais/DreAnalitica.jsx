@@ -135,6 +135,7 @@ export default function DreAnalitica() {
     carregandoMes,
     erroMes,
     carregarMesTotvs,
+    carregarDrylandPj,
     fcKeyFor,
     fcTotalFor,
     forecastPadraoFor,
@@ -181,7 +182,7 @@ export default function DreAnalitica() {
     const bloq = mesCongelado(activeMonth) || mesTravado(activeMonth);
     const precisa = bloq
       ? !mo || mo.cnt === 0
-      : fonte.origem !== 'totvs' || mo.cnt === 0 || fonte.consulta !== CONSULTA_VERSAO;
+      : !['totvs', 'headcoach'].includes(fonte.origem) || mo.cnt === 0 || fonte.consulta !== CONSULTA_VERSAO;
     if (precisa && !carregandoMes) carregarMesTotvs(activeMonth, { somenteGerais });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMonth]);
@@ -196,7 +197,7 @@ export default function DreAnalitica() {
     const pf = fontes[pm] || {};
     const precisa = mesCongelado(pm) || mesTravado(pm)
       ? !pmo || pmo.cnt === 0 // congelado/travado: só carrega se vazio; não re-sincroniza
-      : !pmo || pmo.cnt === 0 || pf.origem !== 'totvs' || pf.consulta !== CONSULTA_VERSAO;
+      : !pmo || pmo.cnt === 0 || !['totvs', 'headcoach'].includes(pf.origem) || pf.consulta !== CONSULTA_VERSAO;
     if (precisa) carregarMesTotvs(pm, { somenteGerais });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMonth, carregandoMes]);
@@ -1114,9 +1115,9 @@ export default function DreAnalitica() {
       {/* fonte de dados TOTVS */}
       <div className={`bg-white border border-[#000638]/10 rounded-xl shadow-sm px-4 py-2.5 flex flex-wrap items-center gap-3${apresentacao ? ' hidden' : ''}`}>
         <CloudArrowDown size={16} className="text-[#000638]" weight="bold" />
-        {fonte.origem === 'totvs' ? (
+        {fonte.origem === 'headcoach' || fonte.origem === 'totvs' ? (
           <span className="text-[11px] text-gray-500">
-            <b className="text-green-700">Dados reais do TOTVS</b> — títulos{' '}
+            <b className="text-green-700">{fonte.origem === 'headcoach' ? 'Dados do HeadCoach' : 'Dados do TOTVS (sincronização antiga)'}</b> — títulos{' '}
             <b>emitidos</b> em {mo.label} (só normais · abertos e pagos) ·
             sincronizado em{' '}
             {fonte.atualizadoEm
@@ -1126,16 +1127,16 @@ export default function DreAnalitica() {
         ) : (
           <span className="text-[11px] text-gray-500">
             <b className="text-amber-600">Dados da planilha importada</b> —
-            clique em sincronizar para puxar os pagamentos reais do TOTVS
+            clique em Sincronizar HeadCoach para puxar os títulos do Contas a Pagar HC
           </span>
         )}
         {congelado && (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5" title="Mês de importação manual — não sincroniza com o TOTVS">
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5" title="Mês de importação manual — não sincroniza">
             🔒 mês congelado
           </span>
         )}
         {travado && (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5" title="Mês travado após a análise — sem Sincronizar TOTVS e sem alteração de valores/forecast. Clique em Destravar para editar.">
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-red-700 bg-red-50 border border-red-200 rounded-full px-2 py-0.5" title="Mês travado após a análise — sem sincronizar e sem alteração de valores/forecast. Clique em Destravar para editar.">
             🔒 mês travado
           </span>
         )}
@@ -1159,8 +1160,8 @@ export default function DreAnalitica() {
               travado
                 ? 'Mês travado após a análise — destrave para sincronizar'
                 : congelado
-                  ? 'Mês congelado (importação manual) — o Sincronizar TOTVS fica desabilitado pra não alterar o histórico'
-                  : 'Puxa os títulos reais do TOTVS para este mês'
+                  ? 'Mês congelado (importação manual) — a sincronização fica desabilitada pra não alterar o histórico'
+                  : 'Puxa do Contas a Pagar HC os títulos emitidos neste mês'
             }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#000638] text-white hover:bg-[#000638]/90 disabled:opacity-60 disabled:cursor-not-allowed transition"
           >
@@ -1169,8 +1170,22 @@ export default function DreAnalitica() {
               weight="bold"
               className={carregando ? 'animate-spin' : ''}
             />
-            {travado ? '🔒 Mês travado' : congelado ? '🔒 Mês congelado' : carregando ? 'Consultando TOTVS…' : 'Sincronizar TOTVS'}
+            {travado ? '🔒 Mês travado' : congelado ? '🔒 Mês congelado' : carregando ? 'Consultando…' : 'Sincronizar HeadCoach'}
           </button>
+          {/* Dryland: Contratos PJ do DP → SERVICOS PRESTADOS POR TERCEIROS */}
+          <button
+            onClick={() => carregarDrylandPj(activeMonth)}
+            disabled={carregando || bloqueado}
+            title={bloqueado ? 'Mês bloqueado — destrave para sincronizar' : 'Puxa do Dryland os pagamentos dos Contratos PJ deste mês para SERVICOS PRESTADOS POR TERCEIROS'}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[#000638] text-[#000638] bg-white hover:bg-[#000638]/5 disabled:opacity-60 disabled:cursor-not-allowed transition"
+          >
+            <ArrowsClockwise size={13} weight="bold" className={carregando ? 'animate-spin' : ''} /> Sincronizar Dryland
+          </button>
+          {fonte.dryland && (
+            <span className="text-[10px] text-gray-500" title={`Dryland sincronizado em ${new Date(fonte.dryland.atualizadoEm).toLocaleString('pt-BR')}`}>
+              PJ: {fonte.dryland.n} pagamento(s) · {fmtBRL(fonte.dryland.total)}
+            </span>
+          )}
           {/* sincroniza SÓ uma despesa (categoria); as outras do mês ficam como estão */}
           <select
             value=""
@@ -1181,7 +1196,7 @@ export default function DreAnalitica() {
               let cat = v;
               if (v === '__outra__') {
                 cat = window.prompt(
-                  'Nome da despesa (categoria) exatamente como no TOTVS — ex.: SERVICOS PRESTADOS POR TERCEIROS',
+                  'Nome da despesa (categoria) exatamente como no Contas a Pagar HC — ex.: SERVICOS PRESTADOS POR TERCEIROS',
                 );
                 if (!cat || !cat.trim()) return;
               }
@@ -1190,7 +1205,7 @@ export default function DreAnalitica() {
             title={
               bloqueado
                 ? 'Mês bloqueado — destrave para sincronizar'
-                : 'Puxa do TOTVS só os lançamentos de UMA despesa; as outras despesas do mês não mudam'
+                : 'Puxa do HeadCoach só os lançamentos de UMA despesa; as outras despesas do mês não mudam'
             }
             className="text-xs font-semibold border border-[#000638] text-[#000638] bg-white rounded-lg px-2 py-1.5 max-w-[200px] disabled:opacity-60 disabled:cursor-not-allowed"
           >

@@ -12,6 +12,7 @@ import { getCategoriaPorCodigo } from '../../config/categoriasDespesas';
 import baseData from './dadosDespesasGerais.json';
 import { supabase } from '../../lib/supabase';
 import { parseHistoricoHtml } from './historicoHtml';
+import { apiJson } from '../../utils/apiAuth';
 
 // Observações importadas (planilha) ficam no Supabase em
 // observacoes_despesas_totvs. Buscamos as do período e casamos com os
@@ -384,6 +385,49 @@ const isoParaBR = (iso) => {
   return `${d}/${mo}/${y}`;
 };
 
+// ─── Fontes da DRE (Yago, 10/12/2026): HeadCoach e Dryland no lugar do TOTVS ──
+const r2dre = (v) => Math.round((Number(v) || 0) * 100) / 100;
+export const CATEGORIA_PJ = 'SERVICOS PRESTADOS POR TERCEIROS';
+
+/**
+ * Títulos do Contas a Pagar HC emitidos no período, no formato que a DRE já usava
+ * (o mesmo do contas a pagar do TOTVS). Cancelados ficam de fora; o rateio vira uma
+ * linha por despesa; o título pago entra pelo valor pago, o em aberto pelo valor.
+ */
+export async function buscarTitulosHeadcoach(de, ate) {
+  const qs = new URLSearchParams({ campoData: 'emissao', de, ate });
+  const j = await apiJson(`/api/hc/contas-pagar/titulos?${qs}`, { timeoutMs: 120000 });
+  const titulos = j?.data?.titulos || j?.titulos || [];
+  const empresas = new Set(EMPRESAS_DRE.map(Number));
+  const linhas = [];
+  for (const t of titulos) {
+    if (t.situacao === 'cancelado' || !empresas.has(Number(t.empresa))) continue;
+    const pago = t.situacao === 'pago';
+    const rateio = Array.isArray(t.rateio) && t.rateio.length ? t.rateio : [{ despesa_code: t.despesa_code, despesa_nome: t.despesa_nome, centro_custo_code: t.centro_custo_code, percentual: 100 }];
+    for (const r of rateio) {
+      const pct = (Number(r.percentual) || 0) / 100;
+      linhas.push({
+        cd_empresa: t.empresa,
+        nr_duplicata: t.duplicata,
+        // rateio em várias despesas: cada linha com a sua chave
+        nr_parcela: rateio.length > 1 ? `${t.parcela}·${r.despesa_code}` : t.parcela,
+        cd_fornecedor: t.fornecedor_code,
+        nm_fornecedor: t.fornecedor_nome,
+        dt_emissao: t.emissao,
+        dt_vencimento: t.vencimento,
+        dt_liq: pago ? t.data_pagamento : null,
+        vl_duplicata: r2dre(Number(t.valor) * pct),
+        vl_pago: pago ? r2dre(Number(t.valor_pago || t.valor) * pct) : 0,
+        tp_estagio: pago ? 'Liquid' : 'NConf',
+        cd_ccusto: r.centro_custo_code,
+        cd_despesaitem: r.despesa_code,
+        ds_despesaitem: r.despesa_nome || t.despesa_nome || 'SEM CLASSIFICAÇÃO',
+      });
+    }
+  }
+  return linhas;
+}
+
 const mesVazio = (m) => ({
   label: `${MES_NOME[m]} / ${ANO}`,
   short: `${MES_SHORT[m]} ${ANO}`,
@@ -639,6 +683,65 @@ export function DespesasGeraisProvider({ children }) {
   // ── TOTVS: busca o que foi PAGO (liquidado) no mês ──
   // apenasCat: sincroniza SÓ essa despesa (categoria) — as outras do mês ficam
   // como estão (pedido do financeiro em 21/10/2026).
+  // Dryland (Yago, 10/12/2026): pagamentos dos Contratos PJ do DP na competência do mês
+  // viram os lançamentos de SERVICOS PRESTADOS POR TERCEIROS. Só leitura no Dryland.
+  const carregarDrylandPj = useCallback(async (m) => {
+    if (carregandoRef.current) return;
+    carregandoRef.current = true;
+    setCarregandoMes(m);
+    setErroMes(null);
+    try {
+      const comp = `${ANO}-${String(MES_NUM[m]).padStart(2, '0')}`;
+      const j = await apiJson('/api/dre-auditoria/pj?refresh=1', { timeoutMs: 90000 });
+      const contratos = j?.data?.contratos || [];
+      const rows = [];
+      for (const c of contratos) {
+        (c.pagamentos || []).forEach((p, i) => {
+          if (p.competencia !== comp || !(Number(p.valor_pago) > 0)) return;
+          rows.push({
+            id: `dryland|${c.id}|${comp}|${i}`,
+            emp: '',
+            forn: c.nome || `Contrato PJ ${c.id}`,
+            dupl: 'PJ',
+            emis: '',
+            venc: '',
+            liq: isoParaBR(p.data_pagamento),
+            val: r2dre(p.valor_pago),
+            estag: 'Liquidado',
+            obs: c.status && c.status !== 'ativo' ? `contrato ${c.status}` : '',
+          });
+        });
+      }
+      rows.sort((a, b) => b.val - a.val);
+      setState((st) => {
+        if ((st.travasDespesa && st.travasDespesa[m] && st.travasDespesa[m][CATEGORIA_PJ]) || (st.travas && st.travas[m] && st.travas[m].travado)) return st;
+        const details = { ...((st.months[m] && st.months[m].details) || {}) };
+        if (rows.length) details[CATEGORIA_PJ] = rows;
+        else delete details[CATEGORIA_PJ];
+        const summary = Object.entries(details)
+          .map(([cat, rs]) => ({ cat, total: r2dre(rs.reduce((s, r) => s + (r.so2027 ? 0 : parseFloat(r.val) || 0), 0)) }))
+          .sort((a, b) => b.total - a.total);
+        return {
+          ...st,
+          months: {
+            ...st.months,
+            [m]: { ...(st.months[m] || mesVazio(m)), summary, details, total: r2dre(summary.reduce((s, x) => s + x.total, 0)), cnt: Object.values(details).reduce((s, rs) => s + rs.length, 0) },
+          },
+          fontes: {
+            ...st.fontes,
+            [m]: { ...(st.fontes[m] || { origem: 'headcoach', consulta: CONSULTA_VERSAO }), dryland: { atualizadoEm: new Date().toISOString(), n: rows.length, total: r2dre(rows.reduce((s, r) => s + r.val, 0)) } },
+          },
+        };
+      });
+    } catch (e) {
+      setErroMes({ m, msg: `Dryland: ${e.message}` });
+    } finally {
+      carregandoRef.current = false;
+      setCarregandoMes(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const carregarMesTotvs = useCallback(
     async (m, { somenteGerais = true, apenasCat = null } = {}) => {
       if (carregandoRef.current) return;
@@ -661,18 +764,10 @@ export function DespesasGeraisProvider({ children }) {
           previsao: 'TODOS',
           filtroPagamento: 'TODOS', // faturas em aberto E pagas
         };
-        const result = await apiClient.totvs.accountsPayableSearch(payload);
+        // HeadCoach (10/12/2026): os títulos vêm do Contas a Pagar HC, não mais do TOTVS
+        let dadosArray = await buscarTitulosHeadcoach(payload.dt_inicio, payload.dt_fim);
         // observações importadas (planilha) do mesmo período, do Supabase
         const supaObs = await fetchObsSupabase(payload.dt_inicio, payload.dt_fim);
-
-        let dadosArray = [];
-        if (result && typeof result === 'object') {
-          if (Array.isArray(result.data)) dadosArray = result.data;
-          else if (result.data && Array.isArray(result.data.data))
-            dadosArray = result.data.data;
-          else if (result.metadata && Array.isArray(result.metadata.data))
-            dadosArray = result.metadata.data;
-        }
 
         // regras da DRE: ignora centro de custo 999 (rateio interno)
         let itens = dadosArray.filter((it) => Number(it.cd_ccusto) !== 999);
@@ -768,6 +863,12 @@ export function DespesasGeraisProvider({ children }) {
               if (rows.every((r) => !r.id || String(r.id).startsWith('bonif|'))) details[cat] = rows;
             });
           }
+          // SERVICOS PRESTADOS POR TERCEIROS vinda do Dryland (Contratos PJ) não é
+          // trocada pela sincronização completa do HeadCoach: a fonte dela é o Dryland
+          if (!catAlvo) {
+            const pj = st.months[m] && st.months[m].details[CATEGORIA_PJ];
+            if (pj && pj.length && pj.every((r) => String(r.id || '').startsWith('dryland|'))) details[CATEGORIA_PJ] = pj;
+          }
           // lançamentos "só Forecast 2027" (Niziany 19/11) nascem na tela e não
           // existem no TOTVS: voltam para a despesa depois da sincronização
           Object.entries((st.months[m] && st.months[m].details) || {}).forEach(([cat, rows]) => {
@@ -827,11 +928,12 @@ export function DespesasGeraisProvider({ children }) {
               [m]: catAlvo
                 ? {
                     // mês continua com a origem que tinha; registra só a despesa recarregada
-                    ...(st.fontes[m] || { origem: 'totvs', somenteGerais, consulta: CONSULTA_VERSAO }),
+                    ...(st.fontes[m] || { origem: 'headcoach', somenteGerais, consulta: CONSULTA_VERSAO }),
                     ultimaDespesa: { cat: catAlvo, atualizadoEm: new Date().toISOString() },
                   }
                 : {
-                    origem: 'totvs',
+                    ...(st.fontes[m]?.dryland ? { dryland: st.fontes[m].dryland } : {}),
+                    origem: 'headcoach',
                     atualizadoEm: new Date().toISOString(),
                     somenteGerais,
                     consulta: CONSULTA_VERSAO,
@@ -1361,6 +1463,7 @@ export function DespesasGeraisProvider({ children }) {
     carregandoMes,
     erroMes,
     carregarMesTotvs,
+    carregarDrylandPj,
     fcKeyFor,
     fcTotalFor,
     forecastPadraoFor,
