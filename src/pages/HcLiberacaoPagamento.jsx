@@ -326,13 +326,25 @@ const INCLUSAO = {
   cancelada: { rotulo: 'Bot cancelou', cor: 'bg-gray-100 text-gray-500 border-gray-200' },
   manual: { rotulo: 'Incluir à mão', cor: 'bg-amber-100 text-amber-800 border-amber-300' },
 };
+// Inclusão direta no Banco Inter pela API (banco "INTER 46771018"): quem aprova é o Fábio no app do Inter
+const INCLUSAO_INTER = {
+  enviando: { rotulo: 'Mandando ao Inter…', cor: 'bg-blue-100 text-blue-800 border-blue-300' },
+  aguardando_aprovacao: { rotulo: 'No Inter · aguardando aprovação', cor: 'bg-green-100 text-green-800 border-green-300' },
+  pago_direto: { rotulo: 'Inter pagou SEM aprovação', cor: 'bg-rose-100 text-rose-800 border-rose-300' },
+  erro: { rotulo: 'Inter recusou', cor: 'bg-rose-100 text-rose-800 border-rose-300' },
+  verificar: { rotulo: 'Conferir no app do Inter', cor: 'bg-orange-100 text-orange-800 border-orange-300' },
+  manual: { rotulo: 'Incluir à mão no Inter', cor: 'bg-amber-100 text-amber-800 border-amber-300' },
+  desligado: { rotulo: 'Incluir à mão no Inter', cor: 'bg-amber-100 text-amber-800 border-amber-300' },
+};
 function SeloInclusao({ inclusao }) {
-  const cfg = inclusao && INCLUSAO[inclusao.status];
+  const doInter = inclusao?.conta === 'INTER';
+  const cfg = inclusao && (doInter ? INCLUSAO_INTER : INCLUSAO)[inclusao.status];
   if (!cfg) return null;
-  const detalhe = [inclusao.conta ? `conta ${inclusao.conta}` : null, inclusao.recebedor ? `recebedor: ${inclusao.recebedor}` : null, inclusao.erro || inclusao.motivo || null].filter(Boolean).join(' · ');
+  const detalhe = [inclusao.conta ? `conta ${inclusao.conta}` : null, inclusao.forma ? (inclusao.forma === 'boleto' ? 'boleto' : 'Pix') : null, inclusao.situacaoBanco ? `no Inter: ${inclusao.situacaoBanco}` : null, inclusao.recebedor ? `recebedor: ${inclusao.recebedor}` : null, inclusao.erro || inclusao.motivo || null].filter(Boolean).join(' · ');
+  const Icone = doInter ? Bank : Robot;
   return (
     <span className={`mt-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${cfg.cor}`} title={detalhe || cfg.rotulo}>
-      <Robot size={10} weight="bold" /> {cfg.rotulo}
+      <Icone size={10} weight="bold" /> {cfg.rotulo}
     </span>
   );
 }
@@ -765,8 +777,8 @@ export default function HcLiberacaoPagamento() {
               </button>
             )}
             {etapa === 'aprovado' && (
-              <button type="button" disabled={ocupado || !marcadas.length} onClick={() => executar('/incluir-stone', { ids: idsMarcados })} title="Manda de novo para o bot incluir na Stone as aprovadas que ele ainda não incluiu (Pix por chave ou copia e cola, banco STONE)" className={`${btnAcao} bg-slate-700 hover:bg-slate-800`}>
-                <Robot size={14} weight="bold" /> ENVIAR AO BOT
+              <button type="button" disabled={ocupado || !marcadas.length} onClick={() => executar('/incluir-stone', { ids: idsMarcados })} title="Manda de novo ao banco as aprovadas que ainda não foram incluídas: banco STONE pelo bot (Pix), banco INTER direto pela API do Inter (Pix ou boleto, aprovação no app do Inter)" className={`${btnAcao} bg-slate-700 hover:bg-slate-800`}>
+                <Robot size={14} weight="bold" /> ENVIAR AO BANCO
               </button>
             )}
             <button type="button" disabled={ocupado || !marcadas.length} onClick={() => setModal({ tipo: 'devolver', ids: idsMarcados, motivo: '' })} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-bold text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50 disabled:opacity-40">
@@ -870,7 +882,7 @@ export default function HcLiberacaoPagamento() {
                         {emAndamento && l.inclusao && (
                           <div>
                             <SeloInclusao inclusao={l.inclusao} />
-                            {['erro', 'bloqueado', 'verificar', 'cancelada', 'manual'].includes(l.inclusao.status) && (l.inclusao.erro || l.inclusao.motivo) && <div className="max-w-[180px] whitespace-normal text-[10px] leading-tight text-gray-500">{l.inclusao.erro || l.inclusao.motivo}</div>}
+                            {['erro', 'bloqueado', 'verificar', 'cancelada', 'manual', 'pago_direto', 'desligado'].includes(l.inclusao.status) && (l.inclusao.erro || l.inclusao.motivo) && <div className="max-w-[180px] whitespace-normal text-[10px] leading-tight text-gray-500">{l.inclusao.erro || l.inclusao.motivo}</div>}
                           </div>
                         )}
                       </td>

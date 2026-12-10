@@ -32,6 +32,9 @@ const COR = {
   cancelada: 'bg-gray-100 text-gray-500 border-gray-200',
 };
 
+// a conta Inter entra como mais uma conta: saindo dela o Pix vai pela API do Inter (Fábio aprova no app do Inter)
+const nomeConta = (c) => (c?.banco === 'INTER' ? `Inter ${c.conta || ''}`.trim() : `Stone ${c?.final || ''}`);
+
 export default function StoneEntreContasModal({ onFechar }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState('');
@@ -81,7 +84,7 @@ export default function StoneEntreContasModal({ onFechar }) {
     setAviso(null);
     try {
       const j = await apiJson(`${API}/transferencias`, { method: 'POST', body: { origens: marcadas.map((c) => c.id), destino, tudo, valor: tudo ? undefined : valorNum, senha } });
-      setAviso({ tipo: 'ok', msg: `${j.message || 'Transferência na fila'}. O bot inclui na Stone e avisa o Fábio no grupo para aprovar.` });
+      setAviso({ tipo: 'ok', msg: marcadas.some((c) => c.banco === 'INTER') ? `${j.message || 'Transferência enviada'}. O Pix foi incluído no Inter pela API: o Fábio aprova no app do Inter.` : `${j.message || 'Transferência na fila'}. O bot inclui na Stone e avisa o Fábio no grupo para aprovar.` });
       setSenha('');
       setOrigens(new Set());
       setValor('');
@@ -167,7 +170,7 @@ export default function StoneEntreContasModal({ onFechar }) {
                 <tbody>
                   {contas.map((c) => (
                     <tr key={c.id} className="border-t border-gray-100">
-                      <td className="whitespace-nowrap px-2 py-1.5 font-bold">Stone {c.final}</td>
+                      <td className="whitespace-nowrap px-2 py-1.5 font-bold">{nomeConta(c)}</td>
                       <td className="px-2 py-1.5 text-gray-600">{c.titular}</td>
                       <td className="whitespace-nowrap px-2 py-1.5">
                         {c.temChave ? (
@@ -201,7 +204,7 @@ export default function StoneEntreContasModal({ onFechar }) {
               <div>
                 <div className="mb-1 flex items-center gap-2">
                   <span className={labelCls}>De (origem)</span>
-                  <button type="button" onClick={() => setOrigens(new Set(candidatas.filter((c) => Number(c.saldo) > 0).map((c) => c.id)))} className="text-[11px] font-semibold text-indigo-700 underline">
+                  <button type="button" onClick={() => setOrigens(new Set(candidatas.filter((c) => Number(c.saldo) > 0 && c.banco !== 'INTER').map((c) => c.id)))} className="text-[11px] font-semibold text-indigo-700 underline">
                     todas com saldo
                   </button>
                   {origens.size > 0 && (
@@ -214,7 +217,7 @@ export default function StoneEntreContasModal({ onFechar }) {
                   {candidatas.map((c) => (
                     <label key={c.id} className={`flex cursor-pointer items-center gap-2 border-b border-gray-100 px-2 py-1.5 text-xs last:border-0 ${origens.has(c.id) ? 'bg-indigo-50/70' : 'hover:bg-gray-50'}`}>
                       <input type="checkbox" checked={origens.has(c.id)} onChange={() => alternar(c.id)} />
-                      <span className="w-[78px] font-bold">Stone {c.final}</span>
+                      <span className="w-[78px] font-bold">{nomeConta(c)}</span>
                       <span className="min-w-0 flex-1 truncate text-gray-500" title={c.titular}>
                         {c.titular}
                       </span>
@@ -240,7 +243,7 @@ export default function StoneEntreContasModal({ onFechar }) {
                   <option value="">Escolha a conta…</option>
                   {contas.map((c) => (
                     <option key={c.id} value={c.id} disabled={!c.temChave}>
-                      Stone {c.final} · {c.titular}
+                      {nomeConta(c)} · {c.titular}
                       {c.temChave ? '' : ' (sem chave Pix)'}
                     </option>
                   ))}
@@ -283,7 +286,7 @@ export default function StoneEntreContasModal({ onFechar }) {
                 <button type="button" disabled={ocupado || !podeTransferir || dados.ativo === false} onClick={transferir} className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#000638] text-sm font-bold text-white hover:bg-indigo-900 disabled:opacity-40">
                   {ocupado ? <Spinner size={16} className="animate-spin" /> : <ArrowsLeftRight size={16} weight="bold" />} TRANSFERIR
                 </button>
-                <p className="mt-1.5 text-[11px] text-gray-500">O bot inclui o Pix na Stone e o dinheiro só sai quando o Fábio aprova no app. Precisa do bot ligado e logado na Stone.</p>
+                <p className="mt-1.5 text-[11px] text-gray-500">O bot inclui o Pix na Stone e o dinheiro só sai quando o Fábio aprova no app. Precisa do bot ligado e logado na Stone. Saindo do Inter (sozinho como origem), o Pix vai direto pela API do Inter e o Fábio aprova no app do Inter.</p>
               </div>
             </div>
 

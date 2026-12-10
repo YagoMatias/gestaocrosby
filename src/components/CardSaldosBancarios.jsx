@@ -115,7 +115,7 @@ export default function CardSaldos({
                 onClick={() =>
                   setAberto((a) => (a === b.banco ? null : b.banco))
                 }
-                title={`${b.automatico ? "Atualizado pelo bot" : "Informado à mão"} em ${fmtQuando(b.atualizadoEm)}`}
+                title={`${b.banco === "INTER" ? "Lido pela API do Inter (conta 46771018)" : b.automatico ? "Atualizado pelo bot" : "Informado à mão"} em ${fmtQuando(b.atualizadoEm)}`}
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold ${on ? "border-teal-200 bg-teal-50 text-teal-800" : "border-gray-200 bg-gray-50 text-gray-400"} ${abre ? "hover:brightness-95" : "cursor-default"} ${aberto === b.banco ? "ring-2 ring-teal-300" : ""}`}
               >
                 {b.banco}: {fmtBRL(b.valor)}
