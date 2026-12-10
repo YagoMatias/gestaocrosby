@@ -394,6 +394,23 @@ export const CATEGORIA_PJ = 'SERVICOS PRESTADOS POR TERCEIROS';
  * (o mesmo do contas a pagar do TOTVS). Cancelados ficam de fora; o rateio vira uma
  * linha por despesa; o título pago entra pelo valor pago, o em aberto pelo valor.
  */
+/**
+ * Observação da DRE a partir da observação da duplicata do Contas a Pagar HC (Yago,
+ * 10/12/2026): da Solicitação Crosby fica só a finalidade ("Compra de bar para a loja
+ * de Patos."); a marca da importação do TOTVS não diz nada e fica de fora.
+ */
+export function observacaoParaDre(obs) {
+  const t = String(obs || '').trim();
+  if (!t || /^Importado do TOTVS\b/i.test(t)) return '';
+  // "... · Solicitação Crosby de Jesus: Compra de bar para a loja de Patos."
+  const deFulano = t.match(/Solicita[çc][ãa]o Crosby de [^:]+:\s*(.+)$/i);
+  if (deFulano) return deFulano[1].trim();
+  // "Solicitação Crosby 2311202601 · Anny Karoline (RH) · Sistema de ponto da empresa"
+  const comCodigo = t.match(/^Solicita[çc][ãa]o Crosby\s+\S+\s+·\s+[^·]+·\s*(.+)$/i);
+  if (comCodigo) return comCodigo[1].trim();
+  return t;
+}
+
 export async function buscarTitulosHeadcoach(de, ate) {
   const qs = new URLSearchParams({ campoData: 'emissao', de, ate });
   const j = await apiJson(`/api/hc/contas-pagar/titulos?${qs}`, { timeoutMs: 120000 });
@@ -422,6 +439,7 @@ export async function buscarTitulosHeadcoach(de, ate) {
         cd_ccusto: r.centro_custo_code,
         cd_despesaitem: r.despesa_code,
         ds_despesaitem: r.despesa_nome || t.despesa_nome || 'SEM CLASSIFICAÇÃO',
+        obs_hc: observacaoParaDre(t.observacao),
       });
     }
   }
@@ -842,6 +860,7 @@ export function DespesasGeraisProvider({ children }) {
                 st.obsEdits[rowId] ||
                 supaObs.full[rowId] ||
                 supaObs.loose[`${it.cd_empresa}|${it.nr_duplicata}`] ||
+                it.obs_hc || // observação da Solicitação Crosby / Contas a Pagar HC
                 '',
             });
           });
