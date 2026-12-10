@@ -204,6 +204,7 @@ const HcCaixaFechamento = (props) => <HcCaixa {...props} etapa="fechamento" />;
 const BrejinhoPedidos = lazy(() => import('./pages/BrejinhoPedidos'));
 const FaturamentoBrejinho = (props) => <FaturamentoPedido {...props} origem="brejinho" />;
 const ConciliacaoStone = lazy(() => import('./pages/ConciliacaoStone'));
+const ConciliacaoPagarme = lazy(() => import('./pages/ConciliacaoPagarme'));
 const Conciliacao = lazy(() => import('./pages/Conciliacao'));
 const ProLabore = lazy(() => import('./pages/ProLabore'));
 const FluxoCaixaExt = lazy(() => import('./pages/FluxoCaixaExt'));
@@ -264,6 +265,7 @@ const protectedRoutes = [
   { path: '/conciliacao', component: Conciliacao },
   { path: '/pro-labore', component: ProLabore },
   { path: '/conciliacao-stone', component: ConciliacaoStone },
+  { path: '/conciliacao-pagarme', component: ConciliacaoPagarme },
   { path: '/fluxo-caixa-ext', component: FluxoCaixaExt },
   { path: '/new-extrato-bancario', component: NewExtratoBancario },
   { path: '/dr-ygor/extratos-bancarios', component: DrYgorExtratosBancarios },

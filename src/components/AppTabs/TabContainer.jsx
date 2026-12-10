@@ -80,6 +80,7 @@ const PAGE_COMPONENTS = {
   '/conciliacao': lazy(() => import('../../pages/Conciliacao')),
   '/pro-labore': lazy(() => import('../../pages/ProLabore')),
   '/conciliacao-stone': lazy(() => import('../../pages/ConciliacaoStone')),
+  '/conciliacao-pagarme': lazy(() => import('../../pages/ConciliacaoPagarme')),
   '/fluxo-caixa-ext': lazy(() => import('../../pages/FluxoCaixaExt')),
   '/new-extrato-bancario': lazy(() => import('../../pages/NewExtratoBancario')),
   '/dr-ygor/extratos-bancarios': lazy(() => import('../../pages/DrYgorExtratosBancarios')),

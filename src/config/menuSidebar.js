@@ -700,6 +700,7 @@ export const headcoach = [
           { name: 'Conciliação', href: '/conciliacao', icon: CheckCircle, color: 'text-indigo-600' },
           { name: 'Pró-labore', href: '/pro-labore', icon: Bank, color: 'text-indigo-600' },
           { name: 'Conciliação Stone', href: '/conciliacao-stone', icon: CreditCard, color: 'text-indigo-600' },
+          { name: 'Conciliação PAGARME', href: '/conciliacao-pagarme', icon: CreditCard, color: 'text-indigo-600' },
           { name: 'Extrato Bancário', href: '/fluxo-caixa-ext', icon: Wallet, color: 'text-indigo-600' },
           { name: 'New Extrato Bancário', href: '/new-extrato-bancario', icon: Wallet, color: 'text-indigo-600' },
         ],

@@ -199,6 +199,11 @@ const PAGINAS_CADASTRADAS = [
     category: 'Financeiro',
   },
   {
+    path: '/conciliacao-pagarme',
+    name: 'Conciliação PAGARME (cobranças da Pagar.me)',
+    category: 'Financeiro',
+  },
+  {
     path: '/fluxo-caixa-ext',
     name: 'Extrato Bancário (extratos PDF)',
     category: 'Financeiro',

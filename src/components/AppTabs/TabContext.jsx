@@ -157,6 +157,11 @@ const TABBED_PAGES = {
     group: 'Conciliação',
     dot: 'bg-blue-500',
   },
+  '/conciliacao-pagarme': {
+    label: 'Conciliação PAGARME',
+    group: 'Conciliação',
+    dot: 'bg-emerald-500',
+  },
   '/fluxo-caixa-ext': {
     label: 'Extrato Bancário',
     group: 'Conciliação',
