@@ -1216,6 +1216,9 @@ export default function ChamadosDryland() {
 
   const [detalheId, setDetalheId] = useState(null);
   const [novoAberto, setNovoAberto] = useState(false);
+  // CONCLUIR EM LOTE (Yago, 11/12/2026): marca as caixinhas e conclui todos de uma vez
+  const [selecionados, setSelecionados] = useState(() => new Set());
+  const [concluindoLote, setConcluindoLote] = useState(null); // { feitos, total } durante o envio
   // Outra tela pode mandar abrir o chamado ja preenchido, via state da rota
   const location = useLocation();
   const [novoInicial, setNovoInicial] = useState(null);
@@ -1268,6 +1271,44 @@ export default function ChamadosDryland() {
     carregar();
   }, [carregar]);
 
+  const alternar = (id) =>
+    setSelecionados((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  // conclui um por um (a mesma conclusão do botão do chamado) e conta o que falhou
+  const concluirSelecionados = async () => {
+    const alvo = marcados;
+    if (!alvo.length) return;
+    const lista = alvo.slice(0, 15).map((c) => `#${c.numero} ${c.assunto}`).join('\n');
+    if (!window.confirm(`Concluir ${alvo.length} chamado(s)?\n\n${lista}${alvo.length > 15 ? `\n… e mais ${alvo.length - 15}` : ''}`)) return;
+    const falhas = [];
+    const feitos = new Set();
+    setConcluindoLote({ feitos: 0, total: alvo.length });
+    for (const c of alvo) {
+      try {
+        await apiJson(`${API}/chamados/${c.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'concluido', por: operador }),
+        });
+        feitos.add(c.id);
+      } catch (e) {
+        falhas.push(`#${c.numero}: ${e.message}`);
+      }
+      setConcluindoLote({ feitos: feitos.size + falhas.length, total: alvo.length });
+    }
+    setConcluindoLote(null);
+    // fica marcado só o que falhou, para tentar de novo
+    setSelecionados((s) => new Set([...s].filter((id) => !feitos.has(id))));
+    if (falhas.length) notify('error', `${feitos.size} concluído(s), ${falhas.length} com erro — ${falhas.slice(0, 3).join(' · ')}${falhas.length > 3 ? ' …' : ''}`);
+    else notify('success', `${feitos.size} chamado(s) concluído(s)`);
+    carregar();
+  };
+
   const setorNome = useCallback(
     (id) => meta?.setores?.find((x) => x.id === id)?.nome || id || '?',
     [meta],
@@ -1306,6 +1347,8 @@ export default function ChamadosDryland() {
     () => (fSetores.length ? chamados.filter((c) => fSetores.includes(c.setor)) : chamados),
     [chamados, fSetores],
   );
+
+  const concluivel = (c) => !['concluido', 'cancelado'].includes(c.status);
 
   const filtrados = useMemo(() => {
     const q = busca.toLowerCase();
@@ -1346,6 +1389,10 @@ export default function ChamadosDryland() {
       return (va - vb) * mult;
     });
   }, [base, fLoja, fStatus, fDirecao, fVenc, fRec, fPrazoAlt, fPrioridade, busca, ordenacao]);
+
+  // seleção vale só para o que está na lista (trocou o filtro, o que sumiu não é concluído)
+  const concluiveisDaLista = useMemo(() => filtrados.filter(concluivel), [filtrados]);
+  const marcados = useMemo(() => concluiveisDaLista.filter((c) => selecionados.has(c.id)), [concluiveisDaLista, selecionados]);
 
   const kpis = useMemo(() => {
     const ab = base.filter((c) => c.status !== 'concluido' && c.status !== 'cancelado');
@@ -1554,6 +1601,30 @@ export default function ChamadosDryland() {
         </div>
       </div>
 
+      {/* Concluir em lote */}
+      {marcados.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 shadow-sm">
+          <span className={`${T.btn} text-emerald-800`}>{marcados.length} chamado(s) selecionado(s)</span>
+          <button
+            type="button"
+            onClick={concluirSelecionados}
+            disabled={!!concluindoLote}
+            className={`inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-white hover:bg-emerald-700 disabled:opacity-60 ${T.btn}`}
+          >
+            {concluindoLote ? <Spinner size={14} className="animate-spin" /> : <CheckCircle size={14} weight="bold" />}
+            {concluindoLote ? `Concluindo ${concluindoLote.feitos}/${concluindoLote.total}…` : 'Concluir'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelecionados(new Set())}
+            disabled={!!concluindoLote}
+            className={`rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-gray-600 hover:bg-gray-50 disabled:opacity-60 ${T.btn}`}
+          >
+            Limpar seleção
+          </button>
+        </div>
+      )}
+
       {/* Tabela */}
       <div className="bg-white rounded-xl shadow border border-gray-200 overflow-hidden">
         {loading ? (
@@ -1576,6 +1647,19 @@ export default function ChamadosDryland() {
             <table className="min-w-full">
               <thead className="bg-[#000638] text-white sticky top-0">
                 <tr>
+                  <th className={`${T.th} w-8`}>
+                    <input
+                      type="checkbox"
+                      title="Selecionar todos os chamados da lista que ainda não foram concluídos"
+                      checked={concluiveisDaLista.length > 0 && marcados.length === concluiveisDaLista.length}
+                      ref={(el) => {
+                        if (el) el.indeterminate = marcados.length > 0 && marcados.length < concluiveisDaLista.length;
+                      }}
+                      onChange={(e) => setSelecionados(e.target.checked ? new Set(concluiveisDaLista.map((c) => c.id)) : new Set())}
+                      disabled={!concluiveisDaLista.length || !!concluindoLote}
+                      className="w-3.5 h-3.5 cursor-pointer accent-emerald-500"
+                    />
+                  </th>
                   <ThSortable label="Nº" coluna="numero" ordenacao={ordenacao} onSort={ordenar} className="w-16" />
                   <th className={`${T.th} w-24`}>Direção</th>
                   <th className={T.th}>Assunto</th>
@@ -1598,6 +1682,17 @@ export default function ChamadosDryland() {
                         : 'hover:bg-gray-50'
                     }`}
                   >
+                    <td className="px-2 py-2" onClick={(e) => e.stopPropagation()}>
+                      {concluivel(c) && (
+                        <input
+                          type="checkbox"
+                          checked={selecionados.has(c.id)}
+                          onChange={() => alternar(c.id)}
+                          disabled={!!concluindoLote}
+                          className="w-3.5 h-3.5 cursor-pointer accent-emerald-500"
+                        />
+                      )}
+                    </td>
                     <td className={`${T.td} font-bold text-[#000638]`}>#{c.numero}</td>
                     <td className="px-2 py-2"><DirecaoBadge direcao={c.direcao} /></td>
                     <td className={`${T.td} font-bold text-gray-800`}>
