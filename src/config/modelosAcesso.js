@@ -206,6 +206,18 @@ export function comPaginasJuntas(paginas = []) {
   return [...out];
 }
 
+// Páginas só de algumas pessoas (ids do login), mesmo para quem tem acesso total.
+// Controle de Fretes dos taxistas: só o Yago (Yago Matias) e o João Lucas (11/12/2026).
+export const PAGINAS_EXCLUSIVAS = {
+  '/headcoach/controle-fretes': ['76b8906e-7504-4da6-8f4a-8389802766c4', 'ed813b74-84b0-4c28-aca1-7c8722d28603'],
+};
+
+/** A página é exclusiva de outras pessoas? (Sidebar e PrivateRoute escondem/bloqueiam.) */
+export function paginaExclusivaBloqueada(path, userId) {
+  const ids = PAGINAS_EXCLUSIVAS[String(path || '').split('?')[0]];
+  return Boolean(ids && !ids.includes(userId));
+}
+
 /** Páginas da regra para o usuário: '*' (tudo) ou a lista. */
 export function paginasDaRegra(role, nomesSetores = []) {
   if (acessoTotal(role, nomesSetores)) return '*';

@@ -66,6 +66,7 @@ const PAGE_COMPONENTS = {
     () => import('../../pages/DashContasAReceber'),
   ),
   '/fluxo-caixa': lazy(() => import('../../pages/FluxoCaixa')),
+  '/headcoach/controle-fretes': lazy(() => import('../../pages/ControleFretes')),
   '/dash-inadimplencia': lazy(() => import('../../pages/DashInadimplencia')),
   '/metas-inadimplencia': lazy(() => import('../../pages/MetasInadimplencia')),
   '/esteira-protesto': lazy(() => import('../../pages/EsteiraProtesto')),

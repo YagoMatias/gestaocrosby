@@ -617,6 +617,8 @@ export const headcoach = [
           { name: 'Limite de Clientes', href: '/headcoach/limite-clientes', icon: LockKey, color: 'text-indigo-600' },
           // Recebimento de Título (João, 07/12/2026): baixa com CREDEV, adiantamento ou dinheiro no caixa
           { name: 'Recebimento de Título', href: '/headcoach/recebimento-titulo', icon: Money, color: 'text-indigo-600' },
+          // Fretes dos taxistas (Paulão, Jackson, Tancredo) — só Yago e João Lucas (PAGINAS_EXCLUSIVAS), 11/12/2026
+          { name: 'Controle de Fretes', href: '/headcoach/controle-fretes', icon: Truck, color: 'text-indigo-600' },
           // vieram do Contas a Receber antigo (Yago, 08/12/2026)
           { name: 'Solicitações de Baixa', href: '/solicitacao-baixa', icon: Receipt, color: 'text-indigo-600' },
           { name: 'Dashboard', href: '/dash-contas-a-receber', icon: ChartBar, color: 'text-indigo-600' },

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
+import { paginaExclusivaBloqueada } from '../config/modelosAcesso';
 
 const PrivateRoute = ({ children }) => {
   const { user, loading } = useAuth();
@@ -46,6 +47,11 @@ const PrivateRoute = ({ children }) => {
 
   // Verificar permissões customizadas
   const hasPermission = () => {
+    // Página exclusiva de outras pessoas (config/modelosAcesso.js › PAGINAS_EXCLUSIVAS)
+    if (paginaExclusivaBloqueada(currentPath, user.id)) {
+      return false;
+    }
+
     // Owner tem acesso total
     if (user.allowedPages === '*') {
       return true;

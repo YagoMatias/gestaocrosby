@@ -74,6 +74,7 @@ const ExtratosBancos = lazy(() => import('./pages/ExtratosBancos'));
 const AuthTest = lazy(() => import('./components/AuthTest'));
 const DashContasAReceber = lazy(() => import('./pages/DashContasAReceber'));
 const FluxoCaixa = lazy(() => import('./pages/FluxoCaixa'));
+const ControleFretes = lazy(() => import('./pages/ControleFretes'));
 const DashInadimplencia = lazy(() => import('./pages/DashInadimplencia'));
 const PrevisaoRecebimento = lazy(() => import('./pages/PrevisaoRecebimento'));
 const MetasInadimplencia = lazy(() => import('./pages/MetasInadimplencia'));
@@ -255,6 +256,7 @@ const protectedRoutes = [
 
   { path: '/dash-contas-a-receber', component: DashContasAReceber },
   { path: '/fluxo-caixa', component: FluxoCaixa },
+  { path: '/headcoach/controle-fretes', component: ControleFretes },
   { path: '/dash-inadimplencia', component: DashInadimplencia },
   { path: '/previsao-recebimento', component: PrevisaoRecebimento },
   { path: '/metas-inadimplencia', component: MetasInadimplencia },

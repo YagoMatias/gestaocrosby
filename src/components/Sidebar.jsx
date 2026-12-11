@@ -84,6 +84,7 @@ const ChevronIcon = ({ open }) =>
 
 // ordem e conteúdo do menu: config/menuSidebar.js (menuPrincipal) — Yago, 09/12/2026
 import { menuPrincipal } from '../config/menuSidebar';
+import { paginaExclusivaBloqueada } from '../config/modelosAcesso';
 
 const getRoleLabel = (role) => {
   const roleConfig = {
@@ -224,6 +225,7 @@ const Sidebar = ({ isOpen, onClose, onToggle }) => {
   const hasAccessToPage = useCallback(
     (href) => {
       if (!user) return false;
+      if (paginaExclusivaBloqueada(href, user.id)) return false;
       if (user.allowedPages === '*') return true;
       // Ignora a query string: a permissão é da página (ex.: /crm-vendas),
       // não muda por causa do ?canal=... usado pelas abas de canal.
@@ -233,7 +235,7 @@ const Sidebar = ({ isOpen, onClose, onToggle }) => {
       }
       return false;
     },
-    [user?.allowedPages],
+    [user?.allowedPages, user?.id],
   );
 
   if (!user) return null;
