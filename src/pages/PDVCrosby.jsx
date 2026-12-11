@@ -599,6 +599,12 @@ const PDVCrosby = () => {
   const [continuarFinalizacao, setContinuarFinalizacao] = useState(false);
   const [manualCode, setManualCode] = useState('');
   const [manualBusy, setManualBusy] = useState(false);
+  // busca do produto pelo NOME (11/12/2026): lista para escolher
+  const [prodLista, setProdLista] = useState(null); // { produtos, total, termo } | null
+  const [prodBuscando, setProdBuscando] = useState(false);
+  const [prodHi, setProdHi] = useState(0);
+  const prodTimer = useRef(null);
+  const prodSeq = useRef(0);
   const [toast, setToast] = useState(null);
   // HEADCOACH › CAIXA: só vende com o caixa da empresa aberto
   const [caixaSit, setCaixaSit] = useState(null);
@@ -997,14 +1003,71 @@ const PDVCrosby = () => {
     definirPotencia: rfidDefinirPotencia,
   } = useRfidReader(onEpcLido);
 
+  // texto com letra (que não é etiqueta RFID) = nome do produto; número = SKU / código de barras
+  const pareceNomeProduto = (v) => {
+    const t = String(v || '').trim();
+    return t.length >= 3 && /[a-zà-ú]/i.test(t) && !/^[0-9a-f]{24}$/i.test(t);
+  };
+  const buscarProdutoPorNome = useCallback(async (termo) => {
+    const seq = ++prodSeq.current;
+    setProdBuscando(true);
+    try {
+      const r = await fetch(`${API_BASE_URL}/api/totvs/pdv/produtos/busca?q=${encodeURIComponent(termo)}`);
+      const j = await r.json();
+      if (seq !== prodSeq.current) return;
+      setProdLista(r.ok && j?.success ? { produtos: j.data.produtos || [], total: j.data.total || 0, termo } : { produtos: [], total: 0, termo, erro: j?.message });
+      setProdHi(0);
+    } catch (e) {
+      if (seq === prodSeq.current) setProdLista({ produtos: [], total: 0, termo, erro: e.message });
+    } finally {
+      if (seq === prodSeq.current) setProdBuscando(false);
+    }
+  }, []);
+  const mudarCampoProduto = useCallback(
+    (v) => {
+      setManualCode(v);
+      if (prodTimer.current) clearTimeout(prodTimer.current);
+      if (!pareceNomeProduto(v)) {
+        prodSeq.current += 1;
+        setProdLista(null);
+        setProdBuscando(false);
+        return;
+      }
+      prodTimer.current = setTimeout(() => buscarProdutoPorNome(v.trim()), 350);
+    },
+    [buscarProdutoPorNome],
+  );
+  const escolherProduto = useCallback(
+    async (p) => {
+      if (!p || manualBusy) return;
+      setManualBusy(true);
+      const ok = await resolverCodigo(String(p.code), 'manual');
+      if (ok) {
+        setManualCode('');
+        setProdLista(null);
+      }
+      setManualBusy(false);
+    },
+    [manualBusy, resolverCodigo],
+  );
+
   const adicionarManual = useCallback(async () => {
     const code = manualCode.trim();
     if (!code || manualBusy) return;
+    // nome do produto: Enter escolhe o marcado na lista (ou busca agora)
+    if (pareceNomeProduto(code)) {
+      if (prodLista?.termo === code && prodLista.produtos.length) escolherProduto(prodLista.produtos[prodHi] || prodLista.produtos[0]);
+      else {
+        if (prodTimer.current) clearTimeout(prodTimer.current);
+        buscarProdutoPorNome(code);
+      }
+      return;
+    }
     setManualBusy(true);
     const ok = await resolverCodigo(code, 'manual');
     if (ok) setManualCode('');
     setManualBusy(false);
-  }, [manualCode, manualBusy, resolverCodigo]);
+  }, [manualCode, manualBusy, resolverCodigo, prodLista, prodHi, escolherProduto, buscarProdutoPorNome]);
 
   // ─── Itens: edição ───────────────────────────────────────────────────────
   // (a peça é identificada pela `key`: troca e venda da mesma peça são linhas separadas)
@@ -2330,12 +2393,56 @@ const PDVCrosby = () => {
           >
             <Barcode size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
+              data-produto-busca
               value={manualCode}
-              onChange={(e) => setManualCode(e.target.value)}
-              placeholder="Adicionar produto: SKU / cód. de barras + Enter"
+              onChange={(e) => mudarCampoProduto(e.target.value)}
+              onKeyDown={(e) => {
+                if (!prodLista?.produtos?.length) {
+                  if (e.key === 'Escape') setProdLista(null);
+                  return;
+                }
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setProdHi((h) => Math.min(h + 1, prodLista.produtos.length - 1));
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setProdHi((h) => Math.max(h - 1, 0));
+                } else if (e.key === 'Escape') setProdLista(null);
+              }}
+              onBlur={() => setTimeout(() => setProdLista(null), 200)}
+              placeholder="Adicionar produto: nome, SKU ou cód. de barras + Enter"
               className="w-full h-9 pl-8 pr-8 mb-0 rounded-lg border border-gray-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#000638]/30"
             />
-            {manualBusy && <Spinner size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 animate-spin" />}
+            {(manualBusy || prodBuscando) && <Spinner size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 animate-spin" />}
+            {prodLista && (
+              <div data-produto-lista className="absolute z-40 left-0 right-0 mt-1 max-h-72 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
+                {prodLista.produtos.length === 0 ? (
+                  <p className="px-3 py-2 text-xs text-gray-500">{prodLista.erro || `Nenhum produto com "${prodLista.termo}" no nome.`}</p>
+                ) : (
+                  <>
+                    <p className="sticky top-0 bg-gray-50 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500 border-b border-gray-100">
+                      {prodLista.total > prodLista.produtos.length
+                        ? `${prodLista.produtos.length} de ${prodLista.total} produtos — escreva mais (cor, tamanho) para achar`
+                        : `${prodLista.produtos.length} produto(s) — clique ou use ↑ ↓ e Enter`}
+                    </p>
+                    {prodLista.produtos.map((p, i) => (
+                      <button
+                        type="button"
+                        key={p.code}
+                        data-produto={p.code}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onMouseEnter={() => setProdHi(i)}
+                        onClick={() => escolherProduto(p)}
+                        className={`w-full whitespace-nowrap text-left px-3 py-1.5 text-xs flex items-center gap-2 ${i === prodHi ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
+                      >
+                        <span className="font-mono text-[11px] text-gray-400 w-14 shrink-0">{p.code}</span>
+                        <span className="truncate font-medium text-[#000638]">{p.nome}</span>
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+            )}
           </form>
           {emTroca && !trocaBrinde && (
             <form onSubmit={lerCupom} className="relative w-full sm:w-56" title="Troca de presente: digite o código ou leia o QR Code do cupom de troca">
