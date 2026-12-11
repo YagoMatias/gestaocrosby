@@ -19,11 +19,12 @@ import CadastroClienteHc from '../components/hc/CadastroClienteHc';
 
 const API = '/api/hc/clientes';
 const CAMPOS = [
-  { k: 'tudo', label: 'Tudo', dica: 'Código, nome, nome fantasia, CPF ou CNPJ' },
+  { k: 'tudo', label: 'Tudo', dica: 'Código, nome, nome fantasia, CPF, CNPJ ou telefone' },
   { k: 'codigo', label: 'Código', dica: 'Código do cliente' },
   { k: 'nome', label: 'Nome', dica: 'Nome ou razão social' },
   { k: 'fantasia', label: 'Nome fantasia', dica: 'Nome fantasia' },
   { k: 'documento', label: 'CPF / CNPJ', dica: 'CPF ou CNPJ (com ou sem pontuação)' },
+  { k: 'telefone', label: 'Telefone', dica: 'Telefone (com ou sem DDD, traço e parênteses)' },
 ];
 const inputCls = 'mb-0 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30';
 const labelCls = 'mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-gray-500';
@@ -176,7 +177,7 @@ export default function HcClientes() {
                 value={termo}
                 onChange={(e) => mudar(setTermo)(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && termo.trim() && buscar({ q: termo.trim(), c: campo, cad: cadastro, pg: pagina })}
-                placeholder={campo === 'tudo' ? 'Ex.: 12345 · Maria Silva · 123.456.789-00 · 12.345.678/0001-90' : campoAtual.dica}
+                placeholder={campo === 'tudo' ? 'Ex.: 12345 · Maria Silva · 123.456.789-00 · (81) 99910-1993' : campoAtual.dica}
               />
               {termo && (
                 <button

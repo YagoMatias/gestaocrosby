@@ -227,17 +227,42 @@ function ClientePicker({ value, onSelect }) {
     debounceRef.current = setTimeout(async () => {
       setLoading(true);
       try {
-        const digits = q.replace(/\D/g, '');
-        let param;
-        if (digits.length >= 11 && digits.length === q.trim().length)
-          param = `cnpj=${digits}`;
-        else if (/^\d+$/.test(q.trim())) param = `code=${q.trim()}`;
-        else param = `nome=${encodeURIComponent(q)}`;
-        const r = await fetch(
-          `${API_BASE_URL}/api/totvs/clientes/search-name?${param}`,
+        // Número: código, CPF/CNPJ ou TELEFONE (11/12/2026 — com ou sem DDD, traço,
+        // parênteses e o 9 da frente). Quando dá para ser mais de um, procura em todos.
+        const t = q.trim();
+        const digits = t.replace(/\D/g, '');
+        const soNumero = /^\d+$/.test(t);
+        const numeroFormatado = /^[\d().\-/+\s]+$/.test(t) && digits.length > 0;
+        const semPais = digits.length >= 12 && digits.startsWith('55') ? digits.slice(2) : digits;
+        const pareceTelefone = semPais.length >= 8 && semPais.length <= 11;
+        const params = [];
+        if (soNumero) {
+          if (digits.length === 14) params.push(`cnpj=${digits}`);
+          else if (digits.length === 11) params.push(`cnpj=${digits}`);
+          else if (digits.length <= 9) params.push(`code=${digits}`);
+          if (pareceTelefone) params.push(`telefone=${digits}`);
+        } else if (numeroFormatado) {
+          // 123.456.789-00 / 12.345.678/0001-90 = documento; (81) 99910-1993 = telefone
+          if ((digits.length === 11 || digits.length === 14) && /[./]/.test(t)) params.push(`cnpj=${digits}`);
+          else if (pareceTelefone) params.push(`telefone=${encodeURIComponent(t)}`);
+          else params.push(`code=${digits}`);
+        } else params.push(`nome=${encodeURIComponent(q)}`);
+        const respostas = await Promise.all(
+          params.map((param) =>
+            fetch(`${API_BASE_URL}/api/totvs/clientes/search-name?${param}`)
+              .then((r) => r.json())
+              .catch(() => null),
+          ),
         );
-        const j = await r.json();
-        setResults(j?.data?.clientes || []);
+        const vistos = new Set();
+        const juntos = [];
+        for (const j of respostas)
+          for (const c of j?.data?.clientes || [])
+            if (!vistos.has(c.code)) {
+              vistos.add(c.code);
+              juntos.push(c);
+            }
+        setResults(juntos);
         setOpen(true);
       } catch {
         setResults([]);
@@ -281,7 +306,7 @@ function ClientePicker({ value, onSelect }) {
               search(e.target.value);
             }}
             onFocus={() => results.length > 0 && setOpen(true)}
-            placeholder="Nome, código ou CPF/CNPJ…"
+            placeholder="Nome, código, CPF/CNPJ ou telefone…"
             className="w-full h-9 pl-8 pr-8 rounded-lg border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30"
           />
           {loading && (
@@ -305,9 +330,9 @@ function ClientePicker({ value, onSelect }) {
               >
                 <span className="font-medium text-[#000638]">{p.code}</span> —{' '}
                 {p.nm_pessoa}
-                {p.cpf && (
+                {(p.cpf || p.telefone) && (
                   <span className="block text-[11px] text-gray-400">
-                    {p.cpf}
+                    {[p.cpf, p.telefone].filter(Boolean).join(' · ')}
                   </span>
                 )}
               </button>
