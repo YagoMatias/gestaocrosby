@@ -420,7 +420,18 @@ export async function buscarTitulosHeadcoach(de, ate) {
   for (const t of titulos) {
     if (t.situacao === 'cancelado' || !empresas.has(Number(t.empresa))) continue;
     const pago = t.situacao === 'pago';
-    const rateio = Array.isArray(t.rateio) && t.rateio.length ? t.rateio : [{ despesa_code: t.despesa_code, despesa_nome: t.despesa_nome, centro_custo_code: t.centro_custo_code, percentual: 100 }];
+    const bruto = Array.isArray(t.rateio) && t.rateio.length ? t.rateio : [{ despesa_code: t.despesa_code, despesa_nome: t.despesa_nome, centro_custo_code: t.centro_custo_code, percentual: 100 }];
+    // A DRE é por despesa, não por centro de custo (Yago, 11/12/2026): rateio da mesma
+    // despesa em vários centros (ex.: limpeza 820 Matriz + 160 + 80 + 80 nas filiais) vira
+    // uma linha só pelo valor cheio. O centro 999 (rateio interno) continua separado.
+    const porDespesa = new Map();
+    for (const r of bruto) {
+      const k = `${r.despesa_code}|${Number(r.centro_custo_code) === 999 ? 999 : ''}`;
+      const x = porDespesa.get(k);
+      if (x) x.percentual = (Number(x.percentual) || 0) + (Number(r.percentual) || 0);
+      else porDespesa.set(k, { ...r, percentual: Number(r.percentual) || 0 });
+    }
+    const rateio = [...porDespesa.values()];
     for (const r of rateio) {
       const pct = (Number(r.percentual) || 0) / 100;
       linhas.push({
