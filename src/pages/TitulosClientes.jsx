@@ -12,6 +12,7 @@ import {
   CardTitle,
 } from '../components/ui/cards';
 import PageTitle from '../components/ui/PageTitle';
+import ValorComJuros from '../components/ValorComJuros';
 import {
   Receipt,
   Funnel,
@@ -1037,7 +1038,8 @@ const TitulosClientes = ({
           cd_cliente: item.cd_cliente,
           nm_cliente: item.nm_cliente,
           documento: item.nr_cpfcnpj,
-          vl_fatura: item.vl_fatura,
+          // o Pix cobra o saldo em aberto (+ juros e multa calculados no servidor pela mesma regra da tela)
+          vl_fatura: Math.max(0, (Number(item.vl_fatura) || 0) - (Number(item.vl_pago) || 0) - (Number(item.vl_abatimento) || 0)) || item.vl_fatura,
           dt_vencimento: item.dt_vencimento,
         }),
       });
@@ -2491,13 +2493,7 @@ const TitulosClientes = ({
                         {formatDateBR(item.dt_liq)}
                       </td>
                       <td className="text-right font-semibold tabular-nums text-[#000638] px-2 py-2">
-                        {(parseFloat(item.vl_fatura) || 0).toLocaleString(
-                          'pt-BR',
-                          {
-                            style: 'currency',
-                            currency: 'BRL',
-                          },
-                        )}
+                        <ValorComJuros item={item} />
                       </td>
                       <td className="text-right font-semibold tabular-nums text-emerald-700 px-2 py-2">
                         {(parseFloat(item.vl_pago) || 0).toLocaleString(

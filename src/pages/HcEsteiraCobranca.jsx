@@ -73,16 +73,18 @@ function Quadro({ dados, onAbrir }) {
     () =>
       dados.etapas.map((e) => {
         const cs = e.clientes.filter((c) => (!canalQ || c.canal === canalQ) && (!q || String(c.nome).toLowerCase().includes(q) || String(c.code).includes(q))).sort(ordenar);
-        return { ...e, clientes: cs, qtd: cs.length, vencido: cs.reduce((s, c) => s + c.vencido, 0), aVencer: cs.reduce((s, c) => s + c.aVencer, 0) };
+        return { ...e, clientes: cs, qtd: cs.length, vencido: cs.reduce((s, c) => s + c.vencido, 0), vencidoComJuros: cs.reduce((s, c) => s + (c.vencidoComJuros ?? c.vencido), 0), aVencer: cs.reduce((s, c) => s + c.aVencer, 0) };
       }),
     [dados, q, canalQ, ordem], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const tot = etapas.reduce((a, e) => ({ clientes: a.clientes + e.qtd, vencido: a.vencido + e.vencido, aVencer: a.aVencer + e.aVencer }), { clientes: 0, vencido: 0, aVencer: 0 });
+  const tot = etapas.reduce((a, e) => ({ clientes: a.clientes + e.qtd, vencido: a.vencido + e.vencido, vencidoComJuros: a.vencidoComJuros + e.vencidoComJuros, aVencer: a.aVencer + e.aVencer }), { clientes: 0, vencido: 0, vencidoComJuros: 0, aVencer: 0 });
+  const regra = dados.regraJuros ? `multa de ${dados.regraJuros.multaPct}% + juros de ${dados.regraJuros.jurosPctMes}% ao mês (regra do boleto da Pagar.me)` : 'multa + juros da Pagar.me';
   return (
     <div className="space-y-2" data-quadro>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
         <Kpi titulo="Clientes em cobrança" valor={fmtInt(tot.clientes)} explica="Clientes com pelo menos um título vencido em aberto." />
-        <Kpi titulo="Total vencido" valor={fmtBRL(tot.vencido)} cor="text-rose-700" explica="Soma do saldo em aberto dos títulos já vencidos." />
+        <Kpi titulo="Vencido com juros" valor={fmtBRL(tot.vencidoComJuros)} cor="text-emerald-700" explica={`O vencido com ${regra}.`} />
+        <Kpi titulo="Vencido sem juros" valor={fmtBRL(tot.vencido)} cor="text-blue-600" explica="Soma do saldo em aberto dos títulos já vencidos, sem juros nem multa." />
         <Kpi titulo="A vencer desses clientes" valor={fmtBRL(tot.aVencer)} cor="text-sky-700" explica="O que esses mesmos clientes ainda têm para vencer." />
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -145,10 +147,11 @@ function Quadro({ dados, onAbrir }) {
                   <p className="mt-0.5 text-[10px] text-gray-400">
                     cód. {c.code} · {NOME_CANAL[c.canal] || c.canal} · {c.dias} dias
                   </p>
-                  <div className="mt-1 flex items-center justify-between text-[11px]">
-                    <span className="font-bold tabular-nums text-rose-700">{fmtBRL(c.vencido)}</span>
-                    {c.aVencer > 0 && <span className="tabular-nums text-sky-700">+ {fmtBRL(c.aVencer)} a vencer</span>}
+                  <div className="mt-1 flex items-baseline gap-1.5 text-[11px]" title="Verde: vencido com juros e multa (Pagar.me) · Azul: sem juros">
+                    <span className="font-bold tabular-nums text-emerald-700">{fmtBRL(c.vencidoComJuros ?? c.vencido)}</span>
+                    <span className="text-[10px] tabular-nums text-blue-600">{fmtBRL(c.vencido)}</span>
                   </div>
+                  {c.aVencer > 0 && <p className="text-[10.5px] tabular-nums text-sky-700">+ {fmtBRL(c.aVencer)} a vencer</p>}
                   <div className="mt-1 flex flex-wrap gap-1">
                     {c.protestados > 0 && (
                       <span className="inline-flex items-center gap-0.5 rounded bg-violet-50 px-1 text-[9.5px] font-bold text-violet-700 ring-1 ring-violet-200">
@@ -235,8 +238,9 @@ function CardCliente({ code, onFechar }) {
                 {d.cliente.email && <span>{d.cliente.email}</span>}
               </p>
             )}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Kpi titulo="Vencido" valor={fmtBRL(vencidos.reduce((s, t) => s + t.saldo, 0))} sub={`${vencidos.length} título(s)`} cor="text-rose-700" />
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <Kpi titulo="Vencido com juros" valor={fmtBRL(vencidos.reduce((s, t) => s + (t.saldoComJuros ?? t.saldo), 0))} sub={d.regraJuros ? `multa ${d.regraJuros.multaPct}% + ${d.regraJuros.jurosPctMes}% a.m.` : ''} cor="text-emerald-700" />
+              <Kpi titulo="Vencido sem juros" valor={fmtBRL(vencidos.reduce((s, t) => s + t.saldo, 0))} sub={`${vencidos.length} título(s)`} cor="text-blue-600" />
               <Kpi titulo="A vencer" valor={fmtBRL(aVencer.reduce((s, t) => s + t.saldo, 0))} sub={`${aVencer.length} título(s)`} cor="text-sky-700" />
               <Kpi titulo="Pago em 12 meses" valor={fmtBRL(h.pagoUltimos12Meses)} sub={`${fmtInt(h.titulosPagos)} títulos pagos na vida`} cor="text-emerald-700" />
               <Kpi titulo="Atraso médio" valor={h.atrasoMedioDias == null ? '—' : `${h.atrasoMedioDias} dias`} sub={h.titulosPagos ? `${Math.round((h.pagosEmDia / h.titulosPagos) * 100)}% pagos em dia` : ''} />
@@ -257,13 +261,42 @@ function CardCliente({ code, onFechar }) {
                           {t.vencido ? <span className="font-semibold text-rose-600">{t.dias} dias</span> : <span className="text-sky-700">a vencer</span>}
                           {t.protestado && <span className="ml-1 font-bold text-violet-700">· protestado</span>}
                         </td>
-                        <td className="px-2 py-1 text-right font-semibold tabular-nums">{fmtBRL(t.saldo)}</td>
+                        <td className="px-2 py-1 text-right tabular-nums">
+                          {t.vencido ? (
+                            <span className="inline-flex items-baseline gap-1.5">
+                              <span className="font-bold text-emerald-700">{fmtBRL(t.saldoComJuros ?? t.saldo)}</span>
+                              <span className="text-[10px] text-blue-600">{fmtBRL(t.saldo)}</span>
+                            </span>
+                          ) : (
+                            <span className="font-semibold">{fmtBRL(t.saldo)}</span>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             </div>
+            {d.roteiro && (
+              <div data-roteiro>
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#000638]">
+                  Esteira deste cliente · começa no vencimento de {fmtData(d.roteiro.vencimento)} (hoje: dia {d.roteiro.diasHoje})
+                </p>
+                <ol className="space-y-1">
+                  {d.roteiro.etapas.map((e) => (
+                    <li key={e.k} className={`flex items-center gap-2 rounded-lg px-2 py-1 text-xs ${e.atual ? 'bg-[#000638] text-white' : e.passou ? 'bg-gray-50 text-gray-400' : 'bg-white text-gray-700 ring-1 ring-gray-200'}`}>
+                      <span className="w-24 shrink-0 tabular-nums">
+                        {fmtData(e.inicio)}
+                        {e.fim && e.fim !== e.inicio ? ` a ${fmtData(e.fim).slice(0, 5)}` : e.fim ? '' : ' em diante'}
+                      </span>
+                      <span className="font-semibold">{e.nome}</span>
+                      <span className={`truncate text-[10.5px] ${e.atual ? 'text-white/80' : 'text-gray-500'}`}>{e.acao}</span>
+                      {e.atual && <span className="ml-auto shrink-0 rounded-full bg-white px-2 text-[10px] font-bold text-[#000638]">HOJE</span>}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
             {h.ultimosPagamentos.length > 0 && (
               <div>
                 <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#000638]">Últimos pagamentos</p>

@@ -597,7 +597,7 @@ export default function AnaliseCreditoMultimarcas() {
 
   // Solicitar
   const [busca, setBusca] = useState('');
-  const [tipoBusca, setTipoBusca] = useState('nome');
+  const [tipoBusca, setTipoBusca] = useState('auto');
   const [clientes, setClientes] = useState(null);
   const [buscando, setBuscando] = useState(false);
   const [jaPedidos, setJaPedidos] = useState({}); // person_code → status da última análise
@@ -681,21 +681,35 @@ export default function AnaliseCreditoMultimarcas() {
     setBuscando(true);
     setErro('');
     try {
-      const p = new URLSearchParams();
-      p.set(tipoBusca, ['cnpj', 'code'].includes(tipoBusca) ? termo.replace(/\D/g, '') : termo);
-      const r = await fetch(`${TotvsURL}clientes/search-name?${p}`);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j = await r.json();
-      const lista = (j?.data?.clientes || j?.clientes || []).map((c) => ({ code: Number(c.code), nome: c.nm_pessoa, fantasia: c.fantasy_name, doc: c.cpf, telefone: c.telefone }));
-      // clientes cadastrados só no HeadCoach (Novo cliente) não estão na base antiga de pessoas
-      let qh = supabase.from('erp_pessoas').select('code, nome, fantasia, cpf_cnpj, telefone').eq('origem', 'headcoach').eq('is_cliente', true).limit(50);
+      // busca automática (Yago, 11/12/2026): CPF/CNPJ (11 ou 14 números), código (só números)
+      // ou nome — razão social e fantasia juntas. "Buscar por" só força quando escolhido.
+      const digitos = termo.replace(/\D/g, '');
+      const soNumeros = !/[a-zA-ZÀ-ú]/.test(termo);
+      const tipo = tipoBusca !== 'auto' ? tipoBusca : soNumeros && (digitos.length === 11 || digitos.length === 14) ? 'cnpj' : soNumeros && digitos.length > 0 ? 'code' : 'nome';
+      const consulta = async (campo, valor) => {
+        const p = new URLSearchParams();
+        p.set(campo, valor);
+        const r = await fetch(`${TotvsURL}clientes/search-name?${p}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = await r.json();
+        return j?.data?.clientes || j?.clientes || [];
+      };
+      const brutos = tipo === 'nome' ? (await Promise.all([consulta('nome', termo), consulta('fantasia', termo)])).flat() : await consulta(tipo, ['cnpj', 'code'].includes(tipo) ? digitos : termo);
+      const lista = [];
+      const vistos = new Set();
+      for (const c of brutos) {
+        if (vistos.has(Number(c.code))) continue;
+        vistos.add(Number(c.code));
+        lista.push({ code: Number(c.code), nome: c.nm_pessoa, fantasia: c.fantasy_name, doc: c.cpf, telefone: c.telefone });
+      }
+      // clientes cadastrados só no HeadCoach (Novo cliente, códigos 950.000.000+) não estão na base antiga
+      let qh = supabase.from('erp_pessoas').select('code, nome, fantasia, cpf_cnpj, telefone').gte('code', 950000000).limit(50);
       const t = termo.replace(/[%,()]/g, ' ');
-      if (tipoBusca === 'nome') qh = qh.ilike('nome', `%${t}%`);
-      else if (tipoBusca === 'fantasia') qh = qh.ilike('fantasia', `%${t}%`);
-      else if (tipoBusca === 'cnpj') qh = qh.eq('cpf_cnpj', termo.replace(/\D/g, ''));
-      else qh = qh.eq('code', Number(termo.replace(/\D/g, '')) || 0);
+      if (tipo === 'nome') qh = qh.or(`nome.ilike.%${t}%,fantasia.ilike.%${t}%`);
+      else if (tipo === 'fantasia') qh = qh.ilike('fantasia', `%${t}%`);
+      else if (tipo === 'cnpj') qh = qh.eq('cpf_cnpj', digitos);
+      else qh = qh.eq('code', Number(digitos) || 0);
       const { data: hc } = await qh;
-      const vistos = new Set(lista.map((c) => c.code));
       for (const p of hc || []) if (!vistos.has(Number(p.code))) lista.push({ code: Number(p.code), nome: p.nome, fantasia: p.fantasia, doc: p.cpf_cnpj, telefone: p.telefone });
       setClientes(lista);
     } catch (e) {
@@ -935,6 +949,7 @@ export default function AnaliseCreditoMultimarcas() {
               <div>
                 <label className={labelCls}>Buscar por</label>
                 <select value={tipoBusca} onChange={(e) => setTipoBusca(e.target.value)} className={inputCls}>
+                  <option value="auto">Tudo (nome, CPF/CNPJ ou código)</option>
                   <option value="nome">Razão social</option>
                   <option value="fantasia">Fantasia</option>
                   <option value="cnpj">CPF/CNPJ</option>
