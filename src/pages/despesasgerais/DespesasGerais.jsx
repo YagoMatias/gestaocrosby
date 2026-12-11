@@ -155,7 +155,7 @@ function Topbar() {
           onClick={() => {
             if (
               window.confirm(
-                'Descartar todas as edições e voltar aos dados originais?',
+                'Descartar todas as edições e voltar aos dados originais? A DRE é a mesma para todos: isso vale para todos os usuários.',
               )
             )
               resetAll();
@@ -181,6 +181,50 @@ function Topbar() {
           }}
         />
       </div>
+    </div>
+  );
+}
+
+// De onde vem a DRE (Yago, 11/12/2026): salva no servidor, a mesma para todos
+function AvisoServidor() {
+  const { servidor, enviarParaTodos } = useDespesasGerais();
+  const [enviando, setEnviando] = useState(false);
+  const quando = servidor.em ? new Date(servidor.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : null;
+  if (servidor.status === 'carregando')
+    return <div className="mb-2 text-center text-[11px] text-gray-500">Abrindo a DRE salva no servidor…</div>;
+  if (servidor.status === 'vazio')
+    return (
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+        <span>
+          A DRE ainda não foi salva para todos. O que aparece aqui é a cópia <b>deste navegador</b>. Se esta é a versão certa (com
+          forecasts, observações, travas e análises), clique em <b>Salvar para todos</b>: a partir daí todo mundo vê e edita a mesma DRE.
+        </span>
+        <button
+          type="button"
+          disabled={enviando}
+          onClick={async () => {
+            if (!window.confirm('Salvar a DRE deste navegador para todos os usuários?')) return;
+            setEnviando(true);
+            try {
+              await enviarParaTodos();
+            } finally {
+              setEnviando(false);
+            }
+          }}
+          className="ml-auto rounded-lg bg-[#000638] px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-900 disabled:opacity-50"
+        >
+          {enviando ? 'Salvando…' : 'Salvar para todos'}
+        </button>
+      </div>
+    );
+  return (
+    <div className="mb-2 flex flex-wrap items-center justify-center gap-2 text-[11px]">
+      {servidor.status === 'ok' && (
+        <span className="text-gray-500">
+          DRE salva para todos{quando ? <> · última alteração {quando}{servidor.por ? <> por <b>{servidor.por}</b></> : null}</> : null}
+        </span>
+      )}
+      {servidor.aviso && <span className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-amber-900">{servidor.aviso}</span>}
     </div>
   );
 }
@@ -211,6 +255,7 @@ function Conteudo() {
             </button>
           ))}
         </div>
+        <AvisoServidor />
         <Topbar />
         <Comp />
       </div>

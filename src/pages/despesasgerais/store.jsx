@@ -339,6 +339,8 @@ export const fmtBRL0 = (v) =>
   'R$ ' + Math.round(Number(v || 0)).toLocaleString('pt-BR');
 
 const STORAGE_KEY = 'despesas-gerais-2026:v2';
+// chave da DRE no servidor (/api/dre-analitica/estado) — a mesma para todos os usuários
+const CHAVE_SERVIDOR = 'despesas-gerais-2026';
 const LEGACY_STORAGE_KEY = 'despesas-gerais-2026:v1';
 
 const deepClone = (o) => JSON.parse(JSON.stringify(o));
@@ -467,7 +469,23 @@ const mesVazio = (m) => ({
   cnt: 0,
 });
 
+// Estado salvo neste navegador (cópia local; a fonte é o servidor desde 11/12/2026)
+function lerLocal() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    console.warn('DespesasGerais: falha ao ler estado salvo', e);
+    return null;
+  }
+}
+
 function loadInitial() {
+  return montarEstado(lerLocal());
+}
+
+// monta o estado da tela a partir de um estado salvo (do servidor ou do navegador)
+function montarEstado(saved) {
   const base = {
     months: deepClone(baseData.months),
     forecasts: deepClone(baseData.forecasts),
@@ -484,11 +502,7 @@ function loadInitial() {
     base.fontes[m] = { origem: 'planilha', atualizadoEm: null };
   });
   try {
-    const raw =
-      localStorage.getItem(STORAGE_KEY) ||
-      localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (raw) {
-      const saved = JSON.parse(raw);
+    if (saved) {
       if (saved.months)
         Object.entries(saved.months).forEach(([m, v]) => {
           base.months[m] = v;
@@ -542,18 +556,109 @@ export function DespesasGeraisProvider({ children }) {
   // resultado da última sincronização POR DESPESA (feedback na tela)
   const [ultimaSyncDespesa, setUltimaSyncDespesa] = useState(null); // { m, cat, antes, depois, em }
 
-  // persistência com debounce
+  // ── DRE salva para TODOS (Yago, 11/12/2026) ──────────────────────────────
+  // O estado fica no servidor (/api/dre-analitica/estado): quem abre a tela vê o que o
+  // último usuário salvou. O navegador guarda só uma cópia de reserva.
+  //   servidor: 'carregando' | 'ok' | 'vazio' (ainda não há DRE no servidor) | 'erro'
+  const [servidor, setServidor] = useState({ status: 'carregando', versao: 0, em: null, por: null, aviso: null });
+  const versaoRef = useRef(0);
+  const ignorarProximoSave = useRef(false); // o estado que veio do servidor não volta para ele
+  const salvandoRef = useRef(false);
+  const pendenteRef = useRef(false);
+
+  const aplicarDoServidor = useCallback((d, aviso = null) => {
+    versaoRef.current = d.versao;
+    ignorarProximoSave.current = true;
+    setState(montarEstado(d.dados));
+    setServidor({ status: 'ok', versao: d.versao, em: d.atualizado_em, por: d.atualizado_por, aviso });
+  }, []);
+
+  const salvarNoServidor = useCallback(async (estado) => {
+    if (salvandoRef.current) {
+      pendenteRef.current = true;
+      return;
+    }
+    salvandoRef.current = true;
+    try {
+      const j = await apiJson(`/api/dre-analitica/estado/${CHAVE_SERVIDOR}`, { method: 'PUT', body: { dados: estado, versao: versaoRef.current }, timeoutMs: 60000 });
+      versaoRef.current = j.data.versao;
+      setServidor((x) => ({ ...x, status: 'ok', versao: j.data.versao, em: j.data.atualizado_em, por: j.data.atualizado_por, aviso: null }));
+    } catch (e) {
+      if (e.status === 409 && e.body?.data) {
+        aplicarDoServidor(e.body.data, `${e.body.data.atualizado_por || 'Outra pessoa'} salvou a DRE antes de você; a tela foi atualizada com a versão dela. Refaça a última alteração, se precisar.`);
+      } else {
+        setServidor((x) => ({ ...x, aviso: `Não foi possível salvar no servidor (${e.message}). A alteração ficou só neste navegador; tente de novo.` }));
+      }
+    } finally {
+      salvandoRef.current = false;
+      if (pendenteRef.current) {
+        pendenteRef.current = false;
+        salvarNoServidor(stateRef.current);
+      }
+    }
+  }, [aplicarDoServidor]);
+
+  // ao abrir: busca a DRE do servidor
+  useEffect(() => {
+    let vivo = true;
+    apiJson(`/api/dre-analitica/estado/${CHAVE_SERVIDOR}`, { timeoutMs: 60000 })
+      .then((j) => {
+        if (!vivo) return;
+        if (j.data) aplicarDoServidor(j.data);
+        else setServidor({ status: 'vazio', versao: 0, em: null, por: null, aviso: null });
+      })
+      .catch((e) => vivo && setServidor({ status: 'erro', versao: 0, em: null, por: null, aviso: `Não foi possível abrir a DRE do servidor (${e.message}). Mostrando a cópia deste navegador.` }));
+    return () => {
+      vivo = false;
+    };
+  }, [aplicarDoServidor]);
+
+  // a cada minuto: se outra pessoa salvou e aqui não há alteração esperando, atualiza a tela
+  useEffect(() => {
+    if (servidor.status !== 'ok') return undefined;
+    const t = setInterval(async () => {
+      if (salvandoRef.current || pendenteRef.current || persistTimer.current) return;
+      try {
+        const j = await apiJson(`/api/dre-analitica/estado/${CHAVE_SERVIDOR}`, { timeoutMs: 60000 });
+        if (j.data && j.data.versao > versaoRef.current) aplicarDoServidor(j.data, `DRE atualizada com as alterações de ${j.data.atualizado_por || 'outra pessoa'}.`);
+      } catch {
+        /* tenta de novo no próximo minuto */
+      }
+    }, 60000);
+    return () => clearInterval(t);
+  }, [servidor.status, aplicarDoServidor]);
+
+  // "Salvar para todos": quando ainda não há DRE no servidor, este navegador envia a dele
+  const enviarParaTodos = useCallback(() => {
+    versaoRef.current = 0;
+    setServidor((x) => ({ ...x, status: 'ok' }));
+    return salvarNoServidor(stateRef.current);
+  }, [salvarNoServidor]);
+
+  // persistência com debounce: navegador (reserva) + servidor (todos)
   useEffect(() => {
     clearTimeout(persistTimer.current);
+    if (ignorarProximoSave.current) {
+      ignorarProximoSave.current = false;
+      persistTimer.current = null;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch {
+        /* sem espaço no navegador: o servidor continua com a DRE */
+      }
+      return undefined;
+    }
     persistTimer.current = setTimeout(() => {
+      persistTimer.current = null;
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (e) {
         console.warn('DespesasGerais: falha ao salvar estado', e);
       }
-    }, 400);
+      if (servidor.status === 'ok') salvarNoServidor(state);
+    }, 1200);
     return () => clearTimeout(persistTimer.current);
-  }, [state]);
+  }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { months, forecasts, flags, fontes, obsEdits } = state;
   const travas = state.travas || {};
@@ -1477,6 +1582,8 @@ export function DespesasGeraisProvider({ children }) {
   }, [flags]);
 
   const value = {
+    servidor,
+    enviarParaTodos,
     months,
     forecasts,
     flags,
