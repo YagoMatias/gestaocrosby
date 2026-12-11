@@ -682,17 +682,28 @@ export function DespesasGeraisProvider({ children }) {
       if (!mo) return 0;
       const seen = new Set();
       let soma = 0;
-      mo.summary.forEach((s) => {
-        const key = fcKeyFor(s.cat, m);
+      const somar = (cat) => {
+        const key = fcKeyFor(cat, m);
         if (seen.has(key)) return;
         seen.add(key);
         const v = forecasts[key];
         const fv =
           v !== undefined && v !== null && v !== ''
             ? parseFloat(v) || 0
-            : forecastPadraoFor(s.cat, m); // padrão: realizado do mês anterior
+            : forecastPadraoFor(cat, m); // padrão: realizado do mês anterior
         if (fv != null && !isNaN(fv)) soma += fv;
-      });
+      };
+      mo.summary.forEach((s) => somar(s.cat));
+      // A partir de outubro, as despesas dos meses anteriores aparecem na tabela mesmo sem
+      // lançamento no mês (com o forecast delas): entram também no total do Forecast
+      // (Yago, 11/12/2026 — o Forecast de novembro tem de bater com o Realizado de outubro)
+      const idx = MES_SEQ.indexOf(m);
+      if (idx >= MES_SEQ.indexOf('out')) {
+        MES_SEQ.slice(0, idx).forEach((mk) => {
+          const d = months[mk] && months[mk].details;
+          if (d) Object.keys(d).forEach(somar);
+        });
+      }
       return Math.round(soma * 100) / 100;
     },
     [months, forecasts, fcKeyFor, forecastPadraoFor],
