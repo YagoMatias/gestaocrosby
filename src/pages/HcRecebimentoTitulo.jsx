@@ -91,6 +91,11 @@ export default function HcRecebimentoTitulo() {
   const [usoSaldo, setUsoSaldo] = useState({}); // `${tipo}-${empresa}` → valor (texto)
   const [dinheiro, setDinheiro] = useState('');
   const [caixaId, setCaixaId] = useState('');
+  // Pix (Pagar.me), cartão de crédito e endossamento (João, 11/12/2026)
+  const [pix, setPix] = useState('');
+  const [pixId, setPixId] = useState('');
+  const [cartao, setCartao] = useState({ valor: '', nsu: '', autorizacao: '', bandeira: '', parcelas: '1' });
+  const [endosso, setEndosso] = useState({ valor: '', cpTituloId: '' });
   const [dataPagamento, setDataPagamento] = useState(hojeISO());
   const [observacao, setObservacao] = useState('');
   const [outroCodigo, setOutroCodigo] = useState('');
@@ -228,11 +233,14 @@ export default function HcRecebimentoTitulo() {
   };
   const totalTitulos = useMemo(() => r2(marcados.reduce((s, t) => s + num(sel[chave(t)]), 0)), [marcados, sel]);
   const totalSaldos = r2(Object.values(usoSaldo).reduce((s, v) => s + num(v), 0));
-  const totalPago = r2(totalSaldos + num(dinheiro));
+  const totalOutrasFormas = r2(num(dinheiro) + num(pix) + num(cartao.valor) + num(endosso.valor));
+  const totalPago = r2(totalSaldos + totalOutrasFormas);
   const diferenca = r2(totalTitulos - totalPago);
+  // preenche a forma com o que falta para fechar os títulos marcados
+  const completar = (atual) => txt(Math.max(0, r2(totalTitulos - (totalPago - num(atual)))));
   const usarTudo = (s) => {
     const k = `${s.tipo}-${s.empresa}`;
-    const outros = r2(Object.entries(usoSaldo).filter(([x]) => x !== k).reduce((a, [, v]) => a + num(v), 0) + num(dinheiro));
+    const outros = r2(Object.entries(usoSaldo).filter(([x]) => x !== k).reduce((a, [, v]) => a + num(v), 0) + totalOutrasFormas);
     const falta = Math.max(0, r2(totalTitulos - outros));
     setUsoSaldo((u) => ({ ...u, [k]: txt(Math.min(s.saldo, falta)) }));
   };
@@ -248,11 +256,17 @@ export default function HcRecebimentoTitulo() {
           return { tipo, empresa: Number(empresa), valor: num(v) };
         }),
       ...(num(dinheiro) > 0 ? [{ tipo: 'dinheiro', caixaId: Number(caixaId), valor: num(dinheiro) }] : []),
+      ...(num(pix) > 0 ? [{ tipo: 'pix', valor: num(pix), nsu: pixId.trim() || null }] : []),
+      ...(num(cartao.valor) > 0 ? [{ tipo: 'cartao', valor: num(cartao.valor), nsu: cartao.nsu.trim(), autorizacao: cartao.autorizacao.trim(), bandeira: cartao.bandeira.trim() || null, parcelas: Number(cartao.parcelas) || 1 }] : []),
+      ...(num(endosso.valor) > 0 ? [{ tipo: 'endosso', valor: num(endosso.valor), cpTituloId: Number(endosso.cpTituloId) }] : []),
     ];
     if (!itens.length) return setErro('Marque os títulos a receber.');
     if (Math.abs(diferenca) > 0.009) return setErro(`O total pago (${brl(totalPago)}) tem de ser igual ao total dos títulos (${brl(totalTitulos)}).`);
     if (num(dinheiro) > 0 && !caixaId) return setErro('Escolha o caixa onde entra o dinheiro.');
-    if (!window.confirm(`Receber ${brl(totalTitulos)} em ${itens.length} título(s) do cliente ${dados.cliente?.fantasia || dados.cliente?.nome || dados.cliente?.code}?\n\n${pagamentos.map((p) => `${p.tipo === 'dinheiro' ? 'Dinheiro' : NOME[p.tipo]}: ${brl(p.valor)}`).join('\n')}`)) return;
+    if (num(cartao.valor) > 0 && (!cartao.nsu.trim() || !cartao.autorizacao.trim())) return setErro('No cartão de crédito informe o NSU e a autorização.');
+    if (num(endosso.valor) > 0 && !endosso.cpTituloId) return setErro('No endossamento escolha a duplicata do contas a pagar do cliente.');
+    const nomeForma = { dinheiro: 'Dinheiro', pix: 'Pix', cartao: 'Cartão de crédito', endosso: 'Endossamento' };
+    if (!window.confirm(`Receber ${brl(totalTitulos)} em ${itens.length} título(s) do cliente ${dados.cliente?.fantasia || dados.cliente?.nome || dados.cliente?.code}?\n\n${pagamentos.map((p) => `${nomeForma[p.tipo] || NOME[p.tipo]}: ${brl(p.valor)}`).join('\n')}${pagamentos.some((p) => p.tipo === 'pix' || p.tipo === 'cartao') ? '\n\nPix e cartão vão para a Conciliação.' : ''}`)) return;
     setEnviando(true);
     setErro(null);
     try {
@@ -260,6 +274,10 @@ export default function HcRecebimentoTitulo() {
       setResultado(j.data);
       setAcordo(null);
       setAbatimento(null);
+      setPix('');
+      setPixId('');
+      setCartao({ valor: '', nsu: '', autorizacao: '', bandeira: '', parcelas: '1' });
+      setEndosso({ valor: '', cpTituloId: '' });
       await carregar(dados.cliente.code, true);
     } catch (e) {
       setErro(e.message);
@@ -364,7 +382,7 @@ export default function HcRecebimentoTitulo() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-3 p-4">
-      <PageTitle title="Recebimento de Título" subtitle="Receba com CREDEV, adiantamento ou dinheiro, reparcele ou abata os títulos do cliente" icon={HandCoins} />
+      <PageTitle title="Recebimento de Título" subtitle="Receba com Pix, cartão de crédito, dinheiro, CREDEV, adiantamento ou endossamento (pode dividir), reparcele ou abata os títulos do cliente" icon={HandCoins} />
 
       {/* busca do cliente */}
       <form onSubmit={buscar} className={`${card} grid grid-cols-1 items-end gap-2 p-3 sm:grid-cols-[1fr_auto]`}>
@@ -411,6 +429,12 @@ export default function HcRecebimentoTitulo() {
             {resultado.baixas.map((b, i) => (
               <li key={i}>
                 {b.titulo} · {b.forma} {brl(b.valor)} → {b.situacao === 'pago' ? 'PAGO' : `parcial, falta ${brl(b.saldo)}`}
+              </li>
+            ))}
+            {(resultado.endossos || []).map((x, i) => (
+              <li key={`d${i}`}>
+                Contas a pagar: duplicata {x.duplicata} (empresa {x.empresa}) baixada por endossamento {brl(x.valor)}
+                {x.quitou ? ' → PAGA' : ' (parcial)'}
               </li>
             ))}
             {resultado.erros.map((x, i) => (
@@ -646,7 +670,8 @@ export default function HcRecebimentoTitulo() {
 
                 <div className={`${card} space-y-2 p-3`}>
                   <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Forma de recebimento</p>
-                  {!dados.saldos.length && <p className="text-xs text-gray-500">O cliente não tem CREDEV nem adiantamento: só dinheiro.</p>}
+                  <p className="text-[11px] text-gray-500">Pode dividir entre as formas. Só Pix e cartão são dinheiro recebido e vão para a Conciliação.</p>
+                  {!dados.saldos.length && <p className="text-xs text-gray-500">O cliente não tem CREDEV nem adiantamento.</p>}
                   {dados.saldos.map((s) => {
                     const k = `${s.tipo}-${s.empresa}`;
                     return (
@@ -678,6 +703,73 @@ export default function HcRecebimentoTitulo() {
                           </option>
                         ))}
                       </select>
+                    )}
+                  </div>
+                  <div data-forma-pix>
+                    <label className={labelCls}>Pix (Pagar.me)</label>
+                    <div className="flex gap-1.5">
+                      <input value={pix} onChange={(e) => setPix(e.target.value)} inputMode="decimal" placeholder="0,00" className={inputSm} />
+                      <button type="button" onClick={() => setPix(completar(pix))} className="h-8 shrink-0 rounded-md px-2 text-[11px] font-semibold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50" title="Preenche o que falta">
+                        Restante
+                      </button>
+                    </div>
+                    {num(pix) > 0 && <input value={pixId} onChange={(e) => setPixId(e.target.value)} placeholder="Identificador do Pix (opcional)" className={`${inputSm} mt-1.5`} />}
+                  </div>
+                  <div data-forma-cartao>
+                    <label className={labelCls}>Cartão de crédito</label>
+                    <div className="flex gap-1.5">
+                      <input value={cartao.valor} onChange={(e) => setCartao((c) => ({ ...c, valor: e.target.value }))} inputMode="decimal" placeholder="0,00" className={inputSm} />
+                      <button type="button" onClick={() => setCartao((c) => ({ ...c, valor: completar(c.valor) }))} className="h-8 shrink-0 rounded-md px-2 text-[11px] font-semibold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50" title="Preenche o que falta">
+                        Restante
+                      </button>
+                    </div>
+                    {num(cartao.valor) > 0 && (
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        <input value={cartao.nsu} onChange={(e) => setCartao((c) => ({ ...c, nsu: e.target.value }))} placeholder="NSU *" className={inputSm} />
+                        <input value={cartao.autorizacao} onChange={(e) => setCartao((c) => ({ ...c, autorizacao: e.target.value }))} placeholder="Autorização *" className={inputSm} />
+                        <input value={cartao.bandeira} onChange={(e) => setCartao((c) => ({ ...c, bandeira: e.target.value }))} placeholder="Bandeira" className={inputSm} />
+                        <select value={cartao.parcelas} onChange={(e) => setCartao((c) => ({ ...c, parcelas: e.target.value }))} className={inputSm}>
+                          {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
+                            <option key={n} value={n}>
+                              {n}x
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                  <div data-forma-endosso>
+                    <label className={labelCls}>Endossamento (contas a pagar do cliente)</label>
+                    {(dados.duplicatasCp || []).length ? (
+                      <>
+                        <select value={endosso.cpTituloId} onChange={(e) => setEndosso((x) => ({ ...x, cpTituloId: e.target.value }))} className={inputSm}>
+                          <option value="">Escolha a duplicata que a Crosby deve ao cliente…</option>
+                          {dados.duplicatasCp.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.empresa} · dup. {d.duplicata}
+                              {d.parcela ? `/${d.parcela}` : ''} · venc. {dataBR(d.vencimento)} · em aberto {brl(d.saldo)}
+                            </option>
+                          ))}
+                        </select>
+                        {endosso.cpTituloId && (
+                          <div className="mt-1.5 flex gap-1.5">
+                            <input value={endosso.valor} onChange={(e) => setEndosso((x) => ({ ...x, valor: e.target.value }))} inputMode="decimal" placeholder="0,00" className={inputSm} />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const d = dados.duplicatasCp.find((y) => String(y.id) === String(endosso.cpTituloId));
+                                setEndosso((x) => ({ ...x, valor: txt(Math.min(d?.saldo || 0, num(completar(x.valor)))) }));
+                              }}
+                              className="h-8 shrink-0 rounded-md px-2 text-[11px] font-semibold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50"
+                            >
+                              Restante
+                            </button>
+                          </div>
+                        )}
+                        <p className="mt-1 text-[10.5px] text-gray-500">Quita com o que a Crosby deve ao cliente. Não conta como dinheiro recebido.</p>
+                      </>
+                    ) : (
+                      <p className="text-[11px] text-gray-400">O cliente não tem duplicata em aberto no contas a pagar.</p>
                     )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
