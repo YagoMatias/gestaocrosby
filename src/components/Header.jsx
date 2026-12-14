@@ -185,6 +185,12 @@ const Header = ({ sidebarOpen = false, onToggleSidebar }) => {
           </div>
         </div>
       </div>
+      {/* modo só consulta (Yago, 14/12/2026): o usuário vê as telas, mas a API recusa qualquer alteração */}
+      {user?.somenteConsulta && (
+        <div className="bg-amber-50 border-t border-amber-200 px-4 py-1 text-center text-[11px] font-semibold text-amber-800">
+          Usuário só de consulta: você pode ver as telas, mas não pode alterar, baixar, liberar ou excluir nada.
+        </div>
+      )}
     </header>
   );
 };

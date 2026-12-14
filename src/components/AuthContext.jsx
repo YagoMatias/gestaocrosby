@@ -277,6 +277,7 @@ export const AuthProvider = ({ children }) => {
         email: authData.user.email,
         name: authData.user.user_metadata?.name || 'Usuário',
         role: validRole,
+        somenteConsulta: authData.user.user_metadata?.somente_consulta === true, // modo só consulta (Yago, 14/12/2026)
         allowedPages, // Adicionar permissões customizadas
         allowedCompanies, // Adicionar empresas vinculadas
         profile: {
@@ -388,6 +389,7 @@ export const AuthProvider = ({ children }) => {
             email: session.user.email,
             name: session.user.user_metadata?.name || 'Usuário',
             role: validRole,
+            somenteConsulta: session.user.user_metadata?.somente_consulta === true, // modo só consulta (Yago, 14/12/2026)
             allowedPages, // Adicionar permissões customizadas
             allowedCompanies, // Adicionar empresas vinculadas
             profile: {
