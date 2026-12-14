@@ -193,6 +193,7 @@ const LiberacaoDesconto = lazy(() => import('./pages/LiberacaoDesconto'));
 const HcApiDocs = lazy(() => import('./pages/HcApiDocs'));
 const HcEstoque = lazy(() => import('./pages/HcEstoque'));
 const HcKardex = lazy(() => import('./pages/HcKardex'));
+const HcAuditoriaTransferencias = lazy(() => import('./pages/HcAuditoriaTransferencias'));
 const HcDesempenhoVendedores = lazy(() => import('./pages/HcDesempenhoVendedores'));
 const MtmDesempenhoVendedores = lazy(() => import('./pages/MtmDesempenhoVendedores'));
 // mesma tela do desempenho de multimarcas, com os vendedores de REVENDA (Yago, 09/12/2026)
@@ -380,6 +381,7 @@ const protectedRoutes = [
   { path: '/headcoach/autorizacoes', component: HcAutorizacoes },
   { path: '/headcoach/estoque', component: HcEstoque },
   { path: '/headcoach/kardex', component: HcKardex },
+  { path: '/headcoach/auditoria-transferencias', component: HcAuditoriaTransferencias },
   { path: '/headcoach/varejo/desempenho-vendedores', component: HcDesempenhoVendedores },
   { path: '/multimarcas/desempenho-vendedores', component: MtmDesempenhoVendedores },
   { path: '/revenda/desempenho-vendedores', component: RevendaDesempenhoVendedores },

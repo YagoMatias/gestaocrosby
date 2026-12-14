@@ -51,6 +51,7 @@ const PAGE_COMPONENTS = {
   '/balanco-rfid/arquivos': lazy(() => import('../../pages/BalancoRfidArquivos')),
   '/headcoach/estoque': lazy(() => import('../../pages/HcEstoque')),
   '/headcoach/kardex': lazy(() => import('../../pages/HcKardex')),
+  '/headcoach/auditoria-transferencias': lazy(() => import('../../pages/HcAuditoriaTransferencias')),
   '/headcoach/varejo/desempenho-vendedores': lazy(() => import('../../pages/HcDesempenhoVendedores')),
   '/headcoach/mapa-rfid': lazy(() => import('../../pages/HcMapaRfid')),
   '/headcoach/estoque-dryland': lazy(() => import('../../pages/EstoqueDryland')),

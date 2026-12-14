@@ -81,6 +81,10 @@ const DESEMPENHO = '/headcoach/varejo/desempenho-vendedores';
 export const PERFIS_DESEMPENHO = ['manager', 'vendedor'];
 
 export const PERFIS_TOTAL = ['owner', 'admin', 'user'];
+// Páginas só de quem tem acesso total (owner, admin, financeiro), mesmo estando numa área do menu
+// que outro setor recebe inteira (Yago, 14/12/2026: a Auditoria de Transferência fica no Estoque,
+// mas Varejo e Expedição não veem). Liberação individual pelo Gerenciador de Acessos continua valendo.
+export const PAGINAS_SO_ACESSO_TOTAL = ['/headcoach/auditoria-transferencias'];
 export const SETORES_TOTAL = ['FINANCEIRO', 'RH', 'DP-RH'];
 // New Forecast só para consulta (Yago, 07/12/2026)
 export const SETORES_NEW_FORECAST_CONSULTA = ['VAREJO', 'REVENDA', 'MULTIMARCAS', 'EXPEDICAO', 'CENTRAL DE FRANQUIAS'];
@@ -163,7 +167,7 @@ export const MODELOS_ACESSO = [
     setores: [],
     paginas: [...BASE, ...solicitacoes(), ...paginasDe(marketing), ...hc('Transações'), RANKING, ...paginasDe(minhaFranquiaItem)],
   },
-].map((m) => ({ ...m, paginas: [...new Set(m.paginas)] }));
+].map((m) => ({ ...m, paginas: [...new Set(m.paginas)].filter((p) => !PAGINAS_SO_ACESSO_TOTAL.includes(p)) }));
 
 const porId = Object.fromEntries(MODELOS_ACESSO.map((m) => [m.id, m]));
 
@@ -227,5 +231,6 @@ export function paginasDaRegra(role, nomesSetores = []) {
   if (role === 'franquias') paginas.delete(FORMULARIO);
   else paginasDe(solicitacoesCrosby).forEach((p) => paginas.add(p));
   if (PERFIS_DESEMPENHO.includes(role)) paginas.add(DESEMPENHO);
+  PAGINAS_SO_ACESSO_TOTAL.forEach((p) => paginas.delete(p));
   return [...paginas];
 }

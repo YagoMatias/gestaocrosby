@@ -57,6 +57,12 @@ function abrirJanela(html, titulo, { imprimir = false } = {}) {
 }
 
 /** Abre o DANFE e chama a impressão. */
+/** Só abre o DANFE numa janela (sem chamar a impressão). */
+export async function abrirDanfe(notaId, opcoes = {}) {
+  const { html, nome } = await carregar(notaId, opcoes);
+  return abrirJanela(html, nome);
+}
+
 export async function imprimirDanfe(notaId, opcoes = {}) {
   const { html, nome } = await carregar(notaId, opcoes);
   abrirJanela(html, nome, { imprimir: true });

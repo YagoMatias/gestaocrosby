@@ -57,6 +57,7 @@ const TABBED_PAGES = {
   '/balanco-rfid/arquivos': { label: 'Balanço RFID', ...HC },
   '/headcoach/estoque': { label: 'Estoque', ...HC },
   '/headcoach/kardex': { label: 'Kardex', ...HC },
+  '/headcoach/auditoria-transferencias': { label: 'Auditoria de Transferência', ...HC },
   '/headcoach/varejo/desempenho-vendedores': { label: 'Desempenho dos Vendedores', ...HC },
   '/headcoach/controle-fretes': { label: 'Controle de Fretes', ...HC },
   '/headcoach/mapa-rfid': { label: 'Mapa de Calor RFID', ...HC },

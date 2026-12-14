@@ -11,6 +11,7 @@ const FiltroEmpresa = ({
   presets = [], // atalhos extras: [{ nome: 'Crosby', codigos: [1, 99, 100, 101], cor?: 'bg-... hover:bg-...' }]
   presetInicial = null, // nome de um preset para pré-selecionar UMA vez após carregar a lista
   semAtalhos = false, // esconde os atalhos coloridos (Filial/Franquias/presets); fica só Selecionar Todas/Limpar neutros
+  titulo = 'Empresas', // rótulo acima do filtro (ex.: dois filtros na mesma tela: origem e destino)
 }) => {
   const autoSelecionadoRef = useRef(false);
   const presetInicialRef = useRef(false);
@@ -181,7 +182,7 @@ const FiltroEmpresa = ({
   return (
     <div className="flex flex-col relative" ref={dropdownRef}>
       <label className="block text-xs font-semibold mb-0.5 text-[#000638]">
-        Empresas
+        {titulo}
       </label>
 
       {/* Botão do dropdown */}
