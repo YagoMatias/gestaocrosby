@@ -84,13 +84,15 @@ const LoginForm = () => {
             <User size={20} />
           </span>
           <input
-            type="email"
+            type="text"
             id="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className="pl-10 pr-3 py-2 w-full border border-gray-400 rounded focus:outline-none focus:ring-2 focus:ring-cyan-400 focus:border-cyan-400 transition placeholder-gray-400"
-            placeholder="Email"
-            autoComplete="email"
+            placeholder="Email ou usuário"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
             required
           />
         </div>

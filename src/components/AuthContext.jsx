@@ -11,6 +11,7 @@ import { getUserCompanies } from '../services/userCompaniesService';
 import { getSetoresDoUsuario } from '../services/setoresService';
 import { paginasDaRegra, comPaginasJuntas, PERFIS_TOTAL } from '../config/modelosAcesso';
 import { TABS_STORAGE_KEY } from '../utils/appTabs';
+import { API_BASE_URL } from '../config/constants';
 
 // Roles disponíveis no sistema (ordenados por hierarquia)
 const ROLES = [
@@ -228,7 +229,20 @@ export const AuthProvider = ({ children }) => {
       const client = rememberMe ? supabase : supabaseSession;
 
       let authData, error;
-      try {
+      // Login por usuário (Yago, 14/12/2026): sem "@" é um usuário curto (ex.: "joao").
+      // A API acha o e-mail, confere a senha e devolve a sessão; aqui só gravamos.
+      if (!String(email || '').includes('@')) {
+        const resp = await fetch(`${API_BASE_URL}/api/login-usuario`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ usuario: String(email || '').trim(), senha: password }),
+        });
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok || !j.access_token) throw new Error(j.message || 'Usuário ou senha inválidos');
+        const result = await client.auth.setSession({ access_token: j.access_token, refresh_token: j.refresh_token });
+        if (result.error) throw result.error;
+        authData = result.data;
+      } else try {
         const result = await client.auth.signInWithPassword({
           email,
           password,
