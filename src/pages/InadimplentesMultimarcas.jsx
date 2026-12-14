@@ -21,6 +21,13 @@ import { TotvsURL, API_BASE_URL } from '../config/constants';
 // leem títulos, clientes multimarcas e cadastro do banco do HeadCoach, não mais
 // do TOTVS ao vivo. Mesmas respostas (services/hcCrConsulta.js na API).
 const HC_CR = `${API_BASE_URL}/api/hc-cr/`;
+// Título com baixa parcial conta pelo que FALTA pagar (vl_saldo), não pelo valor
+// cheio da fatura: a tela inteira lê vl_fatura, então ele passa a ser o saldo e o
+// valor original fica em vl_fatura_original (João, 14/12/2026 — Kaique, 406,50 → 123,13).
+const emAberto = (t) => {
+  const saldo = t?.vl_saldo != null && t.vl_saldo !== '' ? parseFloat(t.vl_saldo) : NaN;
+  return Number.isFinite(saldo) ? { ...t, vl_fatura_original: t.vl_fatura, vl_fatura: saldo } : t;
+};
 import Notification from '../components/ui/Notification';
 import {
   Card,
@@ -902,12 +909,12 @@ Crosby`;
       }
 
       const resultVencidas = await responseVencidas.json();
-      const faturasVencidas = resultVencidas.data?.items || [];
+      const faturasVencidas = (resultVencidas.data?.items || []).map(emAberto);
 
       let faturasAVencerTodas = [];
       if (responseAVencer.ok) {
         const resultAVencer = await responseAVencer.json();
-        faturasAVencerTodas = resultAVencer.data?.items || [];
+        faturasAVencerTodas = (resultAVencer.data?.items || []).map(emAberto);
       }
 
       console.log(
@@ -2570,7 +2577,7 @@ Crosby`;
       );
       if (response.ok) {
         const result = await response.json();
-        const items = result.data?.items || [];
+        const items = (result.data?.items || []).map(emAberto);
         // Filtrar apenas faturas (tp_documento = 1)
         const faturas = items.filter(
           (item) => item.tp_documento === 1 || item.tp_documento === '1',
