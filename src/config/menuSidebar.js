@@ -375,12 +375,6 @@ export const marketing = [
 
 export const multimarcas = [
   {
-    name: 'Portal de Títulos MTM',
-    href: '/titulos-clientes',
-    icon: Receipt,
-    color: 'text-blue-600',
-  },
-  {
     name: 'Análise de Crédito',
     href: '/analise-credito-mtm',
     icon: ChartLineUp,
@@ -749,6 +743,8 @@ export const headcoach = [
     icon: Buildings,
     color: 'text-purple-600',
     children: [
+      // saiu de TOTVS › Comercial › Multimarcas (João, 14/12/2026)
+      { name: 'Portal de Títulos MTM', href: '/titulos-clientes', icon: Receipt, color: 'text-blue-600' },
       { name: 'Inadimplência Multimarcas', href: '/inadimplentes-multimarcas', icon: Warning, color: 'text-rose-600' },
       // faturamento, PA, TM, PMPV e faturamento por UF de cada vendedor, venda a venda
       { name: 'Desempenho Vendedores Multimarcas', href: '/multimarcas/desempenho-vendedores', icon: ChartLineUp, color: 'text-purple-600' },
