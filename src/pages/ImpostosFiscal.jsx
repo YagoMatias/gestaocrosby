@@ -22,7 +22,18 @@ import { API_BASE_URL } from '../config/constants';
 // Impostos do menu (Financeiro, 14/12/2026): por enquanto só o ICMS tem fonte de dados;
 // os outros entram no menu e são configurados depois.
 const IMPOSTOS = ['ICMS', 'PIS', 'COFINS', 'IRPJ', 'CSLL', 'PARCELAMENTO ICMS'];
-const IMPOSTOS_CONFIGURADOS = new Set(['ICMS']);
+const IMPOSTOS_CONFIGURADOS = new Set(['ICMS', 'PIS', 'COFINS']);
+// federais (Financeiro, 14/12/2026): PIS e COFINS pelo EFD Contribuições (matriz) e pelo
+// demonstrativo da contabilidade (por filial); a caixa "Ver filiais" troca a visão
+const FEDERAIS = new Set(['PIS', 'COFINS', 'IRPJ', 'CSLL']);
+// empresa do demonstrativo = raiz do CNPJ (8 dígitos)
+const EMPRESAS_RAIZ = [
+  { raiz: '17177680', nome: 'Crosby (Ferreira Comércio)' },
+  { raiz: '27728810', nome: 'FA Moda & Varejo' },
+  { raiz: '33592092', nome: 'AZ Vestuário' },
+  { raiz: '53661116', nome: 'Irmãos Varejo - Parnamirim' },
+  { raiz: '36569459', nome: 'Crosby Recife Mall' },
+];
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const btn = 'inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed';
 const btnPrim = `${btn} bg-[#000638] text-white hover:bg-[#1a2060]`;
@@ -59,7 +70,7 @@ function Card({ title, value, sub, tone = 'gray' }) {
 function Celula({ cell, onInfo }) {
   if (!cell) return <td className="px-2 py-1 text-center text-gray-300">—</td>;
   const realizado = cell.origem === 'realizado';
-  const origem = realizado ? 'realizado' : 'provisão';
+  const origem = cell.fonte === 'demonstrativo' ? 'demonstrativo' : cell.fonte === 'efd-contribuicoes' ? 'EFD' : realizado ? 'realizado' : 'provisão';
   const credor = !cell.valor && cell.saldoCredor > 0;
   const cor = credor ? 'text-violet-700' : realizado ? 'text-emerald-700' : 'text-amber-700';
   return (
@@ -86,6 +97,11 @@ export default function ImpostosFiscal() {
   const [filtroEmpresa, setFiltroEmpresa] = useState(''); // '' = todas
   const [filtroMes, setFiltroMes] = useState(0); // 0 = todos
   const configurado = IMPOSTOS_CONFIGURADOS.has(imposto);
+  const federal = FEDERAIS.has(imposto);
+  const [verFiliais, setVerFiliais] = useState(false); // federais: matriz (EFD) ou por filial (demonstrativo)
+  const [raizDemo, setRaizDemo] = useState('17177680');
+  const efdRef = useRef(null);
+  const demoRef = useRef(null);
   const [painel, setPainel] = useState(null);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState(null);
@@ -111,7 +127,8 @@ export default function ImpostosFiscal() {
     }
     setLoading(true);
     try {
-      const { data } = await apiJson(`/api/fiscal-impostos/painel?ano=${ano}&imposto=${encodeURIComponent(imposto)}`);
+      const filiais = FEDERAIS.has(imposto) && verFiliais ? '&filiais=1' : '';
+      const { data } = await apiJson(`/api/fiscal-impostos/painel?ano=${ano}&imposto=${encodeURIComponent(imposto)}${filiais}`);
       setPainel(data);
       setErro(null);
     } catch (e) {
@@ -120,7 +137,49 @@ export default function ImpostosFiscal() {
     } finally {
       setLoading(false);
     }
-  }, [ano, imposto]);
+  }, [ano, imposto, verFiliais]);
+
+  // PIS/COFINS: EFD Contribuições (matriz) e demonstrativo da contabilidade (por filial)
+  const enviarArquivo = async (rota, file, extra = {}) => {
+    const fd = new FormData();
+    fd.append('arquivo', file);
+    Object.entries(extra).forEach(([k, v]) => fd.append(k, v));
+    const headers = await authHeaders();
+    const resp = await fetch(`${API_BASE_URL}/api/fiscal-impostos/${rota}`, { method: 'POST', headers, body: fd });
+    const j = await resp.json().catch(() => ({}));
+    if (!resp.ok || j.success === false) throw new Error(j.message || `HTTP ${resp.status}`);
+    return j.data;
+  };
+  const importarFederal = async (tipo, files) => {
+    if (!files.length) return;
+    setResultadoSped(null);
+    const linhas = [];
+    try {
+      for (const [idx, file] of files.entries()) {
+        setImportando({ atual: idx + 1, total: files.length });
+        try {
+          if (tipo === 'efd') {
+            const d = await enviarArquivo('efd-contribuicoes/importar', file);
+            for (const r of d.resultados) linhas.push({ arquivo: file.name, ok: true, texto: `${r.cd_empresa} ${r.nm_empresa} · ${MESES[r.mes - 1]}/${r.ano} · ${r.imposto} ${fmtMoeda(r.valor)}` });
+          } else {
+            const d = await enviarArquivo('demonstrativo/importar', file, { raiz: raizDemo });
+            for (const r of d.resultados) {
+              linhas.push(r.ok
+                ? { arquivo: file.name, ok: true, texto: `${r.bloco} = ${r.cd_empresa} ${r.nm_empresa} · ${MESES[d.mes - 1]}/${d.ano} · PIS ${fmtMoeda(r.pis)} · COFINS ${fmtMoeda(r.cofins)}${r.situacao === 'BAIXADA' ? ' (baixada)' : ''}` }
+                : { arquivo: file.name, ok: false, texto: `${r.bloco}: ${r.erro}` });
+            }
+          }
+        } catch (e) {
+          linhas.push({ arquivo: file.name, ok: false, texto: e.message });
+        }
+      }
+      setResultadoSped({ arquivos: files.length, linhas, titulo: tipo === 'efd' ? 'EFD Contribuições' : 'Demonstrativo' });
+      if (tipo === 'demo') setVerFiliais(true);
+      carregar();
+    } finally {
+      setImportando(null);
+    }
+  };
 
   useEffect(() => {
     carregar();
@@ -269,11 +328,39 @@ export default function ImpostosFiscal() {
             ))}
           </select>
         </div>
+        {federal && (
+          <label className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-2 text-xs font-semibold text-gray-700" title="Desmarcado: valor da matriz (EFD Contribuições). Marcado: aberto por filial (demonstrativo da contabilidade).">
+            <input type="checkbox" checked={verFiliais} onChange={(e) => setVerFiliais(e.target.checked)} /> Ver filiais
+          </label>
+        )}
         <button type="button" className={btnSec} onClick={carregar} disabled={loading}>
           {loading ? <Spinner size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />} Atualizar
         </button>
+        {podeEscrever && (imposto === 'PIS' || imposto === 'COFINS') && (
+          <div className="ml-auto flex flex-wrap items-end gap-2">
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-600 mb-1">EFD Contribuições (matriz)</label>
+              <button type="button" className={btnPrim} onClick={() => efdRef.current?.click()} disabled={!!importando} title="PIS e COFINS da matriz. Dá para selecionar vários arquivos.">
+                {importando ? <Spinner size={14} className="animate-spin" /> : <UploadSimple size={14} />} Importar EFD Contribuições
+              </button>
+              <input ref={efdRef} type="file" multiple accept=".txt" className="hidden" onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; importarFederal('efd', f); }} />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-600 mb-1">Demonstrativo da contabilidade (filiais)</label>
+              <div className="flex items-center gap-1">
+                <select className={inputCls} value={raizDemo} onChange={(e) => setRaizDemo(e.target.value)} title="Empresa do demonstrativo">
+                  {EMPRESAS_RAIZ.map((x) => <option key={x.raiz} value={x.raiz}>{x.nome}</option>)}
+                </select>
+                <button type="button" className={btnSec} onClick={() => demoRef.current?.click()} disabled={!!importando} title="PIS e COFINS por filial (Excel). O F de cada bloco é o final do CNPJ.">
+                  {importando ? <Spinner size={14} className="animate-spin" /> : <UploadSimple size={14} />} Importar demonstrativo
+                </button>
+              </div>
+              <input ref={demoRef} type="file" multiple accept=".xlsx,.xls" className="hidden" onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; importarFederal('demo', f); }} />
+            </div>
+          </div>
+        )}
 
-        {podeEscrever && configurado && (
+        {podeEscrever && imposto === 'ICMS' && (
           <div className="ml-auto flex flex-wrap items-end gap-2">
             <div>
               <label className="block text-[11px] font-semibold text-gray-600 mb-1">Provisão do mês</label>
@@ -314,7 +401,7 @@ export default function ImpostosFiscal() {
         <div className="mb-4 rounded-xl border border-gray-200 bg-white p-3 text-xs">
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="font-bold text-[#000638]">
-              SPED: {resultadoSped.arquivos} arquivo(s) · {resultadoSped.linhas.filter((l) => l.ok).length} período(s) importado(s)
+              {resultadoSped.titulo || 'SPED'}: {resultadoSped.arquivos} arquivo(s) · {resultadoSped.linhas.filter((l) => l.ok).length} período(s) importado(s)
               {resultadoSped.linhas.some((l) => l.jaImportado) && ` · ${resultadoSped.linhas.filter((l) => l.jaImportado).length} sem alteração`}
               {resultadoSped.linhas.some((l) => !l.ok && !l.jaImportado) && ` · ${resultadoSped.linhas.filter((l) => !l.ok && !l.jaImportado).length} com erro`}
             </span>
@@ -347,12 +434,24 @@ export default function ImpostosFiscal() {
       </div>
 
       {/* aviso metodológico */}
-      <div className="mb-3 rounded-lg px-3 py-2 text-[11px] bg-blue-50 text-blue-800 border border-blue-200 flex items-start gap-2">
+      {federal && (
+        <div className="mb-3 rounded-lg px-3 py-2 text-[11px] bg-blue-50 text-blue-800 border border-blue-200 flex items-start gap-2">
+          <Info size={14} className="mt-0.5 shrink-0" />
+          <span>
+            {verFiliais ? (
+              <><b>Por filial</b> = demonstrativo da contabilidade (o F de cada bloco é o final do CNPJ). Valores negativos são créditos da filial.</>
+            ) : (
+              <><b>Matriz</b> = valor oficial do EFD Contribuições ({imposto === 'PIS' ? 'M200' : 'M600'}, total a recolher, já com os créditos descontados). Marque <b>Ver filiais</b> para abrir pelo demonstrativo.</>
+            )}
+          </span>
+        </div>
+      )}
+      {!federal && <div className="mb-3 rounded-lg px-3 py-2 text-[11px] bg-blue-50 text-blue-800 border border-blue-200 flex items-start gap-2">
         <Info size={14} className="mt-0.5 shrink-0" />
         <span>
           <b>Provisão</b> = estimativa pelas notas do TOTVS (ICMS das saídas − das entradas). <b>Realizado</b> = valor oficial do SPED EFD ICMS/IPI (registro E110). O realizado sempre prevalece sobre a provisão do mesmo mês. <b className="text-violet-700">Saldo credor</b> (roxo) = nada a recolher no mês: não entra nos totais e é descontado na provisão do mês seguinte.
         </span>
-      </div>
+      </div>}
 
       {erro && (
         <div className="mb-3 rounded-lg px-3 py-2 text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-2">
@@ -413,7 +512,7 @@ export default function ImpostosFiscal() {
               {detalhe.origem === 'realizado' ? <CheckCircle size={18} className="text-emerald-600" /> : <Calculator size={18} className="text-amber-600" />}
               <div>
                 <div className="font-bold text-sm">{detalhe.filial}</div>
-                <div className="text-[11px] text-gray-500">ICMS {MESES[detalhe.mes - 1]}/{ano} — {detalhe.origem === 'realizado' ? 'Realizado (SPED)' : 'Provisão (notas)'}</div>
+                <div className="text-[11px] text-gray-500">{imposto} {MESES[detalhe.mes - 1]}/{ano} — {detalhe.fonte === 'demonstrativo' ? 'Demonstrativo da contabilidade' : detalhe.fonte === 'efd-contribuicoes' ? 'EFD Contribuições' : detalhe.origem === 'realizado' ? 'Realizado (SPED)' : 'Provisão (notas)'}</div>
               </div>
             </div>
             <div className="text-2xl font-bold text-[#000638] mb-3">{fmtMoeda(detalhe.valor)}</div>
@@ -424,7 +523,21 @@ export default function ImpostosFiscal() {
             )}
             {detalhe.detalhe && (
               <div className="text-xs text-gray-600 space-y-1 border-t border-gray-100 pt-2">
-                {detalhe.origem === 'provisao' ? (
+                {detalhe.fonte === 'demonstrativo' ? (
+                  <>
+                    <div className="flex justify-between"><span>Bloco do demonstrativo</span><span className="font-semibold">{detalhe.detalhe.bloco}{detalhe.detalhe.codigo ? ` (${detalhe.detalhe.codigo})` : ''}</span></div>
+                    {detalhe.detalhe.base_calculo != null && <div className="flex justify-between"><span>Base de cálculo</span><span className="font-semibold">{fmtMoeda(detalhe.detalhe.base_calculo)}</span></div>}
+                    {detalhe.detalhe.situacao && <div className="flex justify-between"><span>Situação</span><span className="font-semibold">{detalhe.detalhe.situacao}</span></div>}
+                    {detalhe.detalhe.arquivo && <div className="text-[10px] text-gray-400 pt-1">Arquivo: {detalhe.detalhe.arquivo}</div>}
+                  </>
+                ) : detalhe.fonte === 'efd-contribuicoes' ? (
+                  <>
+                    <div className="flex justify-between"><span>Contribuição do período</span><span className="font-semibold">{fmtMoeda(detalhe.detalhe.apuracao?.contribuicao_nc)}</span></div>
+                    <div className="flex justify-between"><span>Créditos descontados</span><span className="font-semibold">{fmtMoeda(detalhe.detalhe.apuracao?.creditos_descontados)}</span></div>
+                    <div className="flex justify-between border-t border-gray-100 pt-1"><span>Total a recolher</span><span className="font-bold">{fmtMoeda(detalhe.detalhe.apuracao?.total_a_recolher)}</span></div>
+                    {detalhe.detalhe.arquivo && <div className="text-[10px] text-gray-400 pt-1">Arquivo: {detalhe.detalhe.arquivo}</div>}
+                  </>
+                ) : detalhe.origem === 'provisao' ? (
                   <>
                     <div className="flex justify-between"><span>Débito (ICMS saídas)</span><span className="font-semibold">{fmtMoeda(detalhe.detalhe.debito)}</span></div>
                     <div className="flex justify-between"><span>Crédito (ICMS entradas)</span><span className="font-semibold">{fmtMoeda(detalhe.detalhe.credito)}</span></div>
