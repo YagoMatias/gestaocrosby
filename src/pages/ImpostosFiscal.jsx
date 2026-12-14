@@ -19,6 +19,10 @@ import { useAuth } from '../components/AuthContext';
 import { apiJson, apiFetch, authHeaders } from '../utils/apiAuth';
 import { API_BASE_URL } from '../config/constants';
 
+// Impostos do menu (Financeiro, 14/12/2026): por enquanto só o ICMS tem fonte de dados;
+// os outros entram no menu e são configurados depois.
+const IMPOSTOS = ['ICMS', 'PIS', 'COFINS', 'IRPJ', 'CSLL', 'PARCELAMENTO ICMS'];
+const IMPOSTOS_CONFIGURADOS = new Set(['ICMS']);
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const btn = 'inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed';
 const btnPrim = `${btn} bg-[#000638] text-white hover:bg-[#1a2060]`;
@@ -78,6 +82,10 @@ export default function ImpostosFiscal() {
   const podeEscrever = ['owner', 'admin', 'manager', 'user'].includes(user?.role);
   const anoAtual = new Date().getFullYear();
   const [ano, setAno] = useState(2026);
+  const [imposto, setImposto] = useState('ICMS');
+  const [filtroEmpresa, setFiltroEmpresa] = useState(''); // '' = todas
+  const [filtroMes, setFiltroMes] = useState(0); // 0 = todos
+  const configurado = IMPOSTOS_CONFIGURADOS.has(imposto);
   const [painel, setPainel] = useState(null);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState(null);
@@ -95,9 +103,15 @@ export default function ImpostosFiscal() {
   };
 
   const carregar = useCallback(async () => {
+    if (!IMPOSTOS_CONFIGURADOS.has(imposto)) {
+      // imposto ainda sem fonte de dados: tela vazia, sem erro
+      setPainel(null);
+      setErro(null);
+      return;
+    }
     setLoading(true);
     try {
-      const { data } = await apiJson(`/api/fiscal-impostos/painel?ano=${ano}&imposto=ICMS`);
+      const { data } = await apiJson(`/api/fiscal-impostos/painel?ano=${ano}&imposto=${encodeURIComponent(imposto)}`);
       setPainel(data);
       setErro(null);
     } catch (e) {
@@ -106,11 +120,25 @@ export default function ImpostosFiscal() {
     } finally {
       setLoading(false);
     }
-  }, [ano]);
+  }, [ano, imposto]);
 
   useEffect(() => {
     carregar();
   }, [carregar]);
+
+  // filtros de empresa e mês (no que já veio do painel)
+  const mesesVisiveis = useMemo(() => (filtroMes ? [filtroMes] : Array.from({ length: 12 }, (_, i) => i + 1)), [filtroMes]);
+  const empresasDoPainel = useMemo(() => (painel?.linhas || []).map((l) => ({ cd: l.cd_empresa, nome: l.nm_empresa })), [painel]);
+  const linhasVisiveis = useMemo(() => {
+    const ls = painel?.linhas || [];
+    const filtradas = filtroEmpresa ? ls.filter((l) => String(l.cd_empresa) === String(filtroEmpresa)) : ls;
+    return filtradas.map((l) => ({ ...l, totalVisivel: mesesVisiveis.reduce((s, m) => s + (l.meses[m]?.valor || 0), 0) }));
+  }, [painel, filtroEmpresa, mesesVisiveis]);
+  const totaisVisiveis = useMemo(() => {
+    const porMes = {};
+    for (const m of mesesVisiveis) porMes[m] = linhasVisiveis.reduce((s, l) => s + (l.meses[m]?.valor || 0), 0);
+    return { porMes, geral: Object.values(porMes).reduce((a, b) => a + b, 0) };
+  }, [linhasVisiveis, mesesVisiveis]);
 
   const calcularMes = async () => {
     if (!window.confirm(`Calcular a provisão de ICMS de ${MESES[mesCalc - 1]}/${ano} para todas as filiais? Isso consulta as notas no TOTVS e pode levar alguns minutos.`)) return;
@@ -181,22 +209,22 @@ export default function ImpostosFiscal() {
     if (!painel) return { realizado: 0, provisao: 0, filiais: 0 };
     let realizado = 0;
     let provisao = 0;
-    for (const l of painel.linhas) {
-      for (let m = 1; m <= 12; m++) {
+    for (const l of linhasVisiveis) {
+      for (const m of mesesVisiveis) {
         const c = l.meses[m];
         if (!c) continue;
         if (c.origem === 'realizado') realizado += c.valor;
         else provisao += c.valor;
       }
     }
-    return { realizado, provisao, filiais: painel.linhas.length };
-  }, [painel]);
+    return { realizado, provisao, filiais: linhasVisiveis.length };
+  }, [painel, linhasVisiveis, mesesVisiveis]);
 
   return (
     <div className="w-full max-w-[1600px] mx-auto px-4 py-4">
       <PageTitle
         title="Impostos"
-        subtitle="Impostos a pagar por filial e mês. Provisão estimada pelas notas e realizado pelo SPED fiscal. v1: ICMS."
+        subtitle="Impostos a pagar por filial e mês. ICMS: provisão estimada pelas notas e realizado pelo SPED fiscal."
         icon={Scales}
         iconColor="text-amber-600"
       />
@@ -211,8 +239,26 @@ export default function ImpostosFiscal() {
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <div>
           <label className="block text-[11px] font-semibold text-gray-600 mb-1">Imposto</label>
-          <select className={inputCls} value="ICMS" disabled>
-            <option>ICMS</option>
+          <select className={inputCls} value={imposto} onChange={(e) => setImposto(e.target.value)}>
+            {IMPOSTOS.map((i) => (
+              <option key={i} value={i}>{i === 'PARCELAMENTO ICMS' ? 'Parcelamento ICMS' : i}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Empresa</label>
+          <select className={inputCls} value={filtroEmpresa} onChange={(e) => setFiltroEmpresa(e.target.value)}>
+            <option value="">Todas</option>
+            {empresasDoPainel.map((e) => (
+              <option key={e.cd} value={e.cd}>{e.cd} · {e.nome}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Mês</label>
+          <select className={inputCls} value={filtroMes} onChange={(e) => setFiltroMes(Number(e.target.value))}>
+            <option value={0}>Todos</option>
+            {MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
           </select>
         </div>
         <div>
@@ -227,7 +273,7 @@ export default function ImpostosFiscal() {
           {loading ? <Spinner size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />} Atualizar
         </button>
 
-        {podeEscrever && (
+        {podeEscrever && configurado && (
           <div className="ml-auto flex flex-wrap items-end gap-2">
             <div>
               <label className="block text-[11px] font-semibold text-gray-600 mb-1">Provisão do mês</label>
@@ -285,12 +331,19 @@ export default function ImpostosFiscal() {
         </div>
       )}
 
+      {!configurado && (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-6 text-center text-sm text-amber-800">
+          <b>{imposto === 'PARCELAMENTO ICMS' ? 'Parcelamento ICMS' : imposto}</b> ainda não está configurado: os valores aparecem aqui quando a fonte do imposto for definida.
+        </div>
+      )}
+
+      {configurado && (<>
       {/* cards resumo */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
         <Card title="Filiais" value={resumo.filiais} sub="no painel" />
         <Card title={`Realizado ${ano}`} value={fmtMoeda(resumo.realizado)} sub="do SPED fiscal" tone="emerald" />
         <Card title={`Provisão ${ano}`} value={fmtMoeda(resumo.provisao)} sub="estimativa pelas notas" tone="amber" />
-        <Card title={`Total ${ano}`} value={fmtMoeda(painel?.totalGeral)} sub="ICMS a recolher" tone="blue" />
+        <Card title={filtroMes ? `Total ${MESES[filtroMes - 1]}/${ano}` : `Total ${ano}`} value={fmtMoeda(painel ? totaisVisiveis.geral : null)} sub={`${imposto} a recolher`} tone="blue" />
       </div>
 
       {/* aviso metodológico */}
@@ -313,42 +366,44 @@ export default function ImpostosFiscal() {
           <thead>
             <tr className="bg-[#000638] text-white">
               <th className="px-3 py-2 text-left sticky left-0 bg-[#000638] z-10">Filial</th>
-              {MESES.map((m) => <th key={m} className="px-2 py-2 text-right">{m}</th>)}
-              <th className="px-3 py-2 text-right">Total {ano}</th>
+              {mesesVisiveis.map((m) => <th key={m} className="px-2 py-2 text-right">{MESES[m - 1]}</th>)}
+              <th className="px-3 py-2 text-right">{filtroMes ? 'Total' : `Total ${ano}`}</th>
             </tr>
           </thead>
           <tbody>
-            {painel?.linhas.map((l, idx) => (
+            {linhasVisiveis.map((l, idx) => (
               <tr key={l.cd_empresa} className={idx % 2 ? 'bg-gray-50/60' : ''}>
                 <td className="px-3 py-1 text-left sticky left-0 bg-inherit font-semibold text-gray-700 whitespace-nowrap" title={l.cnpj || ''}>
                   <span className="text-gray-400 mr-1">{l.cd_empresa}</span>{l.nm_empresa}
                 </td>
-                {Array.from({ length: 12 }, (_, i) => (
-                  <Celula key={i} cell={l.meses[i + 1]} onInfo={(c) => setDetalhe({ ...c, filial: l.nm_empresa, mes: i + 1 })} />
+                {mesesVisiveis.map((m) => (
+                  <Celula key={m} cell={l.meses[m]} onInfo={(c) => setDetalhe({ ...c, filial: l.nm_empresa, mes: m })} />
                 ))}
-                <td className="px-3 py-1 text-right font-bold text-[#000638] whitespace-nowrap">{fmtMoedaCurta(l.total)}</td>
+                <td className="px-3 py-1 text-right font-bold text-[#000638] whitespace-nowrap">{fmtMoedaCurta(l.totalVisivel)}</td>
               </tr>
             ))}
             {!loading && painel && painel.linhas.length === 0 && (
-              <tr><td colSpan={14} className="px-3 py-6 text-center text-gray-400">Nenhuma filial encontrada.</td></tr>
+              <tr><td colSpan={mesesVisiveis.length + 2} className="px-3 py-6 text-center text-gray-400">Nenhuma filial encontrada.</td></tr>
             )}
             {loading && !painel && (
-              <tr><td colSpan={14} className="px-3 py-6 text-center text-gray-400"><Spinner size={18} className="animate-spin inline" /> carregando…</td></tr>
+              <tr><td colSpan={mesesVisiveis.length + 2} className="px-3 py-6 text-center text-gray-400"><Spinner size={18} className="animate-spin inline" /> carregando…</td></tr>
             )}
           </tbody>
-          {painel && painel.linhas.length > 0 && (
+          {painel && linhasVisiveis.length > 0 && (
             <tfoot>
               <tr className="bg-gray-100 font-bold text-gray-800">
                 <td className="px-3 py-2 text-left sticky left-0 bg-gray-100">Total</td>
-                {Array.from({ length: 12 }, (_, i) => (
-                  <td key={i} className="px-2 py-2 text-right whitespace-nowrap">{fmtMoedaCurta(painel.totaisMes[i + 1])}</td>
+                {mesesVisiveis.map((m) => (
+                  <td key={m} className="px-2 py-2 text-right whitespace-nowrap">{fmtMoedaCurta(totaisVisiveis.porMes[m])}</td>
                 ))}
-                <td className="px-3 py-2 text-right text-[#000638] whitespace-nowrap">{fmtMoedaCurta(painel.totalGeral)}</td>
+                <td className="px-3 py-2 text-right text-[#000638] whitespace-nowrap">{fmtMoedaCurta(totaisVisiveis.geral)}</td>
               </tr>
             </tfoot>
           )}
         </table>
       </div>
+
+      </>)}
 
       {/* modal detalhe da célula */}
       {detalhe && (
