@@ -81,11 +81,17 @@ function Quadro({ dados, onAbrir }) {
   const regra = dados.regraJuros ? `multa de ${dados.regraJuros.multaPct}% + juros de ${dados.regraJuros.jurosPctMes}% ao mês (regra do boleto da Pagar.me)` : 'multa + juros da Pagar.me';
   return (
     <div className="space-y-2" data-quadro>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
-        <Kpi titulo="Clientes em cobrança" valor={fmtInt(tot.clientes)} explica="Clientes com pelo menos um título vencido em aberto." />
-        <Kpi titulo="Vencido com juros" valor={fmtBRL(tot.vencidoComJuros)} cor="text-emerald-700" explica={`O vencido com ${regra}.`} />
-        <Kpi titulo="Vencido sem juros" valor={fmtBRL(tot.vencido)} cor="text-blue-600" explica="Soma do saldo em aberto dos títulos já vencidos, sem juros nem multa." />
-        <Kpi titulo="A vencer desses clientes" valor={fmtBRL(tot.aVencer)} cor="text-sky-700" explica="O que esses mesmos clientes ainda têm para vencer." />
+      {/* Tela enxuta (Yago, 14/12/2026): uma linha de números; o detalhe abre no clique do cliente */}
+      <div className={`${card} flex flex-wrap items-baseline gap-x-5 gap-y-1 px-3 py-2`} data-resumo>
+        <span className="text-sm">
+          <b className="text-lg tabular-nums text-[#000638]">{fmtInt(tot.clientes)}</b> <span className="text-gray-500">clientes em cobrança</span>
+        </span>
+        <span className="text-sm" title={`Com ${regra}. Sem juros: ${fmtBRL(tot.vencido)}`}>
+          <span className="text-gray-500">Vencido</span> <b className="text-lg tabular-nums text-rose-700">{fmtBRL(tot.vencidoComJuros)}</b>
+        </span>
+        <span className="text-sm" title="O que esses clientes ainda têm para vencer">
+          <span className="text-gray-500">A vencer</span> <b className="tabular-nums text-sky-700">{fmtBRL(tot.aVencer)}</b>
+        </span>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar cliente ou código" className="mb-0 h-8 w-56 rounded-md border border-gray-300 px-2 py-0 text-xs" />
@@ -94,77 +100,43 @@ function Quadro({ dados, onAbrir }) {
             {cn ? NOME_CANAL[cn] || cn : 'Todos'}
           </button>
         ))}
-        <span className="ml-auto text-[11px] font-semibold text-gray-500">Ordenar:</span>
-        {[
-          ['valor', 'Maior valor'],
-          ['dias', 'Mais dias'],
-          ['nome', 'Nome'],
-        ].map(([k, n]) => (
-          <button key={k} type="button" onClick={() => setOrdem(k)} className={chip(ordem === k)}>
-            {n}
-          </button>
-        ))}
+        <select value={ordem} onChange={(e) => setOrdem(e.target.value)} className="mb-0 ml-auto h-8 rounded-md border border-gray-300 bg-white px-2 py-0 text-xs" title="Ordenar os clientes">
+          <option value="valor">Maior valor</option>
+          <option value="dias">Mais dias</option>
+          <option value="nome">Nome</option>
+        </select>
       </div>
       <div className="flex gap-2 overflow-x-auto pb-2" data-colunas>
         {etapas.map((e, i) => (
-          <div key={e.k} data-coluna={e.k} className="flex w-72 shrink-0 flex-col rounded-xl border border-gray-200 bg-gray-50">
-            <div className="rounded-t-xl border-b border-gray-200 bg-white px-3 py-2" style={{ borderTop: `4px solid ${COR[e.k]}` }}>
+          <div key={e.k} data-coluna={e.k} className="flex w-60 shrink-0 flex-col rounded-xl border border-gray-200 bg-gray-50">
+            <div className="rounded-t-xl border-b border-gray-200 bg-white px-3 py-2" style={{ borderTop: `4px solid ${COR[e.k]}` }} title={`${e.faixa} de atraso · ${e.acao}`}>
               <div className="flex items-baseline justify-between gap-1">
-                <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: COR[e.k] }}>
-                  {i + 1}. {e.faixa}
+                <p className="text-sm font-bold leading-tight text-[#000638]">
+                  <span style={{ color: COR[e.k] }}>{i + 1}.</span> {e.nome}
                 </p>
-                <span className="rounded-full bg-gray-100 px-2 text-[10px] font-bold text-gray-600">{fmtInt(e.qtd)} cli.</span>
+                <span className="shrink-0 rounded-full bg-gray-100 px-2 text-[10px] font-bold text-gray-600">{fmtInt(e.qtd)} clientes</span>
               </div>
-              <p className="text-sm font-bold leading-tight text-[#000638]">{e.nome}</p>
-              <p className="text-[10.5px] text-gray-500">{e.acao}</p>
-              <div className="mt-1.5 grid grid-cols-2 gap-1 text-[11px]">
-                <div className="rounded bg-rose-50 px-1.5 py-1">
-                  <p className="text-[9.5px] font-bold uppercase text-rose-600">Vencido</p>
-                  <p className="font-bold tabular-nums text-rose-800">{fmtCurto(e.vencido)}</p>
-                </div>
-                <div className="rounded bg-sky-50 px-1.5 py-1">
-                  <p className="text-[9.5px] font-bold uppercase text-sky-600">A vencer</p>
-                  <p className="font-bold tabular-nums text-sky-800">{fmtCurto(e.aVencer)}</p>
-                </div>
-              </div>
+              <p className="text-[11px] tabular-nums text-gray-500">
+                {e.faixa} · <b className="text-rose-700">{fmtCurto(e.vencidoComJuros ?? e.vencido)}</b>
+              </p>
             </div>
-            <div className="max-h-[60vh] space-y-1.5 overflow-y-auto p-2">
+            <div className="max-h-[60vh] space-y-1 overflow-y-auto p-1.5">
               {e.clientes.length === 0 && <p className="py-6 text-center text-[11px] text-gray-400">Nenhum cliente.</p>}
               {e.clientes.map((c) => (
-                <div key={c.code} data-cliente={c.code} role="button" tabIndex={0} onClick={() => onAbrir(c.code)} onKeyDown={(ev) => ev.key === 'Enter' && onAbrir(c.code)} className="cursor-pointer rounded-lg border border-gray-200 bg-white p-2 shadow-sm transition hover:border-[#000638]/30 hover:shadow">
-                  <div className="flex items-start justify-between gap-1">
-                    <p className="line-clamp-2 text-xs font-bold leading-tight text-[#000638]">{c.nome}</p>
-                    {c.whatsapp ? (
-                      <a href={zap(c.whatsapp)} target="_blank" rel="noreferrer" onClick={(ev) => ev.stopPropagation()} title="Abrir o WhatsApp do cliente" className="shrink-0 rounded-md bg-emerald-500 p-1 text-white hover:bg-emerald-600">
-                        <WhatsappLogo size={14} weight="fill" />
+                <div key={c.code} data-cliente={c.code} role="button" tabIndex={0} onClick={() => onAbrir(c.code)} onKeyDown={(ev) => ev.key === 'Enter' && onAbrir(c.code)} title={`código ${c.code} · ${NOME_CANAL[c.canal] || c.canal}${c.aVencer > 0 ? ` · + ${fmtBRL(c.aVencer)} a vencer` : ''} — clique para ver tudo`} className="cursor-pointer rounded-lg border border-gray-200 bg-white px-2 py-1.5 shadow-sm transition hover:border-[#000638]/30 hover:shadow">
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="truncate text-xs font-bold text-[#000638]">{c.nome}</p>
+                    {c.whatsapp && (
+                      <a href={zap(c.whatsapp)} target="_blank" rel="noreferrer" onClick={(ev) => ev.stopPropagation()} title="Abrir o WhatsApp do cliente" className="shrink-0 rounded bg-emerald-500 p-0.5 text-white hover:bg-emerald-600">
+                        <WhatsappLogo size={12} weight="fill" />
                       </a>
-                    ) : (
-                      <span title="Sem telefone no cadastro" className="shrink-0 rounded-md bg-gray-100 p-1 text-gray-400">
-                        <PhoneSlash size={14} />
-                      </span>
                     )}
                   </div>
-                  <p className="mt-0.5 text-[10px] text-gray-400">
-                    cód. {c.code} · {NOME_CANAL[c.canal] || c.canal} · {c.dias} dias
-                  </p>
-                  <div className="mt-1 flex items-baseline gap-1.5 text-[11px]" title="Verde: vencido com juros e multa (Pagar.me) · Azul: sem juros">
-                    <span className="font-bold tabular-nums text-emerald-700">{fmtBRL(c.vencidoComJuros ?? c.vencido)}</span>
-                    <span className="text-[10px] tabular-nums text-blue-600">{fmtBRL(c.vencido)}</span>
-                  </div>
-                  {c.aVencer > 0 && <p className="text-[10.5px] tabular-nums text-sky-700">+ {fmtBRL(c.aVencer)} a vencer</p>}
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {c.protestados > 0 && (
-                      <span className="inline-flex items-center gap-0.5 rounded bg-violet-50 px-1 text-[9.5px] font-bold text-violet-700 ring-1 ring-violet-200">
-                        <Gavel size={10} /> protestado
-                      </span>
-                    )}
-                    {c.protestados === 0 && c.dias >= 30 && <span className="rounded bg-amber-50 px-1 text-[9.5px] font-bold text-amber-700 ring-1 ring-amber-200">sem protesto</span>}
-                    {c.negativados > 0 && (
-                      <span className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1 text-[9.5px] font-bold text-rose-700 ring-1 ring-rose-200">
-                        <Prohibit size={10} /> SPC
-                      </span>
-                    )}
-                    {!c.whatsapp && <span className="rounded bg-gray-100 px-1 text-[9.5px] font-bold text-gray-500">sem telefone</span>}
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <span className="font-bold tabular-nums text-rose-700">{fmtBRL(c.vencidoComJuros ?? c.vencido)}</span>
+                    <span className="text-[10px] text-gray-400">{c.dias} {c.dias === 1 ? 'dia' : 'dias'}</span>
+                    {c.protestados > 0 && <Gavel size={11} className="text-violet-600" title="Protestado" />}
+                    {c.negativados > 0 && <Prohibit size={11} className="text-rose-600" title="No SPC" />}
                   </div>
                 </div>
               ))}
@@ -202,7 +174,7 @@ function CardCliente({ code, onFechar }) {
             <div>
               <p className="text-base font-bold text-[#000638]">{d?.cliente?.fantasia || d?.cliente?.nome || `Cliente ${code}`}</p>
               <p className="text-xs text-gray-500">
-                cód. {code}
+                código {code}
                 {d?.cliente?.cpfCnpj ? ` · ${d.cliente.cpfCnpj}` : ''}
                 {d?.cliente?.cidade ? ` · ${d.cliente.cidade}` : ''}
                 {d?.canal ? ` · ${NOME_CANAL[d.canal] || d.canal}` : ''}
@@ -308,7 +280,7 @@ function CardCliente({ code, onFechar }) {
                         return (
                           <tr key={`${t.titulo}-${t.pagoEm}`}>
                             <td className="px-2 py-1 tabular-nums">{t.titulo}</td>
-                            <td className="px-2 py-1 tabular-nums">venc. {fmtData(t.vencimento)}</td>
+                            <td className="px-2 py-1 tabular-nums">vencimento {fmtData(t.vencimento)}</td>
                             <td className="px-2 py-1 tabular-nums">pago {fmtData(t.pagoEm)}</td>
                             <td className={`px-2 py-1 text-[10.5px] ${atraso > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>{atraso > 0 ? `${atraso} dias de atraso` : 'em dia'}</td>
                             <td className="px-2 py-1 text-right tabular-nums">{fmtBRL(t.valor)}</td>
@@ -458,7 +430,7 @@ function Resultados({ quadro, periodo, rotuloPeriodo, historico }) {
                 <tr key={c.code}>
                   <td className="px-2 py-1.5 text-gray-400">{i + 1}</td>
                   <td className="px-2 py-1.5">
-                    <span className="font-semibold text-[#000638]">{c.nome}</span> <span className="text-[10px] text-gray-400">cód. {c.code}</span>
+                    <span className="font-semibold text-[#000638]">{c.nome}</span> <span className="text-[10px] text-gray-400">código {c.code}</span>
                   </td>
                   <td className="px-2 py-1.5 text-gray-600">{NOME_CANAL[c.canal] || c.canal}</td>
                   <td className="px-2 py-1.5">
@@ -516,25 +488,27 @@ function EtapasTitulos({ quadro, onAbrir }) {
 
   return (
     <div className="space-y-3" data-etapas-titulos>
-      <div className={`${card} p-3`} data-legenda>
-        <p className="mb-2 text-xs font-bold uppercase tracking-wide text-[#000638]">Legenda das etapas · clique para filtrar</p>
-        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-          {etapas.map((e, i) => (
-            <button key={e.k} type="button" onClick={() => setEtapa(etapa === e.k ? '' : e.k)} className={`flex items-start gap-2 rounded-lg px-2 py-1.5 text-left ring-1 transition ${etapa === e.k ? 'bg-[#000638]/5 ring-[#000638]' : 'ring-gray-200 hover:bg-gray-50'}`}>
-              <span className="mt-0.5 h-3 w-3 shrink-0 rounded-sm" style={{ background: COR[e.k] }} />
-              <span className="min-w-0">
-                <span className="block text-[11px] font-bold text-[#000638]">
-                  {i + 1}. {e.nome} <span className="font-normal text-gray-500">· {e.faixa}</span>
-                </span>
-                <span className="block text-[10.5px] text-gray-500">{e.acao}</span>
-                <span className="block text-[10.5px] font-semibold tabular-nums text-gray-700">
-                  {fmtInt(e.qtd)} clientes · {fmtCurto(e.vencido)}
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
+      {/* Só o título de cada etapa (Yago, 14/12/2026): clicar filtra a lista e mostra o detalhe da etapa */}
+      <div className="flex flex-wrap gap-1.5" data-legenda>
+        <button type="button" onClick={() => setEtapa('')} className={chip(!etapa)}>
+          Todas
+        </button>
+        {etapas.map((e, i) => (
+          <button key={e.k} type="button" onClick={() => setEtapa(etapa === e.k ? '' : e.k)} title={`${e.faixa} · ${e.acao}`} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 transition ${etapa === e.k ? 'bg-[#000638] text-white ring-[#000638]' : 'bg-white text-gray-700 ring-gray-300 hover:bg-gray-50'}`}>
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: COR[e.k] }} />
+            {i + 1}. {e.nome}
+            <span className={`tabular-nums ${etapa === e.k ? 'text-white/80' : 'text-gray-400'}`}>{fmtInt(e.qtd)}</span>
+          </button>
+        ))}
       </div>
+      {etapa && nomeEtapa[etapa] && (
+        <div className="rounded-lg px-3 py-2 text-xs ring-1" style={{ background: `${COR[etapa]}14`, borderColor: COR[etapa], boxShadow: `inset 4px 0 0 ${COR[etapa]}` }} data-etapa-escolhida>
+          <b className="text-[#000638]">
+            {nomeEtapa[etapa].n}. {nomeEtapa[etapa].nome}
+          </b>{' '}
+          · {nomeEtapa[etapa].faixa} de atraso · <b>O que fazer:</b> {nomeEtapa[etapa].acao} · {fmtInt(nomeEtapa[etapa].qtd)} clientes · {fmtBRL(nomeEtapa[etapa].vencido)} vencido
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-1.5">
         <div className="inline-flex rounded-lg bg-gray-100 p-0.5 text-[11px] font-bold">
@@ -552,11 +526,6 @@ function EtapasTitulos({ quadro, onAbrir }) {
             {cn ? NOME_CANAL[cn] || cn : 'Todos os canais'}
           </button>
         ))}
-        {etapa && (
-          <button type="button" onClick={() => setEtapa('')} className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
-            Etapa: {nomeEtapa[etapa]?.nome} <X size={11} weight="bold" />
-          </button>
-        )}
       </div>
 
       <div className={`${card} overflow-hidden`}>
@@ -565,7 +534,6 @@ function EtapasTitulos({ quadro, onAbrir }) {
             <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">
               {fmtInt(linhas.length)} {visao === 'cliente' ? 'cliente(s)' : 'título(s)'} · {fmtBRL(soma)} vencido
             </p>
-            <Explica>{visao === 'cliente' ? 'Um cliente por linha, na etapa do título vencido mais antigo dele. Clique para ver o resumo.' : 'Um título vencido por linha. A etapa é a do cliente (pelo título mais antigo dele), por isso um título novo pode estar numa etapa avançada.'}</Explica>
           </div>
           <div className="flex items-center gap-2">
             <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="cliente, código ou fatura" className="mb-0 h-8 w-56 rounded-md border border-gray-300 px-2 py-0 text-xs" />
@@ -579,7 +547,6 @@ function EtapasTitulos({ quadro, onAbrir }) {
             <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
               <tr>
                 <th className="px-2 py-2">Etapa{visao === 'titulo' ? ' do cliente' : ''}</th>
-                <th className="px-2 py-2">O que fazer</th>
                 <th className="px-2 py-2">Cliente</th>
                 <th className="px-2 py-2">Canal</th>
                 {visao === 'titulo' && <th className="px-2 py-2">Título</th>}
@@ -609,13 +576,12 @@ function EtapasTitulos({ quadro, onAbrir }) {
                   <tr key={visao === 'cliente' ? t.code : t.id} className="cursor-pointer hover:bg-gray-50" onClick={() => onAbrir(t.cliente_code)}>
                     <td className="px-2 py-1.5">
                       <span className="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ background: COR[t.etapaCliente] }}>
-                        {e.n}. {e.faixa}
+                        {e.n}. {e.nome}
                       </span>
                     </td>
-                    <td className="px-2 py-1.5 text-[10.5px] text-gray-600">{e.acao}</td>
                     <td className="px-2 py-1.5">
                       <span className="font-semibold text-[#000638]">{t.cliente_nome}</span>
-                      <span className="block text-[10px] text-gray-400">cód. {t.cliente_code}</span>
+                      <span className="block text-[10px] text-gray-400">código {t.cliente_code}</span>
                     </td>
                     <td className="px-2 py-1.5 text-gray-600">{NOME_CANAL[t.canal] || t.canal}</td>
                     {visao === 'titulo' && (
