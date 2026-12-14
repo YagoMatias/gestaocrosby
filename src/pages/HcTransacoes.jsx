@@ -44,6 +44,9 @@ import {
   Eye,
   PaperPlaneTilt,
   ArrowUUpLeft,
+  PencilSimple,
+  Plus,
+  Trash,
 } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import { API_BASE_URL } from '../config/constants';
@@ -716,6 +719,166 @@ function DuplicataBloco({ id, inicial, ehOwner }) {
   );
 }
 
+// ─── Corrigir a forma de pagamento (owner, admin e financeiro — Yago, 14/12/2026) ─
+// PUT /api/hc/transacoes/:id/pagamentos. Troca dinheiro, pix, crédito e débito; o total
+// não muda. Passou para dinheiro, o valor entra no caixa da loja na hora.
+const FORMAS_CORRECAO = [
+  { k: 'dinheiro', label: 'Dinheiro' },
+  { k: 'pix', label: 'Pix' },
+  { k: 'credito', label: 'Cartão de crédito' },
+  { k: 'debito', label: 'Cartão de débito' },
+];
+const BANDEIRAS_CORRECAO = [
+  ['', 'Bandeira'],
+  ['01', 'Visa'],
+  ['02', 'Mastercard'],
+  ['06', 'Elo'],
+  ['07', 'Hipercard'],
+  ['03', 'Amex'],
+  ['99', 'Outros'],
+];
+const numBR = (v) => Math.round((Number(String(v ?? '').replace(/\./g, '').replace(',', '.')) || 0) * 100) / 100;
+const txtBR = (v) => Number(v || 0).toFixed(2).replace('.', ',');
+
+function AlterarPagamentoModal({ d, onFechar, onFeito }) {
+  const editaveis = FORMAS_CORRECAO.map((f) => f.k);
+  const travadas = (d.pagamentos || []).filter((p) => !editaveis.includes(p.forma));
+  const total = Math.round((d.pagamentos || []).filter((p) => editaveis.includes(p.forma)).reduce((t, p) => t + Number(p.valor || 0) - (p.forma === 'dinheiro' ? Number(p.troco || 0) : 0), 0) * 100) / 100;
+  const [linhas, setLinhas] = useState(() =>
+    (d.pagamentos || [])
+      .filter((p) => editaveis.includes(p.forma))
+      .map((p, i) => ({ k: i, forma: p.forma, valor: txtBR(Number(p.valor || 0) - (p.forma === 'dinheiro' ? Number(p.troco || 0) : 0)), parcelas: p.parcelas || 1, bandeira: p.bandeira || '', nsu: p.nsu || '', autorizacao: p.autorizacao || '' })),
+  );
+  const [motivo, setMotivo] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
+  const soma = Math.round(linhas.reduce((t, l) => t + numBR(l.valor), 0) * 100) / 100;
+  const falta = Math.round((total - soma) * 100) / 100;
+  const mudar = (k, patch) => setLinhas((ls) => ls.map((l) => (l.k === k ? { ...l, ...patch } : l)));
+  const pode = !salvando && linhas.length > 0 && Math.abs(falta) < 0.005 && linhas.every((l) => numBR(l.valor) > 0);
+
+  const salvar = async () => {
+    if (!pode) return;
+    setSalvando(true);
+    setErro('');
+    try {
+      const j = await apiJson(`/api/hc/transacoes/${encodeURIComponent(d.id)}/pagamentos`, {
+        method: 'PUT',
+        body: {
+          pagamentos: linhas.map((l) => ({ forma: l.forma, valor: numBR(l.valor), parcelas: l.parcelas, bandeira: l.bandeira || undefined, nsu: l.nsu || undefined, autorizacao: l.autorizacao || undefined })),
+          motivo: motivo.trim() || undefined,
+        },
+      });
+      onFeito(j.data);
+    } catch (e) {
+      setErro(e.message);
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-[#000638]/60 p-2 sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && !salvando && onFechar()}>
+      <div data-modal-pagamento className="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-center gap-2 border-b border-gray-200 px-4 py-3">
+          <CreditCard size={18} className="text-[#000638]" />
+          <h4 className="min-w-0 flex-1 text-sm font-bold text-[#000638]">Corrigir a forma de pagamento da transação nº {d.numero}</h4>
+          <button onClick={onFechar} disabled={salvando} title="Fechar" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-gray-500 ring-1 ring-gray-200 hover:bg-gray-100 disabled:opacity-50">
+            <X size={15} weight="bold" />
+          </button>
+        </div>
+        <div className="space-y-3 p-4">
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-gray-700 ring-1 ring-gray-200">
+            {d.empresa} — {d.empresaNome} · {fmtDataHora(d.data)}
+            <span className="block text-[11px] text-gray-500">
+              As formas precisam somar <b className="text-[#000638]">{fmtBRL(total)}</b>: o valor da venda não muda. O que passar para <b>dinheiro</b> entra no caixa da loja.
+            </span>
+          </p>
+
+          <div className="space-y-2">
+            {linhas.map((l) => {
+              const cartao = l.forma === 'credito' || l.forma === 'debito';
+              return (
+                <div key={l.k} className="rounded-lg p-2 ring-1 ring-gray-200">
+                  <div className="flex items-center gap-2">
+                    <select value={l.forma} onChange={(e) => mudar(l.k, { forma: e.target.value })} className={`${inputCls} flex-1`}>
+                      {FORMAS_CORRECAO.map((f) => (
+                        <option key={f.k} value={f.k}>
+                          {f.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input inputMode="decimal" value={l.valor} onChange={(e) => mudar(l.k, { valor: e.target.value })} placeholder="0,00" className={`${inputCls} w-32 text-right font-bold tabular-nums`} />
+                    <button
+                      type="button"
+                      onClick={() => setLinhas((ls) => ls.filter((x) => x.k !== l.k))}
+                      disabled={linhas.length === 1}
+                      title="Tirar esta forma"
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-rose-600 ring-1 ring-gray-200 hover:bg-rose-50 disabled:opacity-30"
+                    >
+                      <Trash size={14} weight="bold" />
+                    </button>
+                  </div>
+                  {cartao && (
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <select value={l.bandeira} onChange={(e) => mudar(l.k, { bandeira: e.target.value })} className={inputCls}>
+                        {BANDEIRAS_CORRECAO.map(([v, n]) => (
+                          <option key={v} value={v}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                      {l.forma === 'credito' ? (
+                        <input type="number" min={1} value={l.parcelas} onChange={(e) => mudar(l.k, { parcelas: Math.max(1, parseInt(e.target.value, 10) || 1) })} title="Parcelas" placeholder="Parcelas" className={inputCls} />
+                      ) : (
+                        <span className="hidden sm:block" />
+                      )}
+                      <input value={l.nsu} onChange={(e) => mudar(l.k, { nsu: e.target.value })} placeholder="NSU" className={inputCls} />
+                      <input value={l.autorizacao} onChange={(e) => mudar(l.k, { autorizacao: e.target.value })} placeholder="Autorização" className={inputCls} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setLinhas((ls) => [...ls, { k: Date.now(), forma: 'dinheiro', valor: falta > 0 ? txtBR(falta) : '', parcelas: 1, bandeira: '', nsu: '', autorizacao: '' }])}
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50"
+            >
+              <Plus size={12} weight="bold" /> Adicionar forma
+            </button>
+          </div>
+
+          {travadas.length > 0 && (
+            <p className="rounded-lg bg-gray-50 px-3 py-2 text-[11px] text-gray-600 ring-1 ring-gray-200">
+              Fica como está (não se altera por aqui): {travadas.map((p) => `${p.formaNome} ${fmtBRL(p.valor)}`).join(' · ')}
+            </p>
+          )}
+
+          <p className={`rounded-lg px-3 py-2 text-xs font-semibold ring-1 ${Math.abs(falta) < 0.005 ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-amber-50 text-amber-900 ring-amber-300'}`}>
+            Soma: {fmtBRL(soma)} de {fmtBRL(total)}
+            {Math.abs(falta) >= 0.005 && (falta > 0 ? ` · faltam ${fmtBRL(falta)}` : ` · sobram ${fmtBRL(-falta)}`)}
+          </p>
+
+          <div>
+            <label className={labelCls}>Motivo (opcional)</label>
+            <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: vendedora lançou pix, mas o cliente pagou em dinheiro" className={inputCls} />
+          </div>
+
+          {erro && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 ring-1 ring-rose-200">{erro}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={onFechar} disabled={salvando} className="h-9 flex-1 rounded-lg text-xs font-bold text-gray-700 ring-1 ring-gray-300 hover:bg-gray-50 disabled:opacity-50">
+              Cancelar
+            </button>
+            <button type="button" onClick={salvar} disabled={!pode} className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#000638] text-xs font-bold text-white hover:bg-[#000638]/90 disabled:opacity-40">
+              {salvando && <Spinner size={14} className="animate-spin" />} Salvar a correção
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function DetalheTransacao({ id, onFechar, onAlterada }) {
   const [d, setD] = useState(null);
   const [erro, setErro] = useState('');
@@ -725,6 +888,7 @@ function DetalheTransacao({ id, onFechar, onAlterada }) {
   const ehOwner = user?.role === 'owner';
   const [trocandoVendedor, setTrocandoVendedor] = useState(false);
   const [gerandoDevolucao, setGerandoDevolucao] = useState(false);
+  const [alterandoPagamento, setAlterandoPagamento] = useState(false);
   const [versao, setVersao] = useState(0);
   // NF-e de devolução rejeitada: emitir de novo daqui (Sr. Macaxeira, 19/11/2026)
   const [reemitindo, setReemitindo] = useState(false);
@@ -769,11 +933,17 @@ function DetalheTransacao({ id, onFechar, onAlterada }) {
     setVersao((n) => n + 1);
     onAlterada?.();
   };
+  const pagamentoCorrigido = (r) => {
+    setAlterandoPagamento(false);
+    setAviso([`Pagamento corrigido: ${r.de} → ${r.para}.`, ...(r.avisos || [])].join(' '));
+    setVersao((n) => n + 1);
+    onAlterada?.();
+  };
   useEffect(() => {
-    const esc = (e) => e.key === 'Escape' && !trocandoVendedor && !gerandoDevolucao && onFechar();
+    const esc = (e) => e.key === 'Escape' && !trocandoVendedor && !gerandoDevolucao && !alterandoPagamento && onFechar();
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
-  }, [onFechar, trocandoVendedor, gerandoDevolucao]);
+  }, [onFechar, trocandoVendedor, gerandoDevolucao, alterandoPagamento]);
 
   const S = d ? SIT[d.situacao] : null;
   const totalPecas = (d?.itens || []).reduce((t, i) => t + Number(i.quantidade || 0), 0);
@@ -920,81 +1090,25 @@ function DetalheTransacao({ id, onFechar, onAlterada }) {
               </Secao>
             </div>
 
-            {/* Peças */}
-            <Secao titulo={`Peças · ${fmtNum(totalPecas)}`} icone={Package} extra={<span className="text-[11px] text-gray-500">{fmtNum(totalEtiquetas)} etiqueta(s) RFID</span>}>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-xs">
-                  <thead>
-                    <tr className="border-b border-gray-200 text-left text-[10px] uppercase tracking-wide text-gray-400">
-                      <th className="pb-1 font-semibold">#</th>
-                      <th className="pb-1 font-semibold">Produto</th>
-                      <th className="pb-1 pl-2 font-semibold">Cód.</th>
-                      <th className="pb-1 pl-2 font-semibold">CFOP</th>
-                      <th className="pb-1 pl-2 text-right font-semibold">Qtd</th>
-                      <th className="pb-1 pl-2 text-right font-semibold">Unitário</th>
-                      <th className="pb-1 pl-2 text-right font-semibold">Desc. unit.</th>
-                      <th className="pb-1 pl-2 text-right font-semibold">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {d.itens.map((it) => (
-                      <tr key={`${it.seq}-${it.productCode}`} className="align-top">
-                        <td className="py-1.5 text-gray-400">{it.seq}</td>
-                        <td className="py-1.5">
-                          <p className="font-semibold text-gray-800">{it.nome}</p>
-                          {it.referencia && <p className="text-[10.5px] text-gray-400">{it.referencia}</p>}
-                          {it.epcs.length > 0 ? (
-                            <details>
-                              <summary className="cursor-pointer text-[10.5px] font-semibold text-purple-700">
-                                {it.epcs.length} etiqueta{it.epcs.length === 1 ? '' : 's'} RFID
-                              </summary>
-                              <div className="mt-1 flex flex-wrap gap-1">
-                                {it.epcs.map((epc) => (
-                                  <span key={epc} className="inline-flex items-center gap-0.5 rounded-full bg-purple-50 px-1.5 py-0.5 font-mono text-[10px] text-purple-700 ring-1 ring-purple-200">
-                                    <Tag size={9} /> {epc}
-                                  </span>
-                                ))}
-                              </div>
-                            </details>
-                          ) : (
-                            <p className="text-[10.5px] text-gray-400">sem etiqueta (digitada)</p>
-                          )}
-                        </td>
-                        <td className="py-1.5 pl-2 font-mono text-gray-600">
-                          {it.productCode}
-                          {it.sku && <span className="block text-[10px] text-gray-400">{it.sku}</span>}
-                        </td>
-                        <td className="py-1.5 pl-2 text-gray-600">{it.cfop || '—'}</td>
-                        <td className="py-1.5 pl-2 text-right tabular-nums">{fmtNum(it.quantidade)}</td>
-                        <td className="py-1.5 pl-2 text-right tabular-nums text-gray-600">{fmtBRL(it.valorUnit)}</td>
-                        <td className="py-1.5 pl-2 text-right tabular-nums text-amber-700">{it.descontoUnit > 0 ? fmtBRL(it.descontoUnit) : '—'}</td>
-                        <td className="py-1.5 pl-2 text-right font-semibold tabular-nums">{fmtBRL(it.total)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {d.devolucao && (d.devolucao.faltando.length > 0 || d.devolucao.sobrando.length > 0) && (
-                <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 ring-1 ring-amber-200">
-                  {d.devolucao.faltando.length > 0 && `Faltaram ${d.devolucao.qtdFaltando} peça(s) da nota do cliente (${fmtBRL(d.devolucao.valorFaltando)}). `}
-                  {d.devolucao.sobrando.length > 0 && `Vieram ${d.devolucao.qtdSobrando} peça(s) fora da nota.`}
-                </p>
-              )}
-              {d.pedido?.conferencia && (d.pedido.conferencia.qtdFaltando > 0 || d.pedido.conferencia.qtdSobrando > 0) && (
-                <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 ring-1 ring-amber-200">
-                  Conferência do pedido: {d.pedido.conferencia.qtdConferida} de {d.pedido.conferencia.qtdPedido} peça(s) · {d.pedido.conferencia.qtdFaltando} faltando · {d.pedido.conferencia.qtdSobrando} sobrando
-                </p>
-              )}
-              {d.pedido?.trocas?.length > 0 && (
-                <p className="mt-2 rounded-lg bg-sky-50 px-2 py-1.5 text-[11px] text-sky-800 ring-1 ring-sky-200">
-                  <b>Trocas no faturamento:</b> {d.pedido.trocas.map((t) => `${t.quantidade}x ${t.de} → ${t.para}`).join(' · ')}
-                </p>
-              )}
-            </Secao>
-
-            <div className="grid items-start gap-3 lg:grid-cols-2">
+            {/* Pagamento · Nota fiscal · Histórico (acima das peças — Yago, 14/12/2026) */}
+            <div className="grid items-start gap-3 lg:grid-cols-3">
               {/* Pagamento */}
-              <Secao titulo="Forma de pagamento" icone={CreditCard}>
+              <Secao
+                titulo="Forma de pagamento"
+                icone={CreditCard}
+                extra={
+                  d.podeAlterarPagamento && (
+                    <button
+                      type="button"
+                      onClick={() => setAlterandoPagamento(true)}
+                      title="Corrigir a forma de pagamento (o dinheiro entra no caixa da loja)"
+                      className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[10.5px] font-bold text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50"
+                    >
+                      <PencilSimple size={11} weight="bold" /> Alterar
+                    </button>
+                  )
+                }
+              >
                 {d.pagamentos.length === 0 ? (
                   <p className="text-xs text-gray-400">{d.fonte === 'devolucao' ? 'Devolução: sem pagamento (o valor volta ao cliente como crédito).' : d.fonte === 'entrada' ? 'Recebimento de transferência: entrada de mercadoria, sem pagamento.' : 'Sem pagamento registrado.'}</p>
                 ) : (
@@ -1197,10 +1311,8 @@ function DetalheTransacao({ id, onFechar, onAlterada }) {
                   </ul>
                 )}
               </Secao>
-            </div>
 
-            {/* Histórico + TOTVS (enquanto existir) */}
-            <div className="grid items-start gap-3 lg:grid-cols-2">
+              {/* Histórico */}
               <Secao titulo="Histórico" icone={Clock}>
                 <ul className="space-y-1 text-xs">
                   <li>
@@ -1226,9 +1338,93 @@ function DetalheTransacao({ id, onFechar, onAlterada }) {
                       <b>{fmtDataHora(d.encerradaEm)}</b> · {d.situacao === 'cancelada' ? 'cancelada' : 'atendida'}
                     </li>
                   )}
+                  {(d.pagamentoAlteracoes || [])
+                    .slice()
+                    .reverse()
+                    .map((h) => (
+                      <li key={`p${h.id}`}>
+                        <b>{fmtDataHora(h.em)}</b> · pagamento corrigido{h.por ? ` por ${h.por}` : ''}: {h.de} → <b>{h.para}</b>
+                        {h.motivo ? ` — ${h.motivo}` : ''}
+                      </li>
+                    ))}
                   <li className="text-gray-400">Última alteração em {fmtDataHora(d.atualizadoEm)}</li>
                 </ul>
               </Secao>
+            </div>
+
+            {/* Peças */}
+            <Secao titulo={`Peças · ${fmtNum(totalPecas)}`} icone={Package} extra={<span className="text-[11px] text-gray-500">{fmtNum(totalEtiquetas)} etiqueta(s) RFID</span>}>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-200 text-left text-[10px] uppercase tracking-wide text-gray-400">
+                      <th className="pb-1 font-semibold">#</th>
+                      <th className="pb-1 font-semibold">Produto</th>
+                      <th className="pb-1 pl-2 font-semibold">Cód.</th>
+                      <th className="pb-1 pl-2 font-semibold">CFOP</th>
+                      <th className="pb-1 pl-2 text-right font-semibold">Qtd</th>
+                      <th className="pb-1 pl-2 text-right font-semibold">Unitário</th>
+                      <th className="pb-1 pl-2 text-right font-semibold">Desc. unit.</th>
+                      <th className="pb-1 pl-2 text-right font-semibold">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {d.itens.map((it) => (
+                      <tr key={`${it.seq}-${it.productCode}`} className="align-top">
+                        <td className="py-1.5 text-gray-400">{it.seq}</td>
+                        <td className="py-1.5">
+                          <p className="font-semibold text-gray-800">{it.nome}</p>
+                          {it.referencia && <p className="text-[10.5px] text-gray-400">{it.referencia}</p>}
+                          {it.epcs.length > 0 ? (
+                            <details>
+                              <summary className="cursor-pointer text-[10.5px] font-semibold text-purple-700">
+                                {it.epcs.length} etiqueta{it.epcs.length === 1 ? '' : 's'} RFID
+                              </summary>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {it.epcs.map((epc) => (
+                                  <span key={epc} className="inline-flex items-center gap-0.5 rounded-full bg-purple-50 px-1.5 py-0.5 font-mono text-[10px] text-purple-700 ring-1 ring-purple-200">
+                                    <Tag size={9} /> {epc}
+                                  </span>
+                                ))}
+                              </div>
+                            </details>
+                          ) : (
+                            <p className="text-[10.5px] text-gray-400">sem etiqueta (digitada)</p>
+                          )}
+                        </td>
+                        <td className="py-1.5 pl-2 font-mono text-gray-600">
+                          {it.productCode}
+                          {it.sku && <span className="block text-[10px] text-gray-400">{it.sku}</span>}
+                        </td>
+                        <td className="py-1.5 pl-2 text-gray-600">{it.cfop || '—'}</td>
+                        <td className="py-1.5 pl-2 text-right tabular-nums">{fmtNum(it.quantidade)}</td>
+                        <td className="py-1.5 pl-2 text-right tabular-nums text-gray-600">{fmtBRL(it.valorUnit)}</td>
+                        <td className="py-1.5 pl-2 text-right tabular-nums text-amber-700">{it.descontoUnit > 0 ? fmtBRL(it.descontoUnit) : '—'}</td>
+                        <td className="py-1.5 pl-2 text-right font-semibold tabular-nums">{fmtBRL(it.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {d.devolucao && (d.devolucao.faltando.length > 0 || d.devolucao.sobrando.length > 0) && (
+                <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 ring-1 ring-amber-200">
+                  {d.devolucao.faltando.length > 0 && `Faltaram ${d.devolucao.qtdFaltando} peça(s) da nota do cliente (${fmtBRL(d.devolucao.valorFaltando)}). `}
+                  {d.devolucao.sobrando.length > 0 && `Vieram ${d.devolucao.qtdSobrando} peça(s) fora da nota.`}
+                </p>
+              )}
+              {d.pedido?.conferencia && (d.pedido.conferencia.qtdFaltando > 0 || d.pedido.conferencia.qtdSobrando > 0) && (
+                <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 ring-1 ring-amber-200">
+                  Conferência do pedido: {d.pedido.conferencia.qtdConferida} de {d.pedido.conferencia.qtdPedido} peça(s) · {d.pedido.conferencia.qtdFaltando} faltando · {d.pedido.conferencia.qtdSobrando} sobrando
+                </p>
+              )}
+              {d.pedido?.trocas?.length > 0 && (
+                <p className="mt-2 rounded-lg bg-sky-50 px-2 py-1.5 text-[11px] text-sky-800 ring-1 ring-sky-200">
+                  <b>Trocas no faturamento:</b> {d.pedido.trocas.map((t) => `${t.quantidade}x ${t.de} → ${t.para}`).join(' · ')}
+                </p>
+              )}
+            </Secao>
+
+            {/* TOTVS (enquanto existir) */}
               {d.totvsEspelho && (
                 <Secao titulo="TOTVS (enquanto estiver ligado)" icone={ListMagnifyingGlass}>
                   <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
@@ -1244,12 +1440,12 @@ function DetalheTransacao({ id, onFechar, onAlterada }) {
                   <p className="mt-2 text-[10.5px] text-gray-400">Só informativo: a transação vale pelo HeadCoach.</p>
                 </Secao>
               )}
-            </div>
           </div>
         )}
       </div>
       {gerandoDevolucao && d && <GerarDevolucaoModal d={d} onFechar={() => setGerandoDevolucao(false)} onFeito={onAlterada} />}
       {trocandoVendedor && d && <TrocarVendedorModal d={d} onFechar={() => setTrocandoVendedor(false)} onFeito={vendedorTrocado} />}
+      {alterandoPagamento && d && <AlterarPagamentoModal d={d} onFechar={() => setAlterandoPagamento(false)} onFeito={pagamentoCorrigido} />}
     </div>
   );
 }

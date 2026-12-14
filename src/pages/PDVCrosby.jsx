@@ -65,7 +65,7 @@ import {
   LockOpen,
   Ticket,
 } from '@phosphor-icons/react';
-import { lerCaixa, CaixaCard, CaixaFechadoModal } from '../components/hc/CaixaHeadcoach';
+import { lerCaixa, CaixaCard, CaixaFechadoModal, CaixaDinheiro } from '../components/hc/CaixaHeadcoach';
 import { API_BASE_URL } from '../config/constants';
 import useRfidReader from '../hooks/useRfidReader';
 import LeitorRfidPotencia from '../components/LeitorRfidPotencia';
@@ -2517,6 +2517,8 @@ const PDVCrosby = () => {
             tipoVenda && branch && <span className="text-[11px] text-rose-600">Empresa {branch} sem operação configurada para este tipo.</span>
           )}
           <div className="flex-1" />
+          {/* dinheiro do caixa agora; clicar lança retirada ou suprimento (14/12/2026) */}
+          {branch && <CaixaDinheiro sit={caixaSit} onMudou={carregarCaixa} />}
           <button
             onClick={() => (branch ? setShowMovimento(true) : showToast('erro', 'Escolha a empresa'))}
             className="h-9 px-2.5 rounded-lg text-xs font-semibold text-[#000638] bg-white ring-1 ring-gray-200 shadow-sm hover:bg-gray-50 inline-flex items-center gap-1"

@@ -7,17 +7,18 @@
 // ============================================================================
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Lock, LockOpen, Spinner } from '@phosphor-icons/react';
+import { Lock, LockOpen, Spinner, Money, X } from '@phosphor-icons/react';
 import { apiJson } from '../../utils/apiAuth';
 
 // Situação do caixa (HEADCOACH › Caixa) da empresa da venda.
-// { aberto, id, desde, por, data, hoje, dataAtrasada, fundoSugerido } | { erro } | null
+// { aberto, id, desde, por, data, hoje, dataAtrasada, fundoSugerido, dinheiro } | { erro } | null
 export async function lerCaixa(branch) {
   try {
     const j = await apiJson(`/api/hc/caixa/situacao?empresa=${encodeURIComponent(branch)}`, { timeoutMs: 20000 });
     const d = j.data || {};
     const c = d.caixa?.caixa || null;
-    return { aberto: !!c, id: c?.id, desde: c?.aberto_em, por: c?.aberto_por, data: d.dataCaixa, hoje: d.hoje, dataAtrasada: !!d.dataAtrasada, fundoSugerido: d.fundoSugerido };
+    // dinheiro: quanto deve ter na gaveta agora (fundo + vendas em dinheiro + suprimentos − retiradas)
+    return { aberto: !!c, id: c?.id, desde: c?.aberto_em, por: c?.aberto_por, data: d.dataCaixa, hoje: d.hoje, dataAtrasada: !!d.dataAtrasada, fundoSugerido: d.fundoSugerido, dinheiro: c ? d.caixa?.dinheiro || null : null };
   } catch (e) {
     return { erro: e.message };
   }
@@ -153,5 +154,132 @@ export function CaixaFechadoModal({ branch, sit, temItens, onAberto, onCancelar 
         </div>
       </div>
     </div>
+  );
+}
+
+// Dinheiro do caixa no PDV (Yago, 14/12/2026): mostra quanto deve ter na gaveta
+// agora e, ao clicar, lança RETIRADA ou SUPRIMENTO sem sair da venda
+// (POST /api/hc/caixa/:id/movimentos — a retirada pede a senha de quem está logado).
+const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const numero = (v) => Math.round((Number(String(v ?? '').replace(/\./g, '').replace(',', '.')) || 0) * 100) / 100;
+
+export function CaixaDinheiro({ sit, onMudou }) {
+  const [aberto, setAberto] = useState(false);
+  const [tipo, setTipo] = useState('retirada');
+  const [valor, setValor] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [senha, setSenha] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [erro, setErro] = useState('');
+  const [feito, setFeito] = useState('');
+  if (!sit || sit.erro || !sit.aberto || !sit.dinheiro) return null;
+  const din = sit.dinheiro;
+  const v = numero(valor);
+  const pode = !busy && v > 0 && motivo.trim().length >= 3 && (tipo === 'suprimento' || !!senha);
+  const abrir = () => {
+    setTipo('retirada');
+    setValor('');
+    setMotivo('');
+    setSenha('');
+    setErro('');
+    setFeito('');
+    setAberto(true);
+  };
+  const lancar = async (e) => {
+    e?.preventDefault?.();
+    if (!pode) return;
+    setBusy(true);
+    setErro('');
+    try {
+      await apiJson(`/api/hc/caixa/${sit.id}/movimentos`, { method: 'POST', body: { tipo, valor: v, motivo: motivo.trim(), ...(tipo === 'retirada' ? { senha } : {}) } });
+      setFeito(`${tipo === 'retirada' ? 'Retirada' : 'Suprimento'} de ${brl(v)} lançado.`);
+      setValor('');
+      setMotivo('');
+      setSenha('');
+      await onMudou?.();
+    } catch (er) {
+      setErro(er.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const campo = 'mb-0 mt-1 h-10 w-full rounded-lg border border-gray-300 bg-white px-2.5 text-sm text-[#000638] focus:outline-none focus:ring-2 focus:ring-[#000638]/30';
+  const rotulo = 'mt-3 block text-[10.5px] font-semibold uppercase tracking-wide text-gray-500';
+  return (
+    <>
+      <button
+        type="button"
+        data-caixa-dinheiro
+        onClick={abrir}
+        title={`Dinheiro no caixa #${sit.id}: fundo ${brl(din.fundo)} + vendas em dinheiro ${brl(din.vendas)} + suprimentos ${brl(din.suprimentos)} − retiradas ${brl(din.retiradas)} — clique para fazer retirada ou suprimento`}
+        className="h-9 shrink-0 rounded-lg bg-white px-2.5 text-xs font-semibold text-[#000638] shadow-sm ring-1 ring-gray-200 hover:bg-gray-50 inline-flex items-center gap-1.5"
+      >
+        <Money size={15} weight="bold" className="text-emerald-600" />
+        <span className="text-gray-500">Caixa</span>
+        <b className="tabular-nums">{brl(din.esperado)}</b>
+      </button>
+      {aberto && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4" onMouseDown={(e) => e.target === e.currentTarget && !busy && setAberto(false)}>
+          <form onSubmit={lancar} data-caixa-movimento className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-start gap-2.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <Money size={20} weight="fill" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-lg font-bold leading-tight text-[#000638]">Dinheiro do caixa</h3>
+                <p className="text-xs text-gray-500">
+                  Caixa #{sit.id} · data de caixa {dataBR(sit.data)}
+                </p>
+              </div>
+              <button type="button" onClick={() => setAberto(false)} disabled={busy} title="Fechar" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-gray-500 ring-1 ring-gray-200 hover:bg-gray-100">
+                <X size={15} weight="bold" />
+              </button>
+            </div>
+            <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-gray-700 ring-1 ring-gray-200">
+              <p className="flex items-baseline justify-between">
+                <span>Deve ter no caixa agora</span>
+                <b className="text-lg tabular-nums text-[#000638]">{brl(din.esperado)}</b>
+              </p>
+              <p className="mt-1 text-[10.5px] text-gray-500">
+                fundo {brl(din.fundo)} + vendas em dinheiro {brl(din.vendas)} + suprimentos {brl(din.suprimentos)} − retiradas {brl(din.retiradas)}
+              </p>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {[
+                ['retirada', 'Retirada'],
+                ['suprimento', 'Suprimento'],
+              ].map(([k, n]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => {
+                    setTipo(k);
+                    setErro('');
+                  }}
+                  className={`h-9 rounded-lg text-xs font-bold ${tipo === k ? 'bg-[#000638] text-white' : 'bg-white text-[#000638] ring-1 ring-gray-300 hover:bg-gray-50'}`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+            <label className={rotulo}>Valor</label>
+            <input autoFocus inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="0,00" className={`${campo} text-base font-bold tabular-nums`} />
+            <label className={rotulo}>Motivo</label>
+            <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder={tipo === 'retirada' ? 'Ex.: sangria, depósito no banco' : 'Ex.: troco'} className={campo} />
+            {tipo === 'retirada' && (
+              <>
+                <label className={rotulo}>Sua senha do HeadCoach</label>
+                <input type="password" autoComplete="off" value={senha} onChange={(e) => setSenha(e.target.value)} className={campo} />
+              </>
+            )}
+            {erro && <p className="mt-3 rounded-lg bg-rose-50 px-2.5 py-2 text-xs text-rose-700 ring-1 ring-rose-200">{erro}</p>}
+            {feito && <p className="mt-3 rounded-lg bg-emerald-50 px-2.5 py-2 text-xs text-emerald-800 ring-1 ring-emerald-200">{feito}</p>}
+            <button type="submit" disabled={!pode} className="mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[#000638] text-sm font-bold text-white hover:bg-[#000638]/90 disabled:opacity-40">
+              {busy && <Spinner size={15} className="animate-spin" />} Lançar {tipo === 'retirada' ? 'retirada' : 'suprimento'}
+            </button>
+          </form>
+        </div>
+      )}
+    </>
   );
 }
