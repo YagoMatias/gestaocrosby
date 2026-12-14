@@ -13,7 +13,15 @@ import { useAuth } from '../components/AuthContext';
 import useClassificacoesInadimplentes from '../hooks/useClassificacoesInadimplentes';
 import { supabase, supabaseAdmin } from '../lib/supabase';
 import PageTitle from '../components/ui/PageTitle';
-import { TotvsURL } from '../config/constants';
+import { TotvsURL, API_BASE_URL } from '../config/constants';
+// Títulos do Contas a Receber HC (mesmas respostas do TOTVS, com as baixas do
+// HeadCoach) e saldo em aberto no lugar do valor cheio — igual à Inadimplência
+// MTM (Yago, 14/12/2026). O valor original fica em vl_fatura_original.
+const HC_CR_TITULOS = `${API_BASE_URL}/api/hc-cr/titulos`;
+const emAberto = (t) => {
+  const saldo = t?.vl_saldo != null && t.vl_saldo !== '' ? parseFloat(t.vl_saldo) : NaN;
+  return Number.isFinite(saldo) ? { ...t, vl_fatura_original: t.vl_fatura, vl_fatura: saldo } : t;
+};
 import Notification from '../components/ui/Notification';
 import {
   Card,
@@ -789,17 +797,15 @@ Crosby`;
           modo: 'vencimento',
           situacao: '1',
           status,
-          branches: codigosFiliais.join(','),
+          cd_empresa: codigosFiliais.join(','),
         });
-        const resp = await fetch(
-          `${TotvsURL}accounts-receivable/filter?${params.toString()}`,
-        );
+        const resp = await fetch(`${HC_CR_TITULOS}?${params.toString()}`);
         if (!resp.ok) {
           const errData = await resp.json().catch(() => ({}));
           throw new Error(errData.message || `Erro HTTP ${resp.status}`);
         }
         const result = await resp.json();
-        return result.data?.items || [];
+        return (result.data?.items || []).map(emAberto);
       };
 
       console.log('🔍 Buscando faturas das filiais via TOTVS...');
@@ -2060,12 +2066,10 @@ Crosby`;
         cd_cliente: String(cliente.cd_cliente),
       });
 
-      const response = await fetch(
-        `${TotvsURL}accounts-receivable/filter?${params.toString()}`,
-      );
+      const response = await fetch(`${HC_CR_TITULOS}?${params.toString()}`);
       if (response.ok) {
         const result = await response.json();
-        const items = result.data?.items || [];
+        const items = (result.data?.items || []).map(emAberto);
         // Filtrar apenas faturas (tp_documento = 1)
         const faturas = items.filter(
           (item) => item.tp_documento === 1 || item.tp_documento === '1',
