@@ -642,6 +642,328 @@ function EtapasTitulos({ quadro, onAbrir }) {
 }
 
 // ─── PÁGINA ──────────────────────────────────────────────────────────────────
+// ─── SITUAÇÃO POR CLIENTE (Yago, 14/12/2026) ─────────────────────────────────
+// A lista para ligar: um cliente por linha com vencido, a vencer, limite, situação,
+// bloqueio em um clique e o que foi feito na ligação. Ordem = padrão de ligação:
+// inadimplente → vencido → em dia; quem nunca teve contato primeiro; maior valor primeiro.
+const SITUACAO = {
+  inadimplente: { nome: 'Inadimplente', cls: 'bg-rose-100 text-rose-800 ring-rose-200' },
+  vencido: { nome: 'Vencido', cls: 'bg-amber-100 text-amber-800 ring-amber-200' },
+  em_dia: { nome: 'Em dia', cls: 'bg-emerald-100 text-emerald-800 ring-emerald-200' },
+};
+const foneBonito = (n) => {
+  const d = String(n || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return d || '—';
+};
+const quando = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+
+// Janela dos vencidos do cliente (Yago, 14/12/2026): cada boleto vencido, do mais antigo ao
+// mais novo, com a data, o valor sem juros e com juros, e a soma.
+function VencidosDoCliente({ cliente, onFechar }) {
+  const [titulos, setTitulos] = useState(null);
+  const [erro, setErro] = useState('');
+  useEffect(() => {
+    apiJson(`/api/hc/esteira-cobranca/cliente/${cliente.code}`, { timeoutMs: 120000 })
+      .then((j) => setTitulos((j.data.abertos || []).filter((t) => t.vencido).sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)))))
+      .catch((e) => setErro(e.message));
+  }, [cliente.code]);
+  const semJuros = (titulos || []).reduce((s, t) => s + Number(t.saldo || 0), 0);
+  const comJuros = (titulos || []).reduce((s, t) => s + Number(t.saldoComJuros ?? t.saldo ?? 0), 0);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center whitespace-normal bg-black/40 p-3 text-left font-normal text-gray-800" onClick={onFechar} data-vencidos-cliente>
+      <div className={`${card} max-h-[85vh] w-full max-w-xl overflow-hidden`} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-2 border-b border-gray-100 px-4 py-3">
+          <div>
+            <p className="text-sm font-bold text-[#000638]">{cliente.nome}</p>
+            <p className="text-[11px] text-gray-500">Boletos vencidos · código {cliente.code}</p>
+          </div>
+          <button type="button" onClick={onFechar} className="rounded-md p-1 text-gray-400 hover:bg-gray-100" title="Fechar">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="max-h-[60vh] overflow-y-auto">
+          {erro && <p className="px-4 py-6 text-sm text-rose-700">{erro}</p>}
+          {!erro && !titulos && (
+            <p className="flex items-center justify-center gap-2 px-4 py-8 text-sm text-gray-500">
+              <Spinner size={16} className="animate-spin" /> Carregando...
+            </p>
+          )}
+          {titulos && (
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-3 py-2">Vencimento</th>
+                  <th className="px-3 py-2">Boleto</th>
+                  <th className="px-3 py-2 text-right">Dias</th>
+                  <th className="px-3 py-2 text-right">Sem juros</th>
+                  <th className="px-3 py-2 text-right">Com juros</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {!titulos.length && (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-6 text-center text-gray-400">
+                      Nenhum boleto vencido.
+                    </td>
+                  </tr>
+                )}
+                {titulos.map((t) => (
+                  <tr key={t.titulo}>
+                    <td className="px-3 py-1.5 font-semibold tabular-nums">{fmtData(t.vencimento)}</td>
+                    <td className="px-3 py-1.5 tabular-nums text-gray-600">{t.titulo}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-gray-500">{t.dias}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{fmtBRL(t.saldo)}</td>
+                    <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-rose-700">{fmtBRL(t.saldoComJuros ?? t.saldo)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              {titulos.length > 0 && (
+                <tfoot className="bg-gray-50 text-xs font-bold">
+                  <tr>
+                    <td className="px-3 py-2" colSpan={3}>
+                      Total · {fmtInt(titulos.length)} boleto(s)
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{fmtBRL(semJuros)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-rose-700">{fmtBRL(comJuros)}</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LinhaSituacao({ c, onAbrir, onMudou }) {
+  const [verVencidos, setVerVencidos] = useState(false);
+  const [texto, setTexto] = useState('');
+  const [salvando, setSalvando] = useState('');
+  const [erro, setErro] = useState('');
+  const s = SITUACAO[c.situacao] || SITUACAO.em_dia;
+  const alternarBloqueio = async () => {
+    setSalvando('bloqueio');
+    setErro('');
+    try {
+      const j = await apiJson(`/api/hc/esteira-cobranca/cliente/${c.code}/bloqueio`, { method: 'PUT', body: { bloqueado: !c.bloqueado } });
+      onMudou(c.code, { bloqueado: j.data.bloqueado, bloqueadoPor: j.data.bloqueadoPor || null, bloqueadoEm: j.data.bloqueadoEm || null });
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setSalvando('');
+    }
+  };
+  const anotar = async (ev) => {
+    ev?.preventDefault();
+    if (!texto.trim()) return;
+    setSalvando('nota');
+    setErro('');
+    try {
+      const j = await apiJson(`/api/hc/esteira-cobranca/cliente/${c.code}/anotacoes`, { method: 'POST', body: { texto } });
+      onMudou(c.code, { ultimaAnotacao: { texto: j.data.texto, por: j.data.por, em: j.data.criado_em } });
+      setTexto('');
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setSalvando('');
+    }
+  };
+  return (
+    <tr className={`align-middle ${c.bloqueado ? 'bg-rose-50/40' : ''}`} data-situacao-cliente={c.code}>
+      <td className="max-w-[300px] px-2 py-1" title={`código ${c.code}${c.cidade ? ` · ${c.cidade}` : ''}`}>
+        <button type="button" onClick={() => onAbrir(c.code)} className="block max-w-full truncate text-left font-semibold text-[#000638] hover:underline">
+          {c.nome} <span className="font-normal text-[10px] text-gray-400">{c.code}</span>
+        </button>
+      </td>
+      <td className="whitespace-nowrap px-2 py-1">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="tabular-nums text-gray-700">{foneBonito(c.whatsapp)}</span>
+          {c.whatsapp && (
+            <a href={zap(c.whatsapp)} target="_blank" rel="noreferrer" title="Abrir o WhatsApp" className="inline-flex rounded-md bg-emerald-500 p-1 text-white hover:bg-emerald-600">
+              <WhatsappLogo size={13} weight="fill" />
+            </a>
+          )}
+        </span>
+      </td>
+      <td className="whitespace-nowrap px-2 py-1 text-right font-semibold tabular-nums text-rose-700">
+        {c.vencido > 0 ? (
+          <button type="button" onClick={() => setVerVencidos(true)} title="Ver os boletos vencidos (com juros e multa da Pagar.me)" className="tabular-nums underline decoration-dotted underline-offset-2 hover:text-rose-900">
+            {fmtBRL(c.vencidoComJuros ?? c.vencido)}
+          </button>
+        ) : (
+          '—'
+        )}
+        {verVencidos && <VencidosDoCliente cliente={c} onFechar={() => setVerVencidos(false)} />}
+      </td>
+      <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums text-sky-700">{c.aVencer > 0 ? fmtBRL(c.aVencer) : '—'}</td>
+      <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums text-gray-700">{c.limite == null ? <span className="whitespace-nowrap text-gray-400">sem limite</span> : fmtBRL(c.limite)}</td>
+      <td className="px-2 py-1">
+        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold ring-1 ${s.cls}`}>{s.nome}</span>
+        {c.dias > 0 && <span className="ml-1 whitespace-nowrap text-[10px] text-gray-400">{c.dias} {c.dias === 1 ? 'dia' : 'dias'}</span>}
+      </td>
+      <td className="px-2 py-1">
+        <button
+          type="button"
+          onClick={alternarBloqueio}
+          disabled={salvando === 'bloqueio'}
+          title={c.bloqueado ? `Bloqueado${c.bloqueadoPor ? ` por ${c.bloqueadoPor}` : ''}${c.bloqueadoEm ? ` em ${quando(c.bloqueadoEm)}` : ''}. Clique para desbloquear.` : 'Clique para bloquear: o cliente não fatura em boleto.'}
+          className={`inline-flex h-7 w-24 items-center justify-center gap-1 rounded-lg text-[11px] font-bold ring-1 disabled:opacity-50 ${c.bloqueado ? 'bg-rose-600 text-white ring-rose-600 hover:bg-rose-700' : 'bg-white text-gray-700 ring-gray-300 hover:bg-gray-50'}`}
+        >
+          {salvando === 'bloqueio' ? <Spinner size={12} className="animate-spin" /> : <Prohibit size={12} weight="bold" />} {c.bloqueado ? 'Bloqueado' : 'Bloquear'}
+        </button>
+      </td>
+      <td className="w-[460px] max-w-[460px] px-2 py-1">
+        {/* uma linha só: última anotação · campo · salvar */}
+        <form onSubmit={anotar} className="m-0 flex items-center gap-1 !p-0">
+          {c.ultimaAnotacao ? (
+            <span className="min-w-0 flex-1 truncate text-[10.5px] text-gray-600" title={`${quando(c.ultimaAnotacao.em)} · ${c.ultimaAnotacao.por}: ${c.ultimaAnotacao.texto}`}>
+              <span className="text-gray-400">{quando(c.ultimaAnotacao.em)}:</span> {c.ultimaAnotacao.texto}
+            </span>
+          ) : (
+            <span className={`min-w-0 flex-1 truncate text-[10.5px] font-semibold ${c.situacao !== 'em_dia' ? 'text-amber-700' : 'text-gray-300'}`}>{c.situacao !== 'em_dia' ? 'Nunca teve contato' : '—'}</span>
+          )}
+          <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="O que foi feito na ligação" title={erro || ''} className={`mb-0 h-6 w-44 rounded-md border px-2 py-0 text-[11px] ${erro ? 'border-rose-400' : 'border-gray-300'}`} />
+          <button type="submit" disabled={!texto.trim() || salvando === 'nota'} className="h-6 rounded-md bg-[#000638] px-2 text-[11px] font-bold text-white disabled:opacity-40">
+            {salvando === 'nota' ? <Spinner size={12} className="animate-spin" /> : 'Salvar'}
+          </button>
+        </form>
+        {erro && <p className="truncate text-[10px] leading-tight text-rose-700">{erro}</p>}
+      </td>
+    </tr>
+  );
+}
+
+function SituacaoClientes({ empresasParam, onAbrir }) {
+  const [dados, setDados] = useState(null);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [filtro, setFiltro] = useState('ligar'); // ligar | inadimplente | vencido | em_dia | sem_contato | bloqueado | todos
+  const [canal, setCanal] = useState('');
+  const [texto, setTexto] = useState('');
+  const [pagina, setPagina] = useState(1);
+  useEffect(() => {
+    let vivo = true;
+    setCarregando(true);
+    setErro('');
+    apiJson(`/api/hc/esteira-cobranca/situacao?empresas=${empresasParam}`, { timeoutMs: 300000 })
+      .then((j) => vivo && setDados(j.data))
+      .catch((e) => vivo && setErro(e.message))
+      .finally(() => vivo && setCarregando(false));
+    return () => {
+      vivo = false;
+    };
+  }, [empresasParam]);
+  const onMudou = (code, patch) => setDados((d) => ({ ...d, clientes: d.clientes.map((c) => (c.code === code ? { ...c, ...patch } : c)) }));
+  const clientes = dados?.clientes || [];
+  const canais = useMemo(() => [...new Set(clientes.map((c) => c.canal))].sort((a, b) => ORDEM_CANAL.indexOf(a) - ORDEM_CANAL.indexOf(b)), [clientes]);
+  const q = texto.trim().toLowerCase();
+  // filtro de cima + busca (sem o canal): base do contador de clientes por canal
+  const doFiltro = useMemo(
+    () =>
+      clientes.filter((c) => {
+        if (q && !String(c.nome).toLowerCase().includes(q) && !String(c.code).includes(q) && !String(c.whatsapp || '').includes(q.replace(/\D/g, '') || '#')) return false;
+        if (filtro === 'ligar') return c.situacao !== 'em_dia';
+        if (filtro === 'sem_contato') return c.situacao !== 'em_dia' && !c.ultimaAnotacao;
+        if (filtro === 'bloqueado') return c.bloqueado;
+        if (filtro === 'todos') return true;
+        return c.situacao === filtro;
+      }),
+    [clientes, q, filtro],
+  );
+  const porCanal = useMemo(() => doFiltro.reduce((m, c) => m.set(c.canal, (m.get(c.canal) || 0) + 1), new Map()), [doFiltro]);
+  const linhas = useMemo(() => (canal ? doFiltro.filter((c) => c.canal === canal) : doFiltro), [doFiltro, canal]);
+  useEffect(() => setPagina(1), [filtro, canal, texto]);
+  const pag = linhas.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+  const totalPaginas = Math.ceil(linhas.length / POR_PAGINA);
+  if (carregando) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
+        <Spinner size={18} className="animate-spin" /> Carregando os clientes...
+      </div>
+    );
+  }
+  if (erro) return <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</div>;
+  if (!dados) return null;
+  const t = dados.totais;
+  const filtros = [
+    ['ligar', 'Para ligar', t.vencido + t.inadimplente],
+    ['sem_contato', 'Nunca teve contato', t.semContato],
+    ['inadimplente', 'Inadimplente', t.inadimplente],
+    ['vencido', 'Vencido', t.vencido],
+    ['em_dia', 'Em dia', t.em_dia],
+    ['bloqueado', 'Bloqueados', clientes.filter((c) => c.bloqueado).length],
+    ['todos', 'Todos', t.clientes],
+  ];
+  return (
+    <div className="space-y-2" data-situacao>
+      {dados.migracaoPendente && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Bloqueio e anotações ainda não estão ativos no banco (falta rodar a migração).</div>}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {filtros.map(([k, nome, n]) => (
+          <button key={k} type="button" onClick={() => setFiltro(k)} className={chip(filtro === k)}>
+            {nome} <span className={filtro === k ? 'text-white/80' : 'text-gray-400'}>{fmtInt(n)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="cliente, código ou telefone" className="mb-0 h-8 w-56 rounded-md border border-gray-300 px-2 py-0 text-xs" />
+        {['', ...canais].map((cn) => (
+          <button key={cn || 'todos'} type="button" onClick={() => setCanal(cn)} className={chip(canal === cn)}>
+            {cn ? NOME_CANAL[cn] || cn : 'Todos os canais'} <span className={canal === cn ? 'text-white/80' : 'text-gray-400'}>{fmtInt(cn ? porCanal.get(cn) || 0 : doFiltro.length)}</span>
+          </button>
+        ))}
+      </div>
+      <div className={`${card} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1150px] text-xs">
+            <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+              <tr>
+                <th className="px-2 py-2">Cliente</th>
+                <th className="px-2 py-2">Telefone</th>
+                <th className="px-2 py-2 text-right">Vencido</th>
+                <th className="px-2 py-2 text-right">A vencer</th>
+                <th className="px-2 py-2 text-right">Limite</th>
+                <th className="px-2 py-2">Situação</th>
+                <th className="px-2 py-2">Bloqueio</th>
+                <th className="px-2 py-2">O que foi feito na ligação</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {!pag.length && (
+                <tr>
+                  <td colSpan={8} className="px-3 py-10 text-center text-gray-400">
+                    Nenhum cliente.
+                  </td>
+                </tr>
+              )}
+              {pag.map((c) => (
+                <LinhaSituacao key={c.code} c={c} onAbrir={onAbrir} onMudou={onMudou} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {totalPaginas > 1 && (
+          <div className="flex items-center justify-between border-t border-gray-100 px-3 py-2 text-xs text-gray-500">
+            <span>
+              {fmtInt(linhas.length)} clientes · página {pagina} de {totalPaginas}
+            </span>
+            <span className="inline-flex gap-1">
+              <button type="button" disabled={pagina <= 1} onClick={() => setPagina((p) => p - 1)} className="rounded-md px-2 py-1 ring-1 ring-gray-300 disabled:opacity-40">
+                <CaretLeft size={12} />
+              </button>
+              <button type="button" disabled={pagina >= totalPaginas} onClick={() => setPagina((p) => p + 1)} className="rounded-md px-2 py-1 ring-1 ring-gray-300 disabled:opacity-40">
+                <CaretRight size={12} />
+              </button>
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function HcEsteiraCobranca() {
   const hoje = hojeIso();
   const [empresas, setEmpresas] = useState([]);
@@ -651,8 +973,9 @@ export default function HcEsteiraCobranca() {
   const [historico, setHistorico] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
-  const [aba, setAba] = useState('quadro'); // quadro | resultados | etapas
+  const [aba, setAba] = useState('situacao'); // situacao | quadro | resultados | etapas
   const [clienteAberto, setClienteAberto] = useState(null);
+  const [empresasBuscadas, setEmpresasBuscadas] = useState('');
 
   useEffect(() => {
     apiJson('/api/hc/contas-receber/empresas')
@@ -681,6 +1004,7 @@ export default function HcEsteiraCobranca() {
         apiJson('/api/hc/inadimplencia/historico').catch(() => ({ data: [] })),
       ]);
       setQuadro(jq.data);
+      setEmpresasBuscadas(emp);
       setPeriodo(ji.data);
       setHistorico(Array.isArray(jh.data) ? jh.data : jh.data?.historico || jh.data?.dias || []);
     } catch (e2) {
@@ -731,6 +1055,7 @@ export default function HcEsteiraCobranca() {
           <>
             <div className="flex gap-1 border-b border-gray-200" data-abas>
               {[
+                ['situacao', 'Situação por Cliente', Phone],
                 ['quadro', 'Esteira Por Cliente', Kanban],
                 ['resultados', 'Resultados', ChartBar],
                 ['etapas', 'Etapas e Títulos', ListBullets],
@@ -741,6 +1066,7 @@ export default function HcEsteiraCobranca() {
               ))}
             </div>
 
+            {aba === 'situacao' && <SituacaoClientes empresasParam={empresasBuscadas} onAbrir={setClienteAberto} />}
             {aba === 'quadro' && <Quadro dados={quadro} onAbrir={setClienteAberto} />}
             {aba === 'resultados' && (
               <>
