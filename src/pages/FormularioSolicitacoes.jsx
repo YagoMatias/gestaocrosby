@@ -499,6 +499,30 @@ const FormularioSolicitacoes = ({ embutido = false, inicial = null, onCriada = n
   const [centroCustoUnico, setCentroCustoUnico] = useState('');
   const [rateioUnico, setRateioUnico] = useState('100');
   const [valorUnico, setValorUnico] = useState('');
+  // RATEIO ENTRE CENTROS DE CUSTO (Yago, 14/12/2026): a mesma despesa dividida
+  // em vários centros de custo, como no pagamento de RH. Vai para a duplicata do
+  // Contas a Pagar HC como rateio (payload_totvs.installments[].expenses).
+  const [rateioMulti, setRateioMulti] = useState(false);
+  const [rateioCentros, setRateioCentros] = useState([]); // [{ cc, pct }]
+  const somaRateioCentros = rateioCentros.reduce((t, r) => t + (parseFloat(r.pct) || 0), 0);
+  const alterarRateioMulti = (ligar) => {
+    setRateioMulti(ligar);
+    if (ligar) {
+      setRateioCentros([
+        { cc: centroCustoUnico || '', pct: '50' },
+        { cc: '', pct: '50' },
+      ]);
+    } else {
+      setCentroCustoUnico(rateioCentros[0]?.cc || centroCustoUnico);
+      setRateioUnico('100');
+      setRateioCentros([]);
+    }
+  };
+  const mudarLinhaRateio = (i, campos) =>
+    setRateioCentros((l) => l.map((r, j) => (j === i ? { ...r, ...campos } : r)));
+  const tirarLinhaRateio = (i) => setRateioCentros((l) => l.filter((_, j) => j !== i));
+  const addLinhaRateio = () =>
+    setRateioCentros((l) => [...l, { cc: '', pct: Math.max(0, 100 - l.reduce((t, r) => t + (parseFloat(r.pct) || 0), 0)).toFixed(2).replace(/[.]00$/, '') }]);
   // Parcelamento opcional (pagamento/reembolso): lista de { dueDate, valor }.
   // Vazio = à vista (1 parcela com dtVencimentoUnica/valorUnico).
   const [parcelasSimples, setParcelasSimples] = useState([]);
@@ -651,6 +675,7 @@ const FormularioSolicitacoes = ({ embutido = false, inicial = null, onCriada = n
   // PATRIMONIO: sem filial/centro de custo no formulário; PRODUTO vai para a
   // conciliação com o extrato em vez da aprovação.
   const isPatrimonio = setor === 'PATRIMONIO';
+  const usaRateioMulti = rateioMulti && !isPatrimonio;
   const isPatrimonioProduto = isPatrimonio && produtoServico === 'PRODUTO';
 
   useEffect(() => {
@@ -859,6 +884,8 @@ const FormularioSolicitacoes = ({ embutido = false, inicial = null, onCriada = n
     setDespesaUnicaCode('');
     setCentroCustoUnico('');
     setRateioUnico('100');
+    setRateioMulti(false);
+    setRateioCentros([]);
     setValorUnico('');
     setComprovanteGestorFile(null);
     setComprovanteGestorPreview('');
@@ -1175,14 +1202,31 @@ const FormularioSolicitacoes = ({ embutido = false, inicial = null, onCriada = n
         return 'A data de vencimento deve ser posterior a hoje.';
       if (!despesaUnicaCode || isNaN(parseInt(despesaUnicaCode)))
         return 'Selecione a despesa.';
-      if (
-        !isPatrimonio &&
-        (!centroCustoUnico || isNaN(parseInt(centroCustoUnico)))
-      )
-        return 'Selecione o centro de custo.';
-      const rateioNum = parseFloat(rateioUnico);
-      if (isNaN(rateioNum) || rateioNum <= 0 || rateioNum > 100)
-        return 'Informe o rateio (1–100%).';
+      if (usaRateioMulti) {
+        if (rateioCentros.length < 2)
+          return 'Rateio entre centros de custo: informe pelo menos 2 centros (ou desmarque o rateio).';
+        const vistos = new Set();
+        for (let i = 0; i < rateioCentros.length; i++) {
+          const r = rateioCentros[i];
+          const pref = `Rateio, linha ${i + 1}: `;
+          if (!r.cc || isNaN(parseInt(r.cc))) return pref + 'selecione o centro de custo.';
+          if (vistos.has(r.cc)) return pref + 'centro de custo repetido.';
+          vistos.add(r.cc);
+          const pct = parseFloat(r.pct);
+          if (isNaN(pct) || pct <= 0) return pref + 'informe o percentual.';
+        }
+        if (Math.abs(somaRateioCentros - 100) > 0.01)
+          return `O rateio entre os centros de custo deve somar 100% (atual: ${somaRateioCentros.toFixed(2)}%).`;
+      } else {
+        if (
+          !isPatrimonio &&
+          (!centroCustoUnico || isNaN(parseInt(centroCustoUnico)))
+        )
+          return 'Selecione o centro de custo.';
+        const rateioNum = parseFloat(rateioUnico);
+        if (isNaN(rateioNum) || rateioNum <= 0 || rateioNum > 100)
+          return 'Informe o rateio (1–100%).';
+      }
       if (!valorUnico || parseFloat(valorUnico) <= 0)
         return 'Informe o valor da solicitação.';
       if (parcelasSimples.length > 1) {
@@ -1409,25 +1453,35 @@ const FormularioSolicitacoes = ({ embutido = false, inicial = null, onCriada = n
           ? parseInt(PATRIMONIO_PADRAO.centroCusto)
           : parseInt(centroCustoUnico) || null;
         insertData.rateio_percentual = parseFloat(rateioUnico) || null;
+        if (usaRateioMulti) {
+          // colunas simples ficam com o 1º centro; o rateio inteiro vai nas parcelas
+          insertData.cost_center_code = parseInt(rateioCentros[0].cc) || null;
+          insertData.rateio_percentual = parseFloat(rateioCentros[0].pct) || null;
+        }
         insertData.valor_total = parseFloat(valorUnico) || null;
         if (tipo === 'pagamento' && imagensUrls.length) {
           insertData.imagens_exemplo_urls = imagensUrls; // reusa coluna para NFs
         }
         // Parcelado: grava todas as parcelas em payload_totvs.installments
         // (duplicateCode fica null — o financeiro gera depois).
+        const expenses = !(despesaUnicaCode && parseInt(despesaUnicaCode))
+          ? []
+          : usaRateioMulti
+            ? rateioCentros.map((r) => ({
+                expenseCode: parseInt(despesaUnicaCode),
+                costCenterCode: parseInt(r.cc),
+                proratedPercentage: parseFloat(r.pct) || 0,
+              }))
+            : [
+                {
+                  expenseCode: parseInt(despesaUnicaCode),
+                  costCenterCode: isPatrimonio
+                    ? parseInt(PATRIMONIO_PADRAO.centroCusto)
+                    : parseInt(centroCustoUnico) || null,
+                  proratedPercentage: parseFloat(rateioUnico) || 100,
+                },
+              ];
         if (parcelasSimples.length > 1) {
-          const expenses =
-            despesaUnicaCode && parseInt(despesaUnicaCode)
-              ? [
-                  {
-                    expenseCode: parseInt(despesaUnicaCode),
-                    costCenterCode: isPatrimonio
-                      ? parseInt(PATRIMONIO_PADRAO.centroCusto)
-                      : parseInt(centroCustoUnico) || null,
-                    proratedPercentage: parseFloat(rateioUnico) || 100,
-                  },
-                ]
-              : [];
           insertData.dt_vencimento = toIsoDateTime(parcelasSimples[0].dueDate);
           insertData.valor_total = somaParcelasSimples;
           insertData.payload_totvs = {
@@ -1443,6 +1497,24 @@ const FormularioSolicitacoes = ({ embutido = false, inicial = null, onCriada = n
               duplicateValue: parseFloat(p.valor) || 0,
               expenses,
             })),
+          };
+        } else if (usaRateioMulti) {
+          // à vista com rateio: uma parcela levando os centros de custo
+          insertData.payload_totvs = {
+            branchCnpj: onlyDigits(empresaSelecionada.cnpj),
+            supplierCpfCnpj: onlyDigits(fornecedorCpfCnpj),
+            duplicateCode: null,
+            installments: [
+              {
+                installmentCode: 1,
+                bearerCode: null,
+                issueDate: dtEmissaoUnica ? toIsoDateTime(dtEmissaoUnica) : null,
+                dueDate: toIsoDateTime(dtVencimentoUnica),
+                arrivalDate: null,
+                duplicateValue: parseFloat(valorUnico) || 0,
+                expenses,
+              },
+            ],
           };
         }
       }
@@ -2297,6 +2369,110 @@ const FormularioSolicitacoes = ({ embutido = false, inicial = null, onCriada = n
               </div>
 
               {!isPatrimonio && (
+                <label className="flex items-center gap-2 text-xs font-bold text-[#000638] cursor-pointer select-none w-fit">
+                  <input
+                    type="checkbox"
+                    checked={rateioMulti}
+                    onChange={(e) => alterarRateioMulti(e.target.checked)}
+                    className="w-4 h-4 cursor-pointer accent-[#000638]"
+                  />
+                  Ratear a despesa entre mais de um centro de custo
+                </label>
+              )}
+
+              {usaRateioMulti && (
+                <div className="space-y-2 rounded-lg border-2 border-dashed border-gray-200 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#000638] uppercase tracking-wide">
+                      Centros de Custo / Rateio *
+                    </span>
+                    <button
+                      type="button"
+                      onClick={addLinhaRateio}
+                      className="flex items-center gap-1 text-[11px] font-bold text-[#000638] hover:text-[#fe0000] transition-colors"
+                    >
+                      <Plus size={12} weight="bold" />
+                      Add C.Custo
+                    </button>
+                  </div>
+                  {rateioCentros.map((r, i) => {
+                    const total = parseFloat(valorUnico);
+                    const pct = parseFloat(r.pct);
+                    const valorLinha = !isNaN(pct) && !isNaN(total) && total > 0 ? ((total * pct) / 100).toFixed(2) : '';
+                    return (
+                      <div key={i} className="grid grid-cols-[1.6fr_0.8fr_1fr_auto] gap-2 items-end">
+                        <div>
+                          {i === 0 && <p className="text-[10px] text-gray-500 mb-0.5">Centro de Custo</p>}
+                          <select
+                            value={r.cc}
+                            onChange={(e) => mudarLinhaRateio(i, { cc: e.target.value })}
+                            className="w-full border-2 border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-[#000638] transition-colors bg-white"
+                          >
+                            <option value="">Selecione...</option>
+                            {CENTROS_CUSTO_OPTIONS.map(([code, name]) => (
+                              <option key={code} value={code}>
+                                {code} — {name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          {i === 0 && <p className="text-[10px] text-gray-500 mb-0.5">%</p>}
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            max="100"
+                            value={r.pct}
+                            onChange={(e) => mudarLinhaRateio(i, { pct: e.target.value })}
+                            className="w-full border-2 border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-[#000638] transition-colors"
+                          />
+                        </div>
+                        <div>
+                          {i === 0 && <p className="text-[10px] text-gray-500 mb-0.5">Valor rateado (R$)</p>}
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            placeholder="auto"
+                            value={valorLinha}
+                            onChange={(e) => {
+                              const v = parseFloat(e.target.value);
+                              if (!isNaN(v) && !isNaN(total) && total > 0)
+                                mudarLinhaRateio(i, { pct: ((v / total) * 100).toFixed(4) });
+                            }}
+                            className="w-full border-2 border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:border-[#000638] transition-colors"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => tirarLinhaRateio(i)}
+                          disabled={rateioCentros.length <= 2}
+                          title={rateioCentros.length <= 2 ? 'O rateio precisa de pelo menos 2 centros de custo' : 'Tirar este centro de custo'}
+                          className="mb-2 text-gray-400 hover:text-[#fe0000] disabled:opacity-30 disabled:hover:text-gray-400"
+                        >
+                          <Trash size={16} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {(() => {
+                    const total = parseFloat(valorUnico);
+                    const ok = Math.abs(somaRateioCentros - 100) <= 0.01;
+                    return (
+                      <p className={`text-[11px] font-bold ${ok ? 'text-emerald-700' : 'text-[#fe0000]'}`}>
+                        Total do rateio: {somaRateioCentros.toFixed(2)}%
+                        {!isNaN(total) && total > 0
+                          ? ` = ${((total * somaRateioCentros) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} de ${total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`
+                          : ''}
+                        {ok ? '' : ' — precisa somar 100%'}
+                      </p>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {!isPatrimonio && !usaRateioMulti && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="text-xs font-bold text-[#000638] mb-1.5 block">
@@ -2435,7 +2611,8 @@ const FormularioSolicitacoes = ({ embutido = false, inicial = null, onCriada = n
                 </div>
               )}
 
-              {/* Rateio com sincronismo % ↔ R$ */}
+              {/* Rateio com sincronismo % ↔ R$ (sem rateio entre centros) */}
+              {!usaRateioMulti && (
               <div>
                 <label className="text-xs font-bold text-[#000638] mb-1.5 block">
                   Rateio *
@@ -2513,6 +2690,7 @@ const FormularioSolicitacoes = ({ embutido = false, inicial = null, onCriada = n
                   return null;
                 })()}
               </div>
+              )}
 
               {/* Comprovantes de aprovação obrigatórios (PATRIMÔNIO/PRODUTO
                   já foi pago no cartão: não há aprovação prévia) */}
