@@ -579,6 +579,7 @@ const ManifestacaoDestinatario = () => {
   const [filtroChamado, setFiltroChamado] = useState(''); // '' | 'com' | 'sem' (Niziany, 27/10/2026)
   const [escrituracao, setEscrituracao] = useState('');
   const [importando, setImportando] = useState('');
+  const [sincHc, setSincHc] = useState(false); // sincronizar transferências com o HeadCoach
   const [modalEscrituracao, setModalEscrituracao] = useState(false);
   const navigate = useNavigate();
   const [pesquisa, setPesquisa] = useState('');
@@ -924,6 +925,37 @@ const ManifestacaoDestinatario = () => {
       setAvisoSync(e.message || 'Erro na sincronização');
     } finally {
       setSincronizando(false);
+    }
+  };
+
+  // Transferências entre lojas (Financeiro, 15/12/2026): a situação vem do Recebimento de
+  // Transferência do HeadCoach — recebida = escriturada, ainda não recebida = pendente.
+  // Notas de outros fornecedores continuam pelo TOTVS (Importar Escrituradas).
+  const sincronizarHeadcoach = async () => {
+    setSincHc(true);
+    setAvisoSync('');
+    try {
+      const r = await fetch(`${API_BASE_URL}/api/sefaz/dfe/sincronizar-headcoach`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ startDate: periodo.dt_inicio || undefined, endDate: periodo.dt_fim || undefined }),
+      });
+      const json = await r.json();
+      if (r.ok && json.success) {
+        const d = json.data || {};
+        setAvisoSync(
+          `Transferências sincronizadas com o HeadCoach — ${d.noHeadcoach} notas do grupo no HeadCoach: ` +
+            `${d.recebidas} recebidas (escrituradas) e ${d.pendentes} ainda não recebidas (pendentes)` +
+            (d.soNoTotvs ? `. ${d.soNoTotvs} notas do grupo feitas só no TOTVS não mudaram.` : '.'),
+        );
+        buscarDados();
+      } else {
+        setAvisoSync(json.message || 'Erro ao sincronizar com o HeadCoach');
+      }
+    } catch (e) {
+      setAvisoSync(e.message || 'Erro ao sincronizar com o HeadCoach');
+    } finally {
+      setSincHc(false);
     }
   };
 
@@ -1358,6 +1390,16 @@ const ManifestacaoDestinatario = () => {
                   <ArrowsClockwise size={12} weight="bold" />
                 )}
                 {sincronizando ? 'Sincronizando...' : 'Sincronizar SEFAZ'}
+              </button>
+              <button
+                type="button"
+                onClick={sincronizarHeadcoach}
+                disabled={sincHc}
+                className="flex items-center gap-1 bg-[#000638] text-white px-3 py-1.5 rounded-lg hover:bg-[#1a2060] disabled:opacity-50 transition-colors text-xs font-bold shadow-md uppercase"
+                title="Transferências entre lojas: recebidas no HeadCoach (Estoque › Recebimento de Transferência) viram escrituradas; as não recebidas ficam pendentes. Usa o período do filtro."
+              >
+                {sincHc ? <Spinner size={12} className="animate-spin" /> : <ArrowsClockwise size={12} weight="bold" />}
+                {sincHc ? 'Sincronizando...' : 'Sincronizar HeadCoach'}
               </button>
               <label
                 className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold shadow-md uppercase transition-colors ${
