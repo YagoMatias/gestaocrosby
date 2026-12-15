@@ -737,6 +737,24 @@ const ManifestacaoDestinatario = () => {
       setSalvandoOutros(false);
     }
   };
+  // Escriturada MANUAL (Financeiro, 15/12/2026): pendente → escriturada, sem fatura do TOTVS
+  const marcarEscriturada = async (item, escriturada) => {
+    const msg = escriturada ? 'Marcar esta nota como ESCRITURADA (manual)?' : 'Desfazer a escrituração manual e voltar a nota para Pendentes?';
+    if (!window.confirm(msg)) return;
+    try {
+      const r = await fetch(`${API_BASE_URL}/api/sefaz/dfe/notas/${item.id}/escriturada`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ escriturada, usuario: nomeUsuario }),
+      });
+      const json = await r.json();
+      if (!r.ok || !json.success) throw new Error(json.message || json.error || `HTTP ${r.status}`);
+      const d = json.data || {};
+      setDados((p) => p.map((n) => (n.id === item.id ? { ...n, ...d } : n)));
+    } catch (e) {
+      setErro(`Não consegui ${escriturada ? 'marcar como escriturada' : 'desfazer'}: ${e.message}`);
+    }
+  };
   const desfazerOutros = async (item) => {
     if (!window.confirm('Voltar esta nota para Pendentes?')) return;
     try {
@@ -2250,6 +2268,33 @@ const ManifestacaoDestinatario = () => {
                             className="block mx-auto mt-0.5 text-[9px] text-gray-400 hover:text-slate-700 hover:underline"
                           >
                             → outros
+                          </button>
+                        )}
+                        {escrituracaoDaNota(item) === 'pendente' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              marcarEscriturada(item, true);
+                            }}
+                            title="Marcar como escriturada manualmente (sem fatura do TOTVS)"
+                            className="block mx-auto mt-0.5 text-[9px] text-gray-400 hover:text-emerald-700 hover:underline"
+                          >
+                            ✓ escriturada
+                          </button>
+                        )}
+                        {escrituracaoDaNota(item) === 'escriturada' && item.nr_fatura === 'MANUAL' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              marcarEscriturada(item, false);
+                            }}
+                            title={`${item.outros_justificativa || 'Escriturada manualmente'}${item.outros_em ? ` em ${new Date(item.outros_em).toLocaleString('pt-BR')}` : ''}
+Voltar para Pendentes`}
+                            className="block mx-auto mt-0.5 text-[9px] text-gray-400 hover:text-orange-700 hover:underline"
+                          >
+                            manual · desfazer
                           </button>
                         )}
                         {escrituracaoDaNota(item) === 'outros' && (
