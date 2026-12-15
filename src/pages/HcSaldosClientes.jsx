@@ -11,6 +11,9 @@
 // Crosby (20%, carência de 3 dias, vale até o dia 93). Histórico de geração e
 // uso por cliente; o vencido não é apagado e pode ser REATIVADO (owner/admin).
 // API: /api/hc/saldos-clientes/cashback — services/cashbackHc.js
+// Aba HISTÓRICO DE CRÉDITO (Yago, 15/12/2026): todos os movimentos de CREDEV, adiantamento e
+// cashback antigo de todos os clientes, da carga do TOTVS até agora, mesmo de quem hoje está zerado.
+// API: /api/hc/saldos-clientes/historico
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Wallet, MagnifyingGlass, Spinner, X, ArrowsClockwise, Plus, CheckCircle, Gift, ClockCounterClockwise, CaretUp, CaretDown, CaretUpDown, ArrowsLeftRight, Eraser } from '@phosphor-icons/react';
@@ -146,6 +149,7 @@ export default function HcSaldosClientes() {
           {[
             { id: 'saldos', rotulo: 'Saldos (Credev, adiantamento, cashback antigo)', icone: Wallet },
             { id: 'cashback', rotulo: 'Cashback do HeadCoach', icone: Gift },
+            { id: 'historico', rotulo: 'Histórico de crédito', icone: ClockCounterClockwise },
           ].map((a) => (
             <button
               key={a.id}
@@ -162,6 +166,7 @@ export default function HcSaldosClientes() {
           )}
         </div>
         {aba === 'cashback' && <CashbackHeadcoach podeReativar={podeGerar} />}
+        {aba === 'historico' && <HistoricoCredito onAbrir={setAberto} />}
         {aba === 'saldos' && (
         <>
         <form
@@ -663,6 +668,163 @@ function Extrato({ cliente, onFechar, podeAjustar = false, onAjustar = null }) {
         )}
       </div>
     </div>
+  );
+}
+
+
+// ─── HISTÓRICO DE CRÉDITO ────────────────────────────────────────────────────
+// Todos os movimentos (carga do TOTVS, devoluções, usos, estornos, ajustes) de
+// todos os clientes, inclusive os que hoje estão zerados. Só carrega no BUSCAR.
+function HistoricoCredito({ onAbrir }) {
+  const [f, setF] = useState({ busca: '', empresa: '', tipo: '', movimento: '', de: '', ate: '' });
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  const [carregando, setCarregando] = useState(false);
+  const [antigosPrimeiro, setAntigosPrimeiro] = useState(false);
+  const buscar = async (e) => {
+    e?.preventDefault();
+    setCarregando(true);
+    setErro('');
+    try {
+      const qs = new URLSearchParams(Object.fromEntries(Object.entries(f).filter(([, v]) => v)));
+      const j = await apiJson(`${API}/historico?${qs}`);
+      setD(j.data);
+      // um cliente só: da carga até agora, em ordem
+      setAntigosPrimeiro(Boolean(f.busca.trim()));
+    } catch (err) {
+      setErro(err.message);
+      setD(null);
+    } finally {
+      setCarregando(false);
+    }
+  };
+  const lista = useMemo(() => (d ? (antigosPrimeiro ? [...d.movimentos].reverse() : d.movimentos) : []), [d, antigosPrimeiro]);
+  const tot = d?.totais || {};
+  const unico = d && d.clientes.length === 1 ? d.clientes[0] : null;
+  return (
+    <>
+      <form onSubmit={buscar} className="mb-3 grid grid-cols-2 items-end gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:grid-cols-[1fr_100px_130px_170px_130px_130px_auto]">
+        <div className="col-span-2 sm:col-span-1">
+          <label className={labelCls}>Cliente (código ou nome)</label>
+          <input value={f.busca} onChange={(e) => setF((x) => ({ ...x, busca: e.target.value }))} placeholder="todos os clientes" className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Empresa</label>
+          <input value={f.empresa} onChange={(e) => setF((x) => ({ ...x, empresa: e.target.value.replace(/\D/g, '') }))} placeholder="todas" inputMode="numeric" className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Saldo</label>
+          <select value={f.tipo} onChange={(e) => setF((x) => ({ ...x, tipo: e.target.value }))} className={inputCls}>
+            <option value="">Todos</option>
+            <option value="credev">Credev</option>
+            <option value="adiantamento">Adiantamento</option>
+            <option value="cashback">Cashback antigo</option>
+          </select>
+        </div>
+        <div>
+          <label className={labelCls}>Movimento</label>
+          <select value={f.movimento} onChange={(e) => setF((x) => ({ ...x, movimento: e.target.value }))} className={inputCls}>
+            <option value="">Todos</option>
+            {Object.entries(MOVIMENTOS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {k === 'ajuste' ? 'Ajuste (gerado, transferido, zerado)' : v.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls}>De</label>
+          <input type="date" value={f.de} onChange={(e) => setF((x) => ({ ...x, de: e.target.value }))} className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Até</label>
+          <input type="date" value={f.ate} onChange={(e) => setF((x) => ({ ...x, ate: e.target.value }))} className={inputCls} />
+        </div>
+        <button type="submit" disabled={carregando} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#000638] px-4 text-sm font-bold text-white disabled:opacity-40">
+          {carregando ? <Spinner size={14} className="animate-spin" /> : <MagnifyingGlass size={14} weight="bold" />} BUSCAR
+        </button>
+      </form>
+      {erro && <p className="mb-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-200">{erro}</p>}
+      {!d && !erro && <p className="rounded-xl bg-white px-3 py-10 text-center text-sm text-gray-400 ring-1 ring-gray-200">Escolha os filtros e clique em BUSCAR. Sem cliente, traz o histórico de todos.</p>}
+      {d && (
+        <>
+          <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Card rotulo="Clientes" valor={tot.clientes} />
+            <Card rotulo="Movimentos" valor={tot.movimentos} />
+            <Card rotulo="Entradas" valor={fmtBRL(tot.entradas)} cls="text-emerald-700" />
+            <Card rotulo="Saídas" valor={fmtBRL(tot.saidas)} cls="text-rose-700" />
+          </div>
+          {unico && (
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs shadow-sm">
+              <span className="font-bold text-[#000638]">
+                {unico.clienteCode} · {unico.nome || '—'} · empresa {unico.empresa}
+              </span>
+              <span>
+                Saldo hoje: Credev <b className="text-emerald-700">{fmtBRL(unico.credev)}</b> · Adiant. <b className="text-sky-700">{fmtBRL(unico.adiantamento)}</b>
+                {unico.cashback ? (
+                  <>
+                    {' '}
+                    · Cashback <b className="text-amber-700">{fmtBRL(unico.cashback)}</b>
+                  </>
+                ) : null}
+              </span>
+              <span className="text-gray-500">
+                desde {fmtDia(unico.primeiro)} · último movimento {fmtDia(unico.ultimo)}
+              </span>
+            </div>
+          )}
+          <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+            <table className="w-full min-w-[900px] text-xs">
+              <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-2 py-2">
+                    <button type="button" onClick={() => setAntigosPrimeiro((v) => !v)} title="Inverter a ordem" className="inline-flex items-center gap-0.5 font-bold uppercase tracking-wide text-[#000638]">
+                      Quando {antigosPrimeiro ? <CaretUp size={11} weight="bold" /> : <CaretDown size={11} weight="bold" />}
+                    </button>
+                  </th>
+                  <th className="px-2 py-2">Cliente</th>
+                  <th className="px-2 py-2">Emp.</th>
+                  <th className="px-2 py-2">Saldo</th>
+                  <th className="px-2 py-2">Movimento</th>
+                  <th className="px-2 py-2">Referência</th>
+                  <th className="px-2 py-2 text-right">Valor</th>
+                  <th className="px-2 py-2 text-right">Saldo depois</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {lista.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="px-2 py-10 text-center text-gray-400">
+                      Nenhum movimento de crédito com esses filtros.
+                    </td>
+                  </tr>
+                )}
+                {lista.map((m) => {
+                  const mv = movimentoDe(m);
+                  const ref = [m.venda?.pedido ? `pedido ${m.venda.pedido}` : m.venda_id ? `venda #${m.venda_id}` : null, m.referencia, m.observacao, m.por].filter(Boolean).join(' · ');
+                  return (
+                    <tr key={m.id} onClick={() => onAbrir({ clienteCode: Number(m.cliente_code), empresa: m.empresa, nome: m.cliente_nome })} title="Abrir o extrato do cliente" className="cursor-pointer hover:bg-indigo-50/50">
+                      <td className="whitespace-nowrap px-2 py-1.5 tabular-nums text-gray-500">{fmtDataHora(m.em)}</td>
+                      <td className="max-w-[240px] truncate px-2 py-1.5">
+                        <b className="tabular-nums text-[#000638]">{m.cliente_code}</b> · {m.cliente_nome || '—'}
+                      </td>
+                      <td className="px-2 py-1.5 tabular-nums">{m.empresa}</td>
+                      <td className="px-2 py-1.5">{TIPOS[m.tipo] || m.tipo}</td>
+                      <td className={`whitespace-nowrap px-2 py-1.5 font-semibold ${mv.cls}`}>{mv.label}</td>
+                      <td className="max-w-[320px] truncate px-2 py-1.5 text-gray-500" title={ref}>
+                        {ref || '—'}
+                      </td>
+                      <td className={`whitespace-nowrap px-2 py-1.5 text-right font-semibold tabular-nums ${Number(m.valor) < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{fmtBRL(m.valor)}</td>
+                      <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{fmtBRL(m.saldo_depois)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </>
   );
 }
 
