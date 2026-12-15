@@ -9,15 +9,19 @@ import FiltroEstados from '../components/filters/FiltroEstados';
 import FiltroClientes from '../components/filters/FiltroClientes';
 import FiltroRepresentantes from '../components/filters/FiltroRepresentantes';
 import useApiClient from '../hooks/useApiClient';
+import { apiJson } from '../utils/apiAuth';
 import { useAuth } from '../components/AuthContext';
 import useClassificacoesInadimplentes from '../hooks/useClassificacoesInadimplentes';
 import { supabase, supabaseAdmin } from '../lib/supabase';
 import PageTitle from '../components/ui/PageTitle';
-import { TotvsURL, API_BASE_URL } from '../config/constants';
+import { API_BASE_URL } from '../config/constants';
 // Títulos do Contas a Receber HC (mesmas respostas do TOTVS, com as baixas do
 // HeadCoach) e saldo em aberto no lugar do valor cheio — igual à Inadimplência
 // MTM (Yago, 14/12/2026). O valor original fica em vl_fatura_original.
 const HC_CR_TITULOS = `${API_BASE_URL}/api/hc-cr/titulos`;
+// Clientes de revenda pelo cadastro do HeadCoach (POST { personCodes } devolve
+// só os que são de revenda) — substitui o clients-classifications do TOTVS
+const HC_CR_REVENDA = `${API_BASE_URL}/api/hc-cr/revenda`;
 const emAberto = (t) => {
   const saldo = t?.vl_saldo != null && t.vl_saldo !== '' ? parseFloat(t.vl_saldo) : NaN;
   return Number.isFinite(saldo) ? { ...t, vl_fatura_original: t.vl_fatura, vl_fatura: saldo } : t;
@@ -77,33 +81,18 @@ import {
 import * as XLSX from 'xlsx';
 
 // Rótulos das seções da aba Situação de Clientes
-// Empresas FILIAL — mesma regra do componente FiltroEmpresa: codigo abaixo de
-// 5999, exceto 98 e 980 que sao franquias. As franquias (6000+) ficam de fora.
-const FRANQUIA_CODES = ['98', '980'];
-let filiaisCache = null;
-
-async function buscarCodigosFiliais() {
-  if (filiaisCache) return filiaisCache;
-  const resp = await fetch(`${TotvsURL}branches`);
-  if (!resp.ok) throw new Error(`Erro ao buscar empresas: HTTP ${resp.status}`);
-  const result = await resp.json();
-  const empresas = result.data?.data || result.data || [];
-  filiaisCache = empresas
-    .map((e) => String(e.cd_empresa))
-    .filter(
-      (cd) =>
-        /^\d+$/.test(cd) &&
-        parseInt(cd, 10) < 5999 &&
-        !FRANQUIA_CODES.includes(cd),
-    );
-  return filiaisCache;
-}
+// Empresas FILIAL: a API filtra com filiais=1 (código abaixo de 5999, menos
+// as franquias 98 e 980 — a mesma regra do componente FiltroEmpresa).
 
 // Maximo de clientes por consulta ao contas a receber — o TOTVS recusa
 // (HTTP 400) listas acima de ~1000 codigos
 const LOTE_CLIENTES = 500;
 // Consultas simultaneas ao contas a receber
 const LOTES_SIMULTANEOS = 5;
+
+// A aba Situação lista todo o cadastro de revenda (~25 mil): cada grupo mostra
+// as primeiras linhas e a busca acha o resto
+const MAX_LINHAS_SITUACAO = 300;
 
 const LABEL_STATUS = {
   inativos: 'Inativos',
@@ -764,7 +753,7 @@ Crosby`;
     abrirModalLista('Clientes Inadimplentes (acima de 60 dias)', clientes);
   };
 
-  // Buscar dados da API via TOTVS
+  // Buscar dados do Contas a Receber HC
   const fetchDados = async () => {
     try {
       setLoading(true);
@@ -784,12 +773,9 @@ Crosby`;
       // ============================================================
       // PASSO 1: Faturas das empresas FILIAL (franquias ficam de fora)
       // ============================================================
-      // Buscar as faturas primeiro e classificar depois e MUITO mais rapido do
-      // que listar os ~25 mil clientes de revenda e consultar em lotes: o TOTVS
-      // derrubava a conexao naquele volume.
-      const codigosFiliais = await buscarCodigosFiliais();
-      console.log(`🏢 Restringindo a ${codigosFiliais.length} empresas FILIAL`);
-
+      // Tudo do HeadCoach (sistema novo + histórico do TOTVS), como na
+      // Inadimplência MTM. Busca as faturas primeiro e classifica só os
+      // clientes que têm fatura, em vez de listar os ~25 mil de revenda.
       const buscarFaturas = async (dtInicio, dtFim, status) => {
         const params = new URLSearchParams({
           dt_inicio: dtInicio,
@@ -797,7 +783,7 @@ Crosby`;
           modo: 'vencimento',
           situacao: '1',
           status,
-          cd_empresa: codigosFiliais.join(','),
+          filiais: '1',
         });
         const resp = await fetch(`${HC_CR_TITULOS}?${params.toString()}`);
         if (!resp.ok) {
@@ -808,7 +794,7 @@ Crosby`;
         return (result.data?.items || []).map(emAberto);
       };
 
-      console.log('🔍 Buscando faturas das filiais via TOTVS...');
+      console.log('🔍 Buscando faturas das filiais no HeadCoach...');
       const [todasVencidas, todasAVencer] = await Promise.all([
         buscarFaturas(dataIni, dataFim, 'Vencido'),
         buscarFaturas(amanhaStr, umAnoFrenteStr, 'Em Aberto').catch((err) => {
@@ -828,7 +814,7 @@ Crosby`;
         ),
       ];
 
-      const respClassif = await fetch(`${TotvsURL}clients-classifications`, {
+      const respClassif = await fetch(HC_CR_REVENDA, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ personCodes: codigosComFatura }),
@@ -839,24 +825,19 @@ Crosby`;
           errData.message || `Erro ao classificar clientes: HTTP ${respClassif.status}`,
         );
       }
-      const classificados = (await respClassif.json()).data || [];
-
       // REVENDA = tipo 7/code 1 (REVENDEDOR SIM) ou tipo 20/code 3 (TIPO DE
-      // CLIENTE = REVENDEDOR), a mesma uniao usada nos multimarcas
-      const ehRevenda = (c) =>
-        (c.classifications || []).some(
-          (cl) =>
-            (cl.typeCode === 7 && String(cl.code) === '1') ||
-            (cl.typeCode === 20 && String(cl.code) === '3'),
-        );
-
-      const revenda = classificados.filter(ehRevenda);
+      // CLIENTE = REVENDEDOR) — a API já devolve só os de revenda, com nome,
+      // fantasia, telefone, UF e situação do cadastro do HeadCoach
+      const revenda = (await respClassif.json()).data || [];
       const revendaMap = {};
       revenda.forEach((m) => {
         revendaMap[String(m.code)] = m;
       });
-      setClientesRevenda(revenda);
-      setInativosCarregados(true);
+      // a aba Situação já pode ter a lista completa do cadastro — não troca
+      if (!listaCompletaRevenda.current) {
+        setClientesRevenda(revenda);
+        setInativosCarregados(true);
+      }
 
       console.log(
         `📋 ${codigosComFatura.length} clientes com fatura → ${revenda.length} sao de revenda`,
@@ -905,25 +886,8 @@ Crosby`;
         ),
       ];
 
-      let pessoasMap = {};
-      if (todosCodigosClientes.length > 0) {
-        try {
-          const respPessoas = await fetch(`${TotvsURL}persons/batch-lookup`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ personCodes: todosCodigosClientes }),
-          });
-          if (respPessoas.ok) {
-            const dataPessoas = await respPessoas.json();
-            pessoasMap = dataPessoas?.data || {};
-            console.log(
-              `👤 ${Object.keys(pessoasMap).length} clientes encontrados via batch-lookup`,
-            );
-          }
-        } catch (err) {
-          console.warn('⚠️ Erro ao buscar dados de pessoas:', err.message);
-        }
-      }
+      // Nome, telefone e UF já vêm do cadastro do HeadCoach na lista de revenda
+      const pessoasMap = revendaMap;
 
       // Enriquecer faturas vencidas com dados de pessoa + dados do cache de revenda
       const dadosEnriquecidos = vencidasFiltradas.map((item) => {
@@ -957,7 +921,7 @@ Crosby`;
       setValoresAVencer(aVencerMap);
 
       console.log(
-        '📊 Dados inadimplentes revenda via TOTVS:',
+        '📊 Dados inadimplentes revenda (HeadCoach):',
         dadosEnriquecidos.length,
       );
       setDados(dadosEnriquecidos);
@@ -1776,24 +1740,172 @@ Crosby`;
     return valor || '';
   };
 
-  // Situação do cliente no TOTVS — o customerStatus da busca é a fonte
+  // Situação do cliente no cadastro do HeadCoach — o customerStatus é a fonte
   // confiável (a API não preenche isInactive na consulta)
   const estaInativo = (c) =>
     c.isInactive === true || /inativo/i.test(c.customerStatus || '');
   const estaBloqueado = (c) => /bloque/i.test(c.customerStatus || '');
 
-  // ─── Aba Situacao dos Clientes ────────────────────────────────────────────
-  // A lista vem do proprio fetchDados: sao os clientes de revenda que tem
-  // fatura no periodo. Nao ha carga separada — listar os ~25 mil classificados
-  // era lento demais e derrubava a conexao com o TOTVS.
-  const carregarStatusRevenda = useCallback(async () => {
-    setInativosErro(null);
-    if (clientesRevenda.length === 0) {
-      setInativosErro(
-        'Use o filtro acima para carregar os dados — a situacao mostra os clientes de revenda com faturas no periodo.',
-      );
+  // CLIENTES E SEUS LIMITES — cópia da aba da Inadimplência MTM para a revenda
+  // (Yago, 15/12/2026). Na MTM: limite (tela Limite de Clientes),
+  // em aberto no Contas a Receber HC e representante/vendedor. O vendedor vê só
+  // os clientes dele; a inativação (TOTVS) fica só para o financeiro.
+  const [limitesRev, setLimitesRev] = useState(null);
+  const [limitesLoading, setLimitesLoading] = useState(false);
+  const [limitesErro, setLimitesErro] = useState(null);
+  const [buscaLimites, setBuscaLimites] = useState('');
+  // Lápis do representante (financeiro) e pedido de aumento de limite (vendedor) — João, 07/12/2026
+  const [representantesLista, setRepresentantesLista] = useState([]);
+  const [editRep, setEditRep] = useState(null); // { code, valor }
+  const [salvandoRep, setSalvandoRep] = useState(false);
+  const [pedidoLimite, setPedidoLimite] = useState(null); // { cliente, limite, parcela, valorParcela, motivo }
+  const [enviandoPedido, setEnviandoPedido] = useState(false);
+  const avisar = (type, message, ms = 4000) => {
+    setNotification({ type, message });
+    setTimeout(() => setNotification(null), ms);
+  };
+  const abrirEditRep = async (c) => {
+    setEditRep({ code: c.code, valor: c.representante || '' });
+    if (!representantesLista.length) {
+      try {
+        const j = await apiJson('/api/hc-cr/revenda/representantes');
+        setRepresentantesLista(j.data || []);
+      } catch (e) {
+        avisar('error', `Não carregou os vendedores: ${e.message}`);
+      }
     }
-  }, [clientesRevenda]);
+  };
+  const salvarRep = async () => {
+    if (!editRep) return;
+    setSalvandoRep(true);
+    try {
+      const j = await apiJson(`/api/hc-cr/revenda/clientes/${editRep.code}/representante`, { method: 'PUT', body: { representante: editRep.valor || null } });
+      const novo = j.data?.representante || null;
+      setLimitesRev((prev) => (prev ? { ...prev, clientes: prev.clientes.map((x) => (x.code === editRep.code ? { ...x, representante: novo } : x)) } : prev));
+      setClienteRepresentante((prev) => ({ ...prev, [editRep.code]: novo }));
+      setEditRep(null);
+      avisar('success', 'Representante alterado.');
+    } catch (e) {
+      avisar('error', `Não alterou: ${e.message}`);
+    } finally {
+      setSalvandoRep(false);
+    }
+  };
+  const sugestaoLimite = (p) => {
+    const v = Number(String(p?.valorParcela || '').replace(/\./g, '').replace(',', '.')) || 0;
+    if (!p?.parcela || !(v > 0)) return null;
+    return v >= 1000 ? (Number(p.cliente?.limite) || 0) + 5000 : 3000;
+  };
+  const enviarPedidoLimite = async () => {
+    const p = pedidoLimite;
+    if (!p) return;
+    if ((p.motivo || '').trim().length < 5) return avisar('error', 'Escreva o motivo do pedido.');
+    if (!String(p.limite || '').trim()) return avisar('error', 'Informe o limite pedido.');
+    setEnviandoPedido(true);
+    try {
+      await apiJson(`/api/hc-cr/revenda/clientes/${p.cliente.code}/aumento-limite`, {
+        method: 'POST',
+        body: {
+          limitePedido: p.limite,
+          motivo: p.motivo.trim(),
+          parcelaAdiantada: !!p.parcela,
+          valorParcela: p.parcela ? Number(String(p.valorParcela || '').replace(/\./g, '').replace(',', '.')) || 0 : 0,
+        },
+      });
+      setPedidoLimite(null);
+      avisar('success', 'Pedido enviado ao financeiro (Autorizações). Quando aprovar, o limite muda sozinho.', 6000);
+    } catch (e) {
+      avisar('error', `Não enviou: ${e.message}`);
+    } finally {
+      setEnviandoPedido(false);
+    }
+  };
+  const carregarLimitesRev = useCallback(async () => {
+    setLimitesLoading(true);
+    setLimitesErro(null);
+    try {
+      const j = await apiJson('/api/hc-cr/revenda/clientes-limites', { timeoutMs: 120000 });
+      setLimitesRev(j.data || null);
+    } catch (e) {
+      setLimitesErro(e.message || 'Erro ao carregar os clientes.');
+    } finally {
+      setLimitesLoading(false);
+    }
+  }, []);
+  const podeInativar = !!limitesRev?.acesso?.podeInativar;
+  // Caixinhas clicáveis e colunas ordenáveis (João, 07/12/2026)
+  const [filtroLimites, setFiltroLimites] = useState('todos'); // todos | comLimite | estourados | emAberto | vencido
+  const [ordemLimites, setOrdemLimites] = useState({ col: 'emAberto', dir: 'desc' });
+  const ordenarLimitesPor = (col) =>
+    setOrdemLimites((o) => (o.col === col ? { col, dir: o.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: ['nome', 'representante', 'situacao'].includes(col) ? 'asc' : 'desc' }));
+  const limitesFiltrados = useMemo(() => {
+    const lista = limitesRev?.clientes || [];
+    const t = buscaLimites.trim().toUpperCase();
+    const porCaixa = {
+      todos: () => true,
+      comLimite: (c) => c.limite != null,
+      estourados: (c) => c.situacao === 'estourado',
+      emAberto: (c) => Number(c.emAberto) > 0,
+      vencido: (c) => Number(c.vencido) > 0,
+    }[filtroLimites] || (() => true);
+    const filtrada = lista.filter(
+      (c) =>
+        porCaixa(c) &&
+        (!t || [c.code, c.name, c.fantasyName, c.cpfCnpj, c.representante, c.vendedor].some((v) => String(v ?? '').toUpperCase().includes(t))),
+    );
+    const valor = {
+      nome: (c) => String(c.fantasyName || c.name || '').toUpperCase(),
+      representante: (c) => String(c.representante || c.vendedor || '').toUpperCase(),
+      limite: (c) => (c.limite == null ? -Infinity : Number(c.limite)),
+      emAberto: (c) => Number(c.emAberto) || 0,
+      vencido: (c) => Number(c.vencido) || 0,
+      disponivel: (c) => (c.disponivel == null ? -Infinity : Number(c.disponivel)),
+      situacao: (c) => String(c.situacao || ''),
+    }[ordemLimites.col];
+    if (!valor) return filtrada;
+    const mult = ordemLimites.dir === 'asc' ? 1 : -1;
+    return [...filtrada].sort((a, b) => {
+      const x = valor(a);
+      const y = valor(b);
+      if (typeof x === 'string') return x.localeCompare(y) * mult || a.code - b.code;
+      return (x - y) * mult || a.code - b.code;
+    });
+  }, [limitesRev, buscaLimites, filtroLimites, ordemLimites]);
+
+  useEffect(() => {
+    if (viewMode === 'inativos' && !limitesRev && !limitesLoading && !limitesErro) carregarLimitesRev();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, limitesRev]);
+
+
+  // ─── Aba Situacao dos Clientes ────────────────────────────────────────────
+  // Como na Inadimplência MTM: ao abrir a aba carrega todos os clientes de
+  // revenda do cadastro do HeadCoach (com a situação), não só os que têm
+  // fatura no período (Yago, 15/12/2026).
+  const listaCompletaRevenda = useRef(false);
+  const carregarStatusRevenda = useCallback(async () => {
+    setInativosLoading(true);
+    setInativosErro(null);
+    try {
+      const resp = await fetch(HC_CR_REVENDA);
+      if (!resp.ok) throw new Error(`Erro HTTP ${resp.status}`);
+      const result = await resp.json();
+      listaCompletaRevenda.current = true;
+      setClientesRevenda(result.data || []);
+      setInativosCarregados(true);
+    } catch (e) {
+      setInativosErro(e.message || 'Erro ao carregar clientes.');
+    } finally {
+      setInativosLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (viewMode === 'inativos' && podeInativar && !listaCompletaRevenda.current && !inativosLoading) {
+      carregarStatusRevenda();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, podeInativar]);
 
   // Valor vencido por cliente (a partir das faturas vencidas já carregadas)
   const valoresVencidosPorCliente = useMemo(() => {
@@ -1806,7 +1918,7 @@ Crosby`;
   }, [dados]);
 
   // Clientes do status escolhido, separados por situação de faturas.
-  // A situação vem do customerStatus do TOTVS (Ativo/Inativo/Bloqueado/
+  // A situação vem do customerStatus do HeadCoach (Ativo/Inativo/Bloqueado/
   // Restrito) — o isInactive da busca não é preenchido pela API.
   const clientesInativosView = useMemo(() => {
     const termo = buscaInativos.trim().toLowerCase();
@@ -1888,7 +2000,7 @@ Crosby`;
     });
   };
 
-  // Inativa no TOTVS todos os clientes selecionados na lista (sequencial)
+  // Inativa no HeadCoach todos os clientes selecionados na lista (sequencial)
   const inativarSelecionados = async () => {
     const clientes = clientesAgrupados.filter((c) =>
       clientesSelecionados.has(String(c.cd_cliente)),
@@ -1896,7 +2008,7 @@ Crosby`;
     if (clientes.length === 0) return;
     if (
       !window.confirm(
-        `INATIVAR ${clientes.length} cliente(s) no TOTVS?\n\nO campo Ativo/Inativo do cadastro de cada cliente será alterado.`,
+        `INATIVAR ${clientes.length} cliente(s) no HeadCoach?\n\nO campo Ativo/Inativo do cadastro de cada cliente será alterado.`,
       )
     )
       return;
@@ -1908,26 +2020,9 @@ Crosby`;
     for (let i = 0; i < clientes.length; i++) {
       const cliente = clientes[i];
       setProgressoInativacao(`${i + 1}/${clientes.length}`);
-      const doc = String(cliente.nr_cpfcnpj || '').replace(/\D/g, '');
-      if (doc.length !== 11 && doc.length !== 14) {
-        falhas.push(`${cliente.nm_cliente}: sem CPF/CNPJ válido`);
-        continue;
-      }
-      const isPJ = doc.length === 14;
       try {
-        const resp = await fetch(`${TotvsURL}cliente/toggle-inactive`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            personType: isPJ ? 'PJ' : 'PF',
-            [isPJ ? 'cnpj' : 'cpf']: doc,
-            isInactive: true,
-          }),
-        });
-        const result = await resp.json().catch(() => ({}));
-        if (!resp.ok || result.success === false) {
-          throw new Error(result.message || `Erro HTTP ${resp.status}`);
-        }
+        // inativa no cadastro do HeadCoach, como na Inadimplência MTM
+        await apiJson(`/api/hc-cr/revenda/clientes/${cliente.cd_cliente}/situacao`, { method: 'POST', body: { inativo: true } });
         ok++;
         // Reflete na aba Clientes Inativos, se já carregada
         setClientesRevenda((prev) =>
@@ -1955,38 +2050,24 @@ Crosby`;
       type: falhas.length === 0 ? 'success' : 'error',
       message:
         falhas.length === 0
-          ? `${ok} cliente(s) inativado(s) no TOTVS com sucesso!`
+          ? `${ok} cliente(s) inativado(s) no HeadCoach com sucesso!`
           : `${ok} inativado(s), ${falhas.length} com erro.`,
     });
     setTimeout(() => setNotification(null), 5000);
   };
 
-  // Ativa/inativa o cliente no TOTVS
+  // Ativa/inativa o cliente no cadastro do HeadCoach
   const alternarInativo = async (cliente, novoInativo) => {
     const acao = novoInativo ? 'INATIVAR' : 'ATIVAR';
     if (
       !window.confirm(
-        `${acao} o cliente ${cliente.name} (cód. ${cliente.code}) no TOTVS?`,
+        `${acao} o cliente ${cliente.name} (cód. ${cliente.code}) no HeadCoach?`,
       )
     )
       return;
     setTogglandoCliente(cliente.code);
     try {
-      const resp = await fetch(`${TotvsURL}cliente/toggle-inactive`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          personType: cliente.personType === 'PF' ? 'PF' : 'PJ',
-          ...(cliente.personType === 'PF'
-            ? { cpf: cliente.cpf || cliente.cpfCnpj }
-            : { cnpj: cliente.cnpj || cliente.cpfCnpj }),
-          isInactive: novoInativo,
-        }),
-      });
-      const result = await resp.json().catch(() => ({}));
-      if (!resp.ok || result.success === false) {
-        throw new Error(result.message || `Erro HTTP ${resp.status}`);
-      }
+      await apiJson(`/api/hc-cr/revenda/clientes/${cliente.code}/situacao`, { method: 'POST', body: { inativo: novoInativo } });
       setClientesRevenda((prev) =>
         prev.map((c) =>
           c.code === cliente.code
@@ -2000,7 +2081,7 @@ Crosby`;
       );
       setNotification({
         type: 'success',
-        message: `Cliente ${cliente.name} ${novoInativo ? 'inativado' : 'ativado'} no TOTVS com sucesso!`,
+        message: `Cliente ${cliente.name} ${novoInativo ? 'inativado' : 'ativado'} no HeadCoach com sucesso!`,
       });
     } catch (err) {
       setNotification({
@@ -2587,7 +2668,7 @@ Crosby`;
           }`}
         >
           <Users size={16} weight="bold" />
-          Situação dos Clientes
+          Clientes e seus limites
         </button>
       </div>
 
@@ -3087,7 +3168,7 @@ Crosby`;
                       onClick={inativarSelecionados}
                       disabled={inativandoMassa}
                       className="inline-flex items-center gap-2 px-4 py-2 bg-red-600 text-white text-xs font-medium rounded hover:bg-red-700 transition-colors disabled:opacity-60"
-                      title="Inativar no TOTVS todos os clientes selecionados"
+                      title="Inativar no HeadCoach todos os clientes selecionados"
                     >
                       {inativandoMassa ? (
                         <>
@@ -3431,6 +3512,239 @@ Crosby`;
 
       {/* ======================== VIEW: CLIENTES INATIVOS ======================== */}
       {viewMode === 'inativos' && (
+        <div className="space-y-3 mb-6">
+          <div className="bg-white p-4 rounded-lg shadow-sm border flex flex-wrap items-center gap-2">
+            <MagnifyingGlass size={15} weight="bold" className="text-[#000638]" />
+            <input
+              type="text"
+              value={buscaLimites}
+              onChange={(e) => setBuscaLimites(e.target.value)}
+              placeholder="Buscar por cliente, código, CNPJ, representante ou vendedor..."
+              className="flex-1 min-w-[220px] border border-[#000638]/20 rounded-lg px-3 py-1.5 text-xs bg-[#f8f9fb] text-[#000638] focus:outline-none focus:ring-2 focus:ring-[#000638]"
+            />
+            <button
+              type="button"
+              onClick={carregarLimitesRev}
+              disabled={limitesLoading}
+              className="px-3 py-1.5 text-xs font-bold text-white bg-[#000638] rounded-lg disabled:opacity-50"
+            >
+              {limitesLoading ? 'Carregando…' : 'Atualizar'}
+            </button>
+            {limitesRev?.acesso && !limitesRev.acesso.todos && (
+              <span className="text-[11px] text-gray-600">Mostrando só os seus clientes ({limitesRev.acesso.nome}).</span>
+            )}
+          </div>
+          {limitesErro && <div className="text-sm text-red-600">{limitesErro}</div>}
+          {limitesRev?.resumo && (
+            <div className="flex flex-wrap gap-2 text-xs">
+              {[
+                ['todos', 'Clientes', limitesRev.resumo.clientes],
+                ['comLimite', 'Com limite', limitesRev.resumo.comLimite],
+                ['estourados', 'Estourados', limitesRev.resumo.estourados],
+                ['emAberto', 'Em aberto', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesRev.resumo.emAberto)],
+                ['vencido', 'Vencido', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesRev.resumo.vencido)],
+                ['comLimite', 'Limite total', ((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(limitesRev.resumo.limiteTotal)],
+              ].map(([id, k, v]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setFiltroLimites(filtroLimites === id && id !== 'todos' ? 'todos' : id)}
+                  title={id === 'todos' ? 'Mostrar todos' : 'Filtrar a lista (clique de novo para tirar o filtro)'}
+                  className={`px-2 py-1 rounded border shadow-sm transition ${
+                    filtroLimites === id ? 'bg-[#000638] text-white border-[#000638]' : 'bg-white hover:bg-gray-50'
+                  }`}
+                >
+                  <b className={filtroLimites === id ? '' : 'text-[#000638]'}>{k}:</b> {v}
+                </button>
+              ))}
+              {filtroLimites !== 'todos' && (
+                <span className="self-center text-[11px] text-gray-600">{limitesFiltrados.length} cliente(s) no filtro</span>
+              )}
+            </div>
+          )}
+          {limitesRev && !limitesRev.clientes.length && !limitesLoading && (
+            <div className="text-sm text-gray-500 bg-white border rounded-lg p-4">
+              Nenhum cliente encontrado para o seu usuário.
+            </div>
+          )}
+          {limitesFiltrados.length > 0 && (
+            <div className="bg-white rounded-lg shadow-sm border overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-[#000638] text-white">
+                  <tr>
+                    {[["nome","left","Cliente"],["representante","left","Representante / vendedor"],["limite","right","Limite"],["emAberto","right","Em aberto"],["vencido","right","Vencido"],["disponivel","right","Disponível"],["situacao","center","Situação"]].map(([col, alinhar, rotulo]) => (
+                      <th
+                        key={col}
+                        onClick={() => ordenarLimitesPor(col)}
+                        className={`px-2 py-2 text-${alinhar} cursor-pointer select-none hover:bg-white/10`}
+                        title="Clique para ordenar"
+                      >
+                        {rotulo}
+                        {ordemLimites.col === col ? (ordemLimites.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+                      </th>
+                    ))}
+                    <th className="px-2 py-2 text-center"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {limitesFiltrados.map((c) => (
+                    <tr key={c.code} className="border-t hover:bg-gray-50">
+                      <td className="px-2 py-1.5">
+                        <div className="font-semibold text-[#000638]">{c.fantasyName || c.name}</div>
+                        <div className="text-[10px] text-gray-500">
+                          {c.code} · {c.uf || '—'}{c.phone ? ` · ${c.phone}` : ''}
+                        </div>
+                      </td>
+                      <td className="px-2 py-1.5">
+                        {editRep?.code === c.code ? (
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={editRep.valor}
+                              onChange={(e) => setEditRep({ ...editRep, valor: e.target.value })}
+                              className="border rounded px-1 py-0.5 text-xs max-w-[180px]"
+                            >
+                              <option value="">— sem representante —</option>
+                              {[...new Set([...(representantesLista || []), editRep.valor].filter(Boolean))].map((r) => (
+                                <option key={r} value={r}>
+                                  {r}
+                                </option>
+                              ))}
+                            </select>
+                            <button type="button" onClick={salvarRep} disabled={salvandoRep} className="px-1.5 py-0.5 rounded bg-[#000638] text-white text-[10px] font-bold disabled:opacity-50">
+                              {salvandoRep ? '…' : 'OK'}
+                            </button>
+                            <button type="button" onClick={() => setEditRep(null)} className="px-1 text-gray-500 text-[11px]">
+                              ✕
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            {c.representante || '—'}
+                            {podeInativar && (
+                              <button type="button" onClick={() => abrirEditRep(c)} title="Trocar o representante/vendedor (financeiro)" className="text-gray-400 hover:text-[#000638]">
+                                ✏️
+                              </button>
+                            )}
+                          </span>
+                        )}
+                        {c.vendedor && c.vendedor !== c.representante && (
+                          <div className="text-[10px] text-gray-500">venda: {c.vendedor}</div>
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5 text-right">{((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(c.limite)}</td>
+                      <td className="px-2 py-1.5 text-right font-semibold">{((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(c.emAberto)}</td>
+                      <td className={`px-2 py-1.5 text-right ${c.vencido > 0 ? 'text-red-600 font-semibold' : ''}`}>{((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(c.vencido)}</td>
+                      <td className={`px-2 py-1.5 text-right ${c.disponivel != null && c.disponivel < 0 ? 'text-red-600 font-semibold' : ''}`}>{((v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })))(c.disponivel)}</td>
+                      <td className="px-2 py-1.5 text-center">
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            c.situacao === 'estourado'
+                              ? 'bg-red-100 text-red-700'
+                              : c.situacao === 'dentro do limite'
+                                ? 'bg-green-100 text-green-800'
+                                : 'bg-gray-100 text-gray-600'
+                          }`}
+                        >
+                          {c.situacao.toUpperCase()}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setPedidoLimite({ cliente: c, limite: '', parcela: true, valorParcela: '', motivo: '' })}
+                          className="px-2 py-1 rounded border border-[#000638]/30 text-[#000638] text-[10px] font-bold hover:bg-[#000638] hover:text-white whitespace-nowrap"
+                          title="Pedir ao financeiro mais limite para este cliente"
+                        >
+                          Pedir aumento
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {pedidoLimite && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+              <div className="w-full max-w-md rounded-xl bg-white shadow-2xl">
+                <div className="flex items-center justify-between rounded-t-xl bg-[#000638] px-4 py-3 text-white">
+                  <h3 className="text-sm font-bold">Pedir aumento de limite</h3>
+                  <button type="button" onClick={() => setPedidoLimite(null)} className="text-white/80 hover:text-white">
+                    ✕
+                  </button>
+                </div>
+                <div className="space-y-3 p-4 text-sm">
+                  <div className="rounded-lg bg-gray-50 p-2 text-xs">
+                    <div className="font-bold text-[#000638]">{pedidoLimite.cliente.fantasyName || pedidoLimite.cliente.name} ({pedidoLimite.cliente.code})</div>
+                    <div>
+                      Limite atual: <b>{pedidoLimite.cliente.limite == null ? 'sem limite' : Number(pedidoLimite.cliente.limite).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b> · Em aberto:{' '}
+                      <b>{Number(pedidoLimite.cliente.emAberto || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b> · Vencido:{' '}
+                      <b className={pedidoLimite.cliente.vencido > 0 ? 'text-red-600' : ''}>{Number(pedidoLimite.cliente.vencido || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b>
+                    </div>
+                  </div>
+                  <label className="block text-xs font-semibold text-gray-600">
+                    Limite que o cliente precisa (R$)
+                    <input
+                      value={pedidoLimite.limite}
+                      onChange={(e) => setPedidoLimite({ ...pedidoLimite, limite: e.target.value })}
+                      inputMode="decimal"
+                      placeholder="ex.: 5000"
+                      className="mt-1 block w-full rounded border px-2 py-1.5 text-sm"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-gray-600">
+                    <input type="checkbox" checked={!!pedidoLimite.parcela} onChange={(e) => setPedidoLimite({ ...pedidoLimite, parcela: e.target.checked })} />
+                    O cliente vai pagar pelo menos 1 parcela adiantada
+                  </label>
+                  {pedidoLimite.parcela && (
+                    <label className="block text-xs font-semibold text-gray-600">
+                      Valor da parcela adiantada (R$)
+                      <input
+                        value={pedidoLimite.valorParcela}
+                        onChange={(e) => setPedidoLimite({ ...pedidoLimite, valorParcela: e.target.value })}
+                        inputMode="decimal"
+                        placeholder="ex.: 1200"
+                        className="mt-1 block w-full rounded border px-2 py-1.5 text-sm"
+                      />
+                    </label>
+                  )}
+                  {sugestaoLimite(pedidoLimite) != null && (
+                    <p className="rounded bg-emerald-50 px-2 py-1.5 text-xs text-emerald-800">
+                      Pela regra do financeiro, a sugestão é até{' '}
+                      <b>{sugestaoLimite(pedidoLimite).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</b> (parcela de R$ 1.000 ou mais: +R$ 5.000; menor: até R$ 3.000). O financeiro analisa cada caso.
+                    </p>
+                  )}
+                  <label className="block text-xs font-semibold text-gray-600">
+                    Motivo
+                    <textarea
+                      rows={3}
+                      value={pedidoLimite.motivo}
+                      onChange={(e) => setPedidoLimite({ ...pedidoLimite, motivo: e.target.value })}
+                      placeholder="Por que o cliente precisa de mais limite?"
+                      className="mt-1 block w-full rounded border px-2 py-1.5 text-sm"
+                    />
+                  </label>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setPedidoLimite(null)} className="rounded px-3 py-1.5 text-xs font-semibold text-gray-600 ring-1 ring-gray-300">
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={enviarPedidoLimite}
+                      disabled={enviandoPedido}
+                      className="rounded bg-[#000638] px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                    >
+                      {enviandoPedido ? 'Enviando…' : 'Enviar ao financeiro'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {viewMode === 'inativos' && podeInativar && (
         <div className="space-y-4">
           {/* Barra de busca + refresh */}
           <div className="bg-white p-4 rounded-lg shadow-sm border flex flex-wrap items-center gap-2">
@@ -3456,7 +3770,7 @@ Crosby`;
               onClick={() => carregarStatusRevenda(true)}
               disabled={inativosLoading}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-[#000638] text-white text-xs font-medium rounded hover:opacity-90 transition disabled:opacity-60"
-              title="Atualizar status direto do TOTVS"
+              title="Atualizar a situação pelo cadastro do HeadCoach"
             >
               <ArrowClockwise size={13} weight="bold" />
               Atualizar
@@ -3498,7 +3812,7 @@ Crosby`;
                     }`}
                   >
                     <p className="text-[9px] uppercase tracking-wide opacity-70">
-                      {op.label} no TOTVS
+                      {op.label} no HeadCoach
                     </p>
                     <p className="text-sm font-bold">{op.qtd}</p>
                   </button>
@@ -3610,7 +3924,7 @@ Crosby`;
                             </tr>
                           </thead>
                           <tbody>
-                            {secao.lista.map((cliente) => (
+                            {secao.lista.slice(0, MAX_LINHAS_SITUACAO).map((cliente) => (
                               <tr
                                 key={cliente.code}
                                 className="bg-white border-b hover:bg-gray-50 transition-colors"
@@ -3692,6 +4006,13 @@ Crosby`;
                                 </td>
                               </tr>
                             ))}
+                            {secao.lista.length > MAX_LINHAS_SITUACAO && (
+                              <tr>
+                                <td colSpan={20} className="px-4 py-2 text-center text-xs text-gray-500 italic bg-gray-50">
+                                  Mostrando {MAX_LINHAS_SITUACAO} de {secao.lista.length} — use a busca para achar os demais.
+                                </td>
+                              </tr>
+                            )}
                           </tbody>
                         </table>
                       </div>
@@ -3703,7 +4024,7 @@ Crosby`;
 
           {!inativosLoading && inativosCarregados && (
             <p className="text-xs text-gray-400 italic">
-              💡 A situação vem do cadastro do cliente no TOTVS. Os valores
+              💡 A situação vem do cadastro do cliente no HeadCoach. Os valores
               vencidos e a vencer usam as faturas carregadas na aba Lista. A
               ação Ativar/Inativar grava direto no cadastro (campo
               Ativo/Inativo); o desbloqueio de cliente PJ não é oferecido pela
