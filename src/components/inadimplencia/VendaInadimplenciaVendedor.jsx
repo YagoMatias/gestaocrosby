@@ -9,7 +9,7 @@
 //   • ajustes manuais por vendedor/semana (faturado ou inadimplência), com motivo
 // ============================================================================
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Users, ArrowClockwise, CircleNotch, ArrowDown, ArrowUp, Minus, SlidersHorizontal, X, Trash } from '@phosphor-icons/react';
+import { Users, ArrowClockwise, CircleNotch, ArrowDown, ArrowUp, Minus, SlidersHorizontal, X, Trash, CalendarBlank } from '@phosphor-icons/react';
 import { apiJson } from '../../utils/apiAuth';
 
 const API = '/api/inadimplencia-mtm';
@@ -55,6 +55,7 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
   const timer = useRef(null);
   const [vendasDe, setVendasDe] = useState(null); // vendedor cujas vendas estão abertas
   const [historico, setHistorico] = useState(null); // vendedor do gráfico semanal
+  const [tercas, setTercas] = useState(null); // vendedores do resumo de cada terça
 
   const carregar = useCallback(async () => {
     setErro('');
@@ -195,7 +196,14 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
                   <tr className="bg-[#000638] text-xs text-white">
                     <th className="px-4 py-2.5 text-left font-semibold">Vendedor</th>
                     <th className="px-4 py-2.5 text-right font-semibold">% Inadimplência</th>
-                    <th className="px-4 py-2.5 text-left font-semibold">Na semana</th>
+                    <th className="px-4 py-2.5 text-left font-semibold">
+                      <span className="inline-flex items-center gap-1.5">
+                        Na semana
+                        <button type="button" onClick={() => setTercas(linhas)} className="rounded p-0.5 text-white/80 hover:bg-white/15 hover:text-white" title="Resumo de cada terça: quanto cada vendedor melhorou ou piorou na semana">
+                          <CalendarBlank size={15} weight="bold" />
+                        </button>
+                      </span>
+                    </th>
                     <th className="px-4 py-2.5 text-right font-semibold">Inadimplência (+60d)</th>
                     <th className="px-4 py-2.5 text-right font-semibold">Faturado</th>
                     <th className="px-4 py-2.5 text-right font-semibold" title="Todo o saldo vencido dos clientes, inclusive com menos de 60 dias">
@@ -272,6 +280,7 @@ export default function VendaInadimplenciaVendedor({ onVerClientes }) {
       </div>
       {vendasDe && <VendasDoVendedor v={vendasDe} onFechar={() => setVendasDe(null)} />}
       {historico && <HistoricoDoVendedor v={historico} onFechar={() => setHistorico(null)} />}
+      {tercas && <ResumoTercas vendedores={tercas} onFechar={() => setTercas(null)} />}
       {ajustesAbertos && (
         <Ajustes
           vendedores={dados?.vendedoresMtm || []}
@@ -633,6 +642,179 @@ function Ajustes({ vendedores, onFechar, onMudou }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+// ─── Resumo de cada terça (botão calendário ao lado de "Na semana" · Yago, 15/12/2026)
+// Um bloco por terça, da mais recente para a mais antiga, com cada vendedor: o % da foto, quanto
+// melhorou ou piorou contra a semana anterior (p.p.), as vendas que entraram na
+// semana (diferença do faturado) e a variação da inadimplência e dos clientes.
+// A foto é apurada na segunda de manhã; a terça é o dia de olhar o resultado.
+// API: GET /api/inadimplencia-mtm/historico/:cod (as mesmas fotos do gráfico)
+const tercaDa = (segunda) => {
+  const [y, m, d] = String(segunda).slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+};
+const comSinal = (n, fmt) => (Math.abs(n) < 0.005 ? fmt(0) : `${n > 0 ? '+' : '−'}${fmt(Math.abs(n))}`);
+
+function ResumoTercas({ vendedores, onFechar }) {
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  useEffect(() => {
+    Promise.all(vendedores.map((v) => apiJson(`${API}/historico/${v.code}`).then((j) => ({ v: { ...v, ativo: j.data?.vendedor?.ativo ?? v.ativo }, semanas: j.data?.semanas || [] }))))
+      .then(setD)
+      .catch((e) => setErro(e.message));
+  }, [vendedores]);
+  // uma terça por foto semanal; em cada uma, a linha de cada vendedor
+  const porTerca = new Map();
+  for (const { v, semanas } of d || []) {
+    semanas.forEach((s, i) => {
+      const ant = i > 0 ? semanas[i - 1] : null;
+      const terca = tercaDa(s.semana);
+      if (!porTerca.has(terca)) porTerca.set(terca, []);
+      porTerca.get(terca).push({
+        v,
+        ...s,
+        vendas: ant ? s.faturado - ant.faturado : null,
+        dInad: ant ? s.inadimplencia - ant.inadimplencia : null,
+        dCli: ant && s.clientes != null && ant.clientes != null ? s.clientes - ant.clientes : null,
+      });
+    });
+  }
+  const tercas = [...porTerca.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  const ordem = new Map(vendedores.map((v, i) => [v.code, i]));
+  return (
+    <Modal titulo="Resumo de cada terça" sub="Foto da semana (apurada na segunda) de cada vendedor, comparada com a semana anterior · p.p. = pontos percentuais" onFechar={onFechar} largura="max-w-4xl">
+      {erro && <p className="mb-2 rounded bg-red-50 px-3 py-2 text-xs text-red-600 ring-1 ring-red-200">{erro}</p>}
+      {!d && !erro && (
+        <div className="flex items-center gap-2 py-8 text-xs text-gray-500">
+          <CircleNotch size={14} className="animate-spin" /> Carregando as semanas...
+        </div>
+      )}
+      {d && tercas.length === 0 && <p className="py-6 text-center text-xs text-gray-500">Ainda não há fotos semanais.</p>}
+      {d && tercas.length > 0 && (
+        <div className="mb-4 grid gap-3 md:grid-cols-2">
+          <GraficoTercas titulo="Vendedores atuais" dados={d.filter((x) => x.v.ativo !== false)} />
+          <GraficoTercas titulo="Carteira herdada (desligados)" dados={d.filter((x) => x.v.ativo === false)} />
+        </div>
+      )}
+      <div className="space-y-3">
+        {tercas.map(([terca, linhas]) => {
+          const melhoras = linhas.filter((l) => l.pp != null && l.pp < -0.005).length;
+          const pioras = linhas.filter((l) => l.pp != null && l.pp > 0.005).length;
+          return (
+            <div key={terca} className="overflow-hidden rounded-lg border">
+              <div className="flex items-center justify-between bg-[#000638] px-3 py-1.5 text-xs text-white">
+                <span className="inline-flex items-center gap-1.5 font-bold">
+                  <CalendarBlank size={14} weight="bold" /> Terça {dia(terca)}
+                </span>
+                <span>
+                  <b className="text-green-300">{melhoras} melhorou</b> · <b className="text-red-300">{pioras} piorou</b>
+                </span>
+              </div>
+              <table className="w-full text-xs">
+                <tbody>
+                  {[...linhas]
+                    .sort((a, b) => (ordem.get(a.v.code) ?? 99) - (ordem.get(b.v.code) ?? 99))
+                    .map((l) => {
+                      const estavel = l.pp == null || Math.abs(l.pp) < 0.005;
+                      const melhorou = !estavel && l.pp < 0;
+                      return (
+                        <tr key={l.v.code} className={`border-t ${l.pp == null || estavel ? '' : melhorou ? 'bg-green-50/50' : 'bg-red-50/50'}`}>
+                          <td className="w-24 px-3 py-1.5 font-bold text-[#000638]">{l.v.chave}</td>
+                          <td className="w-20 px-2 py-1.5 text-right">
+                            <Pct valor={l.pct} />
+                          </td>
+                          <td className={`w-40 px-2 py-1.5 font-bold ${l.pp == null ? 'text-gray-400' : estavel ? 'text-gray-500' : melhorou ? 'text-green-700' : 'text-red-600'}`}>
+                            {l.pp == null ? 'primeira foto' : estavel ? 'estável' : `${melhorou ? '↓ melhorou' : '↑ piorou'} ${Math.abs(l.pp).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} p.p.`}
+                          </td>
+                          <td className="px-2 py-1.5 text-gray-600">
+                            vendas: <b className="text-[#000638]">{l.vendas == null ? '—' : comSinal(l.vendas, brl)}</b>
+                          </td>
+                          <td className="px-2 py-1.5 text-gray-600">
+                            inadimplência: <b className={l.dInad == null ? '' : l.dInad > 0.005 ? 'text-red-600' : l.dInad < -0.005 ? 'text-green-700' : ''}>{l.dInad == null ? '—' : comSinal(l.dInad, brl)}</b>
+                          </td>
+                          <td className="px-2 py-1.5 text-gray-600">
+                            clientes: <b>{l.dCli == null ? (l.clientes ?? '—') : `${l.clientes} (${l.dCli > 0 ? '+' : ''}${l.dCli})`}</b>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })}
+      </div>
+    </Modal>
+  );
+}
+
+// Gráfico do resumo: o % de inadimplência de cada vendedor em cada terça
+const CORES_VENDEDOR = ['#000638', '#2563eb', '#0d9488', '#d97706', '#9333ea', '#db2777'];
+function GraficoTercas({ titulo, dados }) {
+  const series = dados
+    .map(({ v, semanas }, i) => ({
+      chave: v.chave,
+      cor: CORES_VENDEDOR[i % CORES_VENDEDOR.length],
+      pontos: semanas.filter((x) => x.pct != null).map((x) => ({ terca: tercaDa(x.semana), pct: x.pct })),
+    }))
+    .filter((x) => x.pontos.length > 0);
+  const tercas = [...new Set(series.flatMap((x) => x.pontos.map((p) => p.terca)))].sort();
+  const W = 420;
+  const H = 210;
+  const pad = { l: 44, r: 12, t: 14, b: 28 };
+  const vals = series.flatMap((x) => x.pontos.map((p) => p.pct));
+  const max = Math.max(1, ...vals) * 1.1;
+  const min = 0;
+  const x = (t) => {
+    const i = tercas.indexOf(t);
+    return pad.l + (tercas.length <= 1 ? (W - pad.l - pad.r) / 2 : (i * (W - pad.l - pad.r)) / (tercas.length - 1));
+  };
+  const y = (p) => pad.t + ((max - p) / (max - min)) * (H - pad.t - pad.b);
+  return (
+    <div className="rounded-lg border p-2">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-bold text-[#000638]">{titulo}</span>
+        <span className="flex flex-wrap gap-2 text-[10px]">
+          {series.map((sr) => (
+            <span key={sr.chave} className="inline-flex items-center gap-1 font-semibold" style={{ color: sr.cor }}>
+              <span className="inline-block h-2 w-2 rounded-full" style={{ background: sr.cor }} />
+              {sr.chave} {pct2(sr.pontos[sr.pontos.length - 1].pct)}
+            </span>
+          ))}
+        </span>
+      </div>
+      {series.length === 0 ? (
+        <p className="py-8 text-center text-[11px] text-gray-400">Sem fotos.</p>
+      ) : (
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`% de inadimplência por terça · ${titulo}`}>
+          {[0, max / 2, max].map((p) => (
+            <g key={p}>
+              <line x1={pad.l} x2={W - pad.r} y1={y(p)} y2={y(p)} stroke="#f1f5f9" />
+              <text x={pad.l - 6} y={y(p) + 3} textAnchor="end" fontSize="9" fill="#9ca3af">
+                {p.toFixed(0)}%
+              </text>
+            </g>
+          ))}
+          {tercas.map((t) => (
+            <text key={t} x={x(t)} y={H - pad.b + 14} textAnchor="middle" fontSize="9" fill="#6b7280">
+              {dia(t).slice(0, 5)}
+            </text>
+          ))}
+          {series.map((sr) => (
+            <g key={sr.chave}>
+              {sr.pontos.length > 1 && <polyline points={sr.pontos.map((p) => `${x(p.terca)},${y(p.pct)}`).join(' ')} fill="none" stroke={sr.cor} strokeWidth="2" strokeLinejoin="round" />}
+              {sr.pontos.map((p) => (
+                <circle key={p.terca} cx={x(p.terca)} cy={y(p.pct)} r="3" fill={sr.cor}>
+                  <title>{`${sr.chave} · terça ${dia(p.terca)}: ${pct2(p.pct)}`}</title>
+                </circle>
+              ))}
+            </g>
+          ))}
+        </svg>
+      )}
     </div>
   );
 }

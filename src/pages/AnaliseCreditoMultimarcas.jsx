@@ -603,12 +603,14 @@ export default function AnaliseCreditoMultimarcas() {
   const [jaPedidos, setJaPedidos] = useState({}); // person_code → status da última análise
   const [modalPedir, setModalPedir] = useState(null);
   const [valorPedido, setValorPedido] = useState(''); // pedido a faturar agora
+  const [obsPedido, setObsPedido] = useState(''); // observação do vendedor (Yago, 15/12/2026)
   const [infoPedido, setInfoPedido] = useState(null); // situação do cliente (limite, em aberto, disponível)
   const [enviando, setEnviando] = useState(false);
   const [novoAberto, setNovoAberto] = useState(false);
   // cada abertura da janela começa limpa (a situação do cliente chega depois, pelo onCarregar)
   useEffect(() => {
     setValorPedido('');
+    setObsPedido('');
     setInfoPedido(null);
   }, [modalPedir]);
   const calcPedido = useMemo(() => calculoDoPedido(infoPedido, numero(valorPedido)), [infoPedido, valorPedido]);
@@ -731,12 +733,13 @@ export default function AnaliseCreditoMultimarcas() {
         body: {
           customerCode: c.code,
           requestedLimit: calcPedido.aumento > 0 ? calcPedido.novoLimite : null,
-          notes: calcPedido.aumento > 0 ? `Aumento pedido: ${fmtBRL(calcPedido.aumento)}.` : 'Sem valor: o financeiro analisa e define o limite.',
+          notes: [calcPedido.aumento > 0 ? `Aumento pedido: ${fmtBRL(calcPedido.aumento)}.` : 'Sem valor: o financeiro analisa e define o limite.', obsPedido.trim() ? `Observação: ${obsPedido.trim()}` : null].filter(Boolean).join(' '),
           requestedByName: nomeUsuario,
         },
       });
       setModalPedir(null);
       setValorPedido('');
+      setObsPedido('');
       setAviso(`Análise de ${c.nome} pedida. Ela aparece na aba Analisar.`);
       carregarJaPedidos();
     } catch (e) {
@@ -1091,7 +1094,7 @@ export default function AnaliseCreditoMultimarcas() {
               <SituacaoCliente code={modalPedir.code} onCarregar={setInfoPedido} />
             </div>
             <label className={labelCls}>Quanto precisa de aumento? (Digite 0 se quer que o financeiro analise)</label>
-            <input data-valor-pedido value={valorPedido} onChange={(e) => setValorPedido(e.target.value)} className={inputCls} inputMode="decimal" placeholder="Ex.: 1.753,67" disabled={!infoPedido} />
+            <input data-valor-pedido value={valorPedido} onChange={(e) => setValorPedido(e.target.value.replace(/[^\d.,]/g, ''))} className={inputCls} inputMode="decimal" placeholder="Ex.: 1.753,67" disabled={!infoPedido} />
             {calcPedido && (
               <div data-calculo-pedido className={`mt-2 rounded-lg px-3 py-2 text-sm ${calcPedido.aumento > 0 ? 'bg-amber-50 text-amber-900' : 'bg-gray-100 text-gray-700'}`}>
                 {calcPedido.aumento > 0 ? (
@@ -1106,6 +1109,8 @@ export default function AnaliseCreditoMultimarcas() {
                 )}
               </div>
             )}
+            <label className={`${labelCls} mt-3`}>Observação (opcional)</label>
+            <textarea data-obs-pedido value={obsPedido} onChange={(e) => setObsPedido(e.target.value.slice(0, 500))} rows={3} className={inputCls} placeholder="Ex.: cliente pagou R$ 2.000 no pix e o restante vai ser boleto" />
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" onClick={() => setModalPedir(null)} className={btnPeq}>
                 Cancelar
