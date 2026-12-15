@@ -9,8 +9,8 @@
 // Abas: Esteira Por Cliente (quadro), Resultados (gráficos) e Etapas e Títulos (lista).
 // API: /api/hc/esteira-cobranca (quadro, indicadores, cliente/:code)
 // ============================================================================
-import React, { useEffect, useMemo, useState } from 'react';
-import { MagnifyingGlass, Spinner, CaretRight, CaretLeft, Funnel, DownloadSimple, ChartBar, Kanban, WhatsappLogo, X, Gavel, Prohibit, UserCircle, Phone, Info, ListBullets, PhoneSlash } from '@phosphor-icons/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarBlank, Gauge, LockSimple, LockSimpleOpen, CaretDown, Check, MagnifyingGlass, Spinner, CaretRight, CaretLeft, Funnel, DownloadSimple, ChartBar, Kanban, WhatsappLogo, X, Gavel, Prohibit, UserCircle, Phone, Info, ListBullets, PhoneSlash } from '@phosphor-icons/react';
 import * as XLSX from 'xlsx';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Cell, ComposedChart, Line, LineChart } from 'recharts';
 import PageTitle from '../components/ui/PageTitle';
@@ -50,7 +50,62 @@ function Explica({ children }) {
   );
 }
 
-function Kpi({ titulo, valor, sub, cor = 'text-[#000638]', explica }) {
+// caixinha de filtro: mostra a escolha atual; ao clicar, abre a lista para escolher
+function CaixaFiltro({ rotulo, valor, opcoes, onChange }) {
+  const [aberta, setAberta] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!aberta) return undefined;
+    const fora = (e) => ref.current && !ref.current.contains(e.target) && setAberta(false);
+    document.addEventListener('mousedown', fora);
+    return () => document.removeEventListener('mousedown', fora);
+  }, [aberta]);
+  const atual = opcoes.find((o) => o.k === valor) || opcoes[0];
+  return (
+    <div ref={ref} className="relative" data-caixa-filtro={rotulo}>
+      <button type="button" onClick={() => setAberta((a) => !a)} className={`inline-flex h-8 items-center gap-1.5 rounded-md border bg-white px-2.5 text-xs ${aberta ? 'border-[#000638] ring-2 ring-[#000638]/20' : 'border-gray-300 hover:border-gray-400'}`}>
+        <span className="text-gray-500">{rotulo}:</span>
+        <b className="text-[#000638]">{atual?.nome}</b>
+        {atual?.n != null && <span className="text-gray-400">{fmtInt(atual.n)}</span>}
+        <CaretDown size={12} className={`text-gray-400 transition ${aberta ? 'rotate-180' : ''}`} />
+      </button>
+      {aberta && (
+        <div className="absolute left-0 top-full z-30 mt-1 min-w-[220px] overflow-hidden rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
+          {opcoes.map((o) => (
+            <button
+              key={o.k || 'todos'}
+              type="button"
+              onClick={() => {
+                onChange(o.k);
+                setAberta(false);
+              }}
+              className={`flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-xs hover:bg-gray-50 ${o.k === valor ? 'bg-[#000638]/5 font-bold text-[#000638]' : 'text-gray-700'}`}
+            >
+              <span className="flex items-center gap-1.5">
+                {o.k === valor ? <Check size={12} weight="bold" /> : <span className="w-3" />}
+                {o.nome}
+              </span>
+              {o.n != null && <span className="tabular-nums text-gray-400">{fmtInt(o.n)}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Kpi({ titulo, valor, sub, cor = 'text-[#000638]', explica, onClick }) {
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} data-kpi={titulo} title={`${explica ? `${explica} ` : ''}Clique para ver os clientes.`} className={`${card} group px-3 py-2.5 text-left transition hover:border-[#000638]/40 hover:shadow-md`}>
+        <p className="flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wide text-gray-500">
+          {titulo} <CaretRight size={11} className="text-gray-300 group-hover:text-[#000638]" />
+        </p>
+        <p className={`text-xl font-bold tabular-nums ${cor}`}>{valor}</p>
+        {sub && <p className="text-[11px] text-gray-500">{sub}</p>}
+      </button>
+    );
+  }
   return (
     <div className={`${card} px-3 py-2.5`} title={explica || ''}>
       <p className="text-[10.5px] font-bold uppercase tracking-wide text-gray-500">{titulo}</p>
@@ -95,11 +150,7 @@ function Quadro({ dados, onAbrir }) {
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar cliente ou código" className="mb-0 h-8 w-56 rounded-md border border-gray-300 px-2 py-0 text-xs" />
-        {['', ...canaisQ].map((cn) => (
-          <button key={cn || 'todos'} type="button" onClick={() => setCanalQ(cn)} className={chip(canalQ === cn)}>
-            {cn ? NOME_CANAL[cn] || cn : 'Todos'}
-          </button>
-        ))}
+        <CaixaFiltro rotulo="Canal" valor={canalQ} onChange={setCanalQ} opcoes={['', ...canaisQ].map((cn) => ({ k: cn, nome: cn ? NOME_CANAL[cn] || cn : 'Todos os canais' }))} />
         <select value={ordem} onChange={(e) => setOrdem(e.target.value)} className="mb-0 ml-auto h-8 rounded-md border border-gray-300 bg-white px-2 py-0 text-xs" title="Ordenar os clientes">
           <option value="valor">Maior valor</option>
           <option value="dias">Mais dias</option>
@@ -521,11 +572,7 @@ function EtapasTitulos({ quadro, onAbrir }) {
             </button>
           ))}
         </div>
-        {['', ...canais].map((cn) => (
-          <button key={cn || 'todos'} type="button" onClick={() => setCanal(cn)} className={chip(canal === cn)}>
-            {cn ? NOME_CANAL[cn] || cn : 'Todos os canais'}
-          </button>
-        ))}
+        <CaixaFiltro rotulo="Canal" valor={canal} onChange={setCanal} opcoes={['', ...canais].map((cn) => ({ k: cn, nome: cn ? NOME_CANAL[cn] || cn : 'Todos os canais' }))} />
       </div>
 
       <div className={`${card} overflow-hidden`}>
@@ -738,6 +785,53 @@ function VencidosDoCliente({ cliente, onFechar }) {
   );
 }
 
+// data de retorno combinada na ligação (Yago, 15/12/2026): clicar abre o calendário; a data
+// escolhida vira anotação e o cliente aparece nos lembretes do Painel nesse dia
+const RETORNO = {
+  atrasado: { nome: 'Atrasado', cls: 'bg-rose-100 text-rose-800 ring-rose-300' },
+  hoje: { nome: 'Hoje', cls: 'bg-amber-100 text-amber-800 ring-amber-300' },
+  agendado: { nome: 'Agendado', cls: 'bg-sky-50 text-sky-800 ring-sky-200' },
+  tratado: { nome: 'Tratado', cls: 'bg-gray-50 text-gray-600 ring-gray-200' },
+  pagou: { nome: 'Pagou', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+};
+function CalendarioRetorno({ retorno, salvando, onEscolher }) {
+  const ref = useRef(null);
+  const abrir = () => {
+    const el = ref.current;
+    if (!el) return;
+    try {
+      el.showPicker();
+    } catch {
+      el.focus();
+      el.click();
+    }
+  };
+  const r = retorno ? RETORNO[retorno.status] : null;
+  return (
+    <span className="relative inline-flex items-center" data-retorno>
+      <button
+        type="button"
+        onClick={abrir}
+        disabled={salvando}
+        title={retorno ? `Data combinada: ${fmtData(retorno.data)} (${r?.nome})${retorno.por ? ` · por ${retorno.por}` : ''}. Clique para combinar outra data.` : 'Combinou outra data com o cliente? Clique e escolha no calendário: nesse dia ele aparece nos lembretes do Painel.'}
+        className={`inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[11px] font-bold ring-1 disabled:opacity-50 ${r ? r.cls : 'bg-white text-gray-500 ring-gray-300 hover:bg-gray-50'}`}
+      >
+        {salvando ? <Spinner size={12} className="animate-spin" /> : <CalendarBlank size={13} weight="bold" />}
+        {retorno ? fmtData(retorno.data).slice(0, 5) : 'Data'}
+      </button>
+      <input
+        ref={ref}
+        type="date"
+        min={hojeIso()}
+        tabIndex={-1}
+        aria-hidden
+        onChange={(e) => e.target.value && onEscolher(e.target.value)}
+        className="pointer-events-none absolute bottom-0 left-0 m-0 h-0 w-0 border-0 p-0 opacity-0"
+      />
+    </span>
+  );
+}
+
 function LinhaSituacao({ c, onAbrir, onMudou }) {
   const [verVencidos, setVerVencidos] = useState(false);
   const [texto, setTexto] = useState('');
@@ -756,14 +850,18 @@ function LinhaSituacao({ c, onAbrir, onMudou }) {
       setSalvando('');
     }
   };
-  const anotar = async (ev) => {
-    ev?.preventDefault();
-    if (!texto.trim()) return;
-    setSalvando('nota');
+  const anotar = async (ev, dataRetorno = null) => {
+    ev?.preventDefault?.();
+    if (!texto.trim() && !dataRetorno) return;
+    setSalvando(dataRetorno ? 'retorno' : 'nota');
     setErro('');
     try {
-      const j = await apiJson(`/api/hc/esteira-cobranca/cliente/${c.code}/anotacoes`, { method: 'POST', body: { texto } });
-      onMudou(c.code, { ultimaAnotacao: { texto: j.data.texto, por: j.data.por, em: j.data.criado_em } });
+      const j = await apiJson(`/api/hc/esteira-cobranca/cliente/${c.code}/anotacoes`, { method: 'POST', body: { texto, dataRetorno } });
+      const nota = { texto: j.data.texto, por: j.data.por, em: j.data.criado_em };
+      const patch = { ultimaAnotacao: nota };
+      if (j.data.data_retorno) patch.retorno = { data: j.data.data_retorno, status: j.data.data_retorno === hojeIso() ? 'hoje' : 'agendado', combinadoEm: j.data.criado_em, por: j.data.por, texto: j.data.texto };
+      else if (c.retorno && c.retorno.data <= hojeIso() && ['hoje', 'atrasado'].includes(c.retorno.status)) patch.retorno = { ...c.retorno, status: 'tratado' };
+      onMudou(c.code, patch);
       setTexto('');
     } catch (e) {
       setErro(e.message);
@@ -810,10 +908,15 @@ function LinhaSituacao({ c, onAbrir, onMudou }) {
           onClick={alternarBloqueio}
           disabled={salvando === 'bloqueio'}
           title={c.bloqueado ? `Bloqueado${c.bloqueadoPor ? ` por ${c.bloqueadoPor}` : ''}${c.bloqueadoEm ? ` em ${quando(c.bloqueadoEm)}` : ''}. Clique para desbloquear.` : 'Clique para bloquear: o cliente não fatura em boleto.'}
-          className={`inline-flex h-7 w-24 items-center justify-center gap-1 rounded-lg text-[11px] font-bold ring-1 disabled:opacity-50 ${c.bloqueado ? 'bg-rose-600 text-white ring-rose-600 hover:bg-rose-700' : 'bg-white text-gray-700 ring-gray-300 hover:bg-gray-50'}`}
+          aria-label={c.bloqueado ? 'Bloqueado — clique para desbloquear' : 'Desbloqueado — clique para bloquear'}
+          data-cadeado={c.bloqueado ? 'fechado' : 'aberto'}
+          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg transition disabled:opacity-50 ${c.bloqueado ? 'text-rose-600 hover:bg-rose-50' : 'text-emerald-600 hover:bg-emerald-50'}`}
         >
-          {salvando === 'bloqueio' ? <Spinner size={12} className="animate-spin" /> : <Prohibit size={12} weight="bold" />} {c.bloqueado ? 'Bloqueado' : 'Bloquear'}
+          {salvando === 'bloqueio' ? <Spinner size={16} className="animate-spin" /> : c.bloqueado ? <LockSimple size={18} weight="fill" /> : <LockSimpleOpen size={18} weight="fill" />}
         </button>
+      </td>
+      <td className="px-2 py-1">
+        <CalendarioRetorno retorno={c.retorno} salvando={salvando === 'retorno'} onEscolher={(d) => anotar(null, d)} />
       </td>
       <td className="w-[460px] max-w-[460px] px-2 py-1">
         {/* uma linha só: última anotação · campo · salvar */}
@@ -868,6 +971,7 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
         if (filtro === 'ligar') return c.situacao !== 'em_dia';
         if (filtro === 'sem_contato') return c.situacao !== 'em_dia' && !c.ultimaAnotacao;
         if (filtro === 'bloqueado') return c.bloqueado;
+        if (filtro.startsWith('retorno_')) return c.retorno?.status === filtro.slice(8);
         if (filtro === 'todos') return true;
         return c.situacao === filtro;
       }),
@@ -894,6 +998,9 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
     ['inadimplente', 'Inadimplente', t.inadimplente],
     ['vencido', 'Vencido', t.vencido],
     ['em_dia', 'Em dia', t.em_dia],
+    ['retorno_hoje', 'Data combinada: hoje', t.retornoHoje || 0],
+    ['retorno_atrasado', 'Data combinada: atrasada', t.retornoAtrasado || 0],
+    ['retorno_agendado', 'Data combinada: agendada', t.retornoAgendado || 0],
     ['bloqueado', 'Bloqueados', clientes.filter((c) => c.bloqueado).length],
     ['todos', 'Todos', t.clientes],
   ];
@@ -901,19 +1008,9 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
     <div className="space-y-2" data-situacao>
       {dados.migracaoPendente && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Bloqueio e anotações ainda não estão ativos no banco (falta rodar a migração).</div>}
       <div className="flex flex-wrap items-center gap-1.5">
-        {filtros.map(([k, nome, n]) => (
-          <button key={k} type="button" onClick={() => setFiltro(k)} className={chip(filtro === k)}>
-            {nome} <span className={filtro === k ? 'text-white/80' : 'text-gray-400'}>{fmtInt(n)}</span>
-          </button>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
+        <CaixaFiltro rotulo="Filtro" valor={filtro} onChange={setFiltro} opcoes={filtros.map(([k, nome, n]) => ({ k, nome, n }))} />
+        <CaixaFiltro rotulo="Canal" valor={canal} onChange={setCanal} opcoes={['', ...canais].map((cn) => ({ k: cn, nome: cn ? NOME_CANAL[cn] || cn : 'Todos os canais', n: cn ? porCanal.get(cn) || 0 : doFiltro.length }))} />
         <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="cliente, código ou telefone" className="mb-0 h-8 w-56 rounded-md border border-gray-300 px-2 py-0 text-xs" />
-        {['', ...canais].map((cn) => (
-          <button key={cn || 'todos'} type="button" onClick={() => setCanal(cn)} className={chip(canal === cn)}>
-            {cn ? NOME_CANAL[cn] || cn : 'Todos os canais'} <span className={canal === cn ? 'text-white/80' : 'text-gray-400'}>{fmtInt(cn ? porCanal.get(cn) || 0 : doFiltro.length)}</span>
-          </button>
-        ))}
       </div>
       <div className={`${card} overflow-hidden`}>
         <div className="overflow-x-auto">
@@ -927,13 +1024,14 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
                 <th className="px-2 py-2 text-right">Limite</th>
                 <th className="px-2 py-2">Situação</th>
                 <th className="px-2 py-2">Bloqueio</th>
+                <th className="px-2 py-2" title="Nova data combinada com o cliente na ligação">Retorno</th>
                 <th className="px-2 py-2">O que foi feito na ligação</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {!pag.length && (
                 <tr>
-                  <td colSpan={8} className="px-3 py-10 text-center text-gray-400">
+                  <td colSpan={9} className="px-3 py-10 text-center text-gray-400">
                     Nenhum cliente.
                   </td>
                 </tr>
@@ -964,6 +1062,393 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
   );
 }
 
+// ─── PAINEL (Yago, 15/12/2026) ───────────────────────────────────────────────
+// Lembretes das datas combinadas e como andam as ligações e as tratativas.
+// O mesmo painel sai na API (collection-pipeline/v1/dashboard) para o Tadeu contar os resultados.
+function ListaLembrete({ titulo, cor, clientes, vazio, onAbrir }) {
+  return (
+    <div className={`${card} flex min-h-0 flex-col overflow-hidden`} data-lembretes={titulo}>
+      <div className={`flex items-center justify-between border-b px-3 py-2 ${cor}`}>
+        <p className="text-xs font-bold uppercase tracking-wide">{titulo}</p>
+        <span className="text-xs font-bold tabular-nums">{fmtInt(clientes.length)}</span>
+      </div>
+      <div className="max-h-72 divide-y divide-gray-100 overflow-y-auto">
+        {!clientes.length && <p className="px-3 py-6 text-center text-xs text-gray-400">{vazio}</p>}
+        {clientes.map((c) => (
+          <div key={c.code} className="flex items-center gap-2 px-3 py-1.5 text-xs">
+            <span className="w-11 shrink-0 tabular-nums text-gray-500">{fmtData(c.retorno.data).slice(0, 5)}</span>
+            <button type="button" onClick={() => onAbrir(c.code)} className="min-w-0 flex-1 truncate text-left font-semibold text-[#000638] hover:underline" title={`${c.retorno.texto}${c.retorno.por ? ` — ${c.retorno.por}` : ''}`}>
+              {c.nome} <span className="font-normal text-[10px] text-gray-400">{NOME_CANAL[c.canal] || c.canal}</span>
+            </button>
+            <span className="shrink-0 tabular-nums font-semibold text-rose-700">{c.vencido > 0 ? fmtBRL(c.vencidoComJuros ?? c.vencido) : 'sem vencido'}</span>
+            {c.whatsapp && (
+              <a href={zap(c.whatsapp)} target="_blank" rel="noreferrer" title="Abrir o WhatsApp" className="inline-flex shrink-0 rounded-md bg-emerald-500 p-1 text-white hover:bg-emerald-600">
+                <WhatsappLogo size={12} weight="fill" />
+              </a>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TabelaAndamento({ titulo, linhas, rotulo, explica }) {
+  return (
+    <div className={`${card} overflow-hidden`}>
+      <div className="border-b border-gray-100 px-3 py-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">{titulo}</p>
+        {explica && <Explica>{explica}</Explica>}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-xs">
+          <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+            <tr>
+              <th className="px-2 py-1.5">{rotulo}</th>
+              <th className="px-2 py-1.5 text-right">Clientes</th>
+              <th className="px-2 py-1.5 text-right">Vencido c/ juros</th>
+              <th className="px-2 py-1.5 text-right">Já ligados</th>
+              <th className="px-2 py-1.5 text-right">Nunca contato</th>
+              <th className="px-2 py-1.5 text-right">Com data combinada</th>
+              <th className="px-2 py-1.5 text-right">Protestados</th>
+              <th className="px-2 py-1.5 text-right">Negativados</th>
+              <th className="px-2 py-1.5 text-right">Bloqueados</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {linhas.map((l) => (
+              <tr key={l.nome}>
+                <td className="px-2 py-1.5 font-semibold text-gray-700">{l.nome}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{fmtInt(l.clientes)}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums text-rose-700">{fmtBRL(l.vencidoComJuros)}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">
+                  {fmtInt(l.contatadosNoPeriodo)} <span className="text-[10px] text-gray-400">{l.clientes ? `${Math.round((100 * l.contatadosNoPeriodo) / l.clientes)}%` : ''}</span>
+                </td>
+                <td className={`px-2 py-1.5 text-right tabular-nums ${l.nuncaContato ? 'font-semibold text-amber-700' : 'text-gray-400'}`}>{fmtInt(l.nuncaContato)}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{fmtInt(l.comDataCombinada)}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums text-violet-700">{fmtInt(l.protestados)}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums text-rose-700">{fmtInt(l.negativados)}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums text-gray-500">{fmtInt(l.bloqueados)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// janela flutuante de uma caixinha do painel: totais por canal (com todos os canais) e os clientes
+const DETALHE = {
+  com_vencido: 'Clientes com vencido',
+  ligados: 'Clientes já ligados',
+  datas: 'Clientes com data combinada',
+  nunca_contato: 'Nunca teve contato',
+  bloqueados: 'Clientes bloqueados',
+  protestados: 'Clientes protestados',
+  negativados: 'Clientes negativados no SPC',
+  renegociados: 'Clientes renegociados',
+};
+const STATUS_ACORDO = { em_dia: ['Em dia', 'bg-emerald-50 text-emerald-700 ring-emerald-200'], atrasado: ['Atrasado', 'bg-rose-100 text-rose-800 ring-rose-300'], quitado: ['Quitado', 'bg-gray-50 text-gray-600 ring-gray-200'] };
+function DetalhePainel({ tipo, canal, empresasParam, onFechar, onAbrir }) {
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  const [busca, setBusca] = useState('');
+  useEffect(() => {
+    apiJson(`/api/hc/esteira-cobranca/painel/detalhe?tipo=${tipo}&empresas=${empresasParam}${canal ? `&canal=${encodeURIComponent(canal)}` : ''}`, { timeoutMs: 300000 })
+      .then((j) => setD(j.data))
+      .catch((e) => setErro(e.message));
+  }, [tipo, canal, empresasParam]);
+  useEffect(() => {
+    const esc = (e) => e.key === 'Escape' && onFechar();
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [onFechar]);
+  const marca = ['protestados', 'negativados'].includes(tipo);
+  const reneg = tipo === 'renegociados';
+  const q = busca.trim().toLowerCase();
+  const clientes = (d?.clientes || []).filter((c) => !q || String(c.nome).toLowerCase().includes(q) || String(c.code).includes(q));
+  const t = d?.totais;
+  const rotuloPago = tipo === 'protestados' ? 'Pago após o protesto' : tipo === 'negativados' ? 'Pago após o SPC' : 'Pago';
+  // colunas por tipo: [título, valor(linha), classe]
+  const colunas = marca
+    ? [
+        ['Títulos', (x) => fmtInt(x.titulos), 'text-right'],
+        [tipo === 'protestados' ? 'Valor protestado' : 'Valor negativado', (x) => fmtBRL(x.valor), 'text-right'],
+        [rotuloPago, (x) => fmtBRL(x.pago), 'text-right text-emerald-700 font-semibold'],
+        ['Ainda em aberto', (x) => fmtBRL(x.emAberto), 'text-right text-rose-700'],
+        ['Desde', (x) => fmtData(x.desde), ''],
+        ['Último pagamento', (x) => fmtData(x.ultimoPagamento), ''],
+      ]
+    : reneg
+      ? [
+          ['Situação', (x) => <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ring-1 ${STATUS_ACORDO[x.status]?.[1]}`}>{STATUS_ACORDO[x.status]?.[0]}</span>, ''],
+          ['Acordos', (x) => fmtInt(x.acordos), 'text-right'],
+          ['Renegociado', (x) => fmtBRL(x.valorTitulos), 'text-right'],
+          ['Valor do acordo', (x) => fmtBRL(x.valorAcordo), 'text-right'],
+          ['Parcelas pagas', (x) => `${fmtInt(x.parcelasPagas)}/${fmtInt(x.parcelas)}`, 'text-right'],
+          ['Pago', (x) => fmtBRL(x.pago), 'text-right text-emerald-700 font-semibold'],
+          ['Vencido', (x) => fmtBRL(x.vencido), 'text-right text-rose-700'],
+          ['A vencer', (x) => fmtBRL(x.aVencer), 'text-right text-sky-700'],
+          ['Próx. vencimento', (x) => fmtData(x.proximoVencimento), ''],
+        ]
+      : [
+          ['Situação', (x) => <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-bold ring-1 ${(SITUACAO[x.situacao] || SITUACAO.em_dia).cls}`}>{(SITUACAO[x.situacao] || SITUACAO.em_dia).nome}</span>, ''],
+          ['Vencido c/ juros', (x) => (x.vencido > 0 ? fmtBRL(x.vencidoComJuros ?? x.vencido) : '—'), 'text-right text-rose-700'],
+          ['A vencer', (x) => (x.aVencer > 0 ? fmtBRL(x.aVencer) : '—'), 'text-right text-sky-700'],
+          tipo === 'datas' ? ['Data combinada', (x) => (x.retorno ? `${fmtData(x.retorno.data)} · ${RETORNO[x.retorno.status]?.nome}` : '—'), ''] : ['Etapa', (x) => x.etapa || '—', 'max-w-[180px] truncate'],
+          ['Última anotação', (x) => (x.ultimaAnotacao ? `${quando(x.ultimaAnotacao.em)}: ${x.ultimaAnotacao.texto}` : '—'), 'max-w-[260px] truncate text-gray-500'],
+        ];
+  // totais por canal: [rótulo, campo]
+  const totCanal = marca
+    ? [['Clientes', 'clientes', fmtInt], ['Valor', 'valor', fmtBRL], [rotuloPago, 'pago', fmtBRL], ['Em aberto', 'emAberto', fmtBRL]]
+    : reneg
+      ? [['Clientes', 'clientes', fmtInt], ['Renegociado', 'valorTitulos', fmtBRL], ['Pago', 'pago', fmtBRL], ['Vencido', 'vencido', fmtBRL], ['A vencer', 'aVencer', fmtBRL], ['Em dia', 'emDia', fmtInt], ['Atrasados', 'atrasados', fmtInt]]
+      : [['Clientes', 'clientes', fmtInt], ['Vencido c/ juros', 'vencidoComJuros', fmtBRL], ['A vencer', 'aVencer', fmtBRL]];
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-3 pt-10" onMouseDown={(e) => e.target === e.currentTarget && onFechar()} data-detalhe-painel={tipo}>
+      <div className="w-full max-w-6xl rounded-xl bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
+          <div>
+            <p className="text-sm font-bold text-[#000638]">{DETALHE[tipo]}</p>
+            <p className="text-[11px] text-gray-500">{canal ? NOME_CANAL[canal] || canal : 'Todos os canais'} · toda a vida</p>
+          </div>
+          <button type="button" onClick={onFechar} className="rounded-md p-1 text-gray-500 hover:bg-gray-100" aria-label="Fechar">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="space-y-3 p-4">
+          {erro && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</div>}
+          {!d && !erro && (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-gray-500">
+              <Spinner size={18} className="animate-spin" /> Carregando...
+            </div>
+          )}
+          {d && (
+            <>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm" data-detalhe-totais>
+                {totCanal.map(([rot, campo, fmt]) => (
+                  <span key={campo}>
+                    <span className="text-gray-500">{rot}</span> <b className="tabular-nums text-[#000638]">{fmt(t?.[campo] || 0)}</b>
+                  </span>
+                ))}
+              </div>
+              {!canal && d.porCanal.length > 0 && (
+                <div className={`${card} overflow-hidden`} data-detalhe-por-canal>
+                  <p className="border-b border-gray-100 px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wide text-gray-500">Por canal</p>
+                  <table className="w-full text-xs">
+                    <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                      <tr>
+                        <th className="px-2 py-1.5">Canal</th>
+                        {totCanal.map(([rot, campo]) => (
+                          <th key={campo} className="px-2 py-1.5 text-right">
+                            {rot}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {d.porCanal.map((x) => (
+                        <tr key={x.canal}>
+                          <td className="px-2 py-1.5 font-semibold text-gray-700">{NOME_CANAL[x.canal] || x.canal}</td>
+                          {totCanal.map(([, campo, fmt]) => (
+                            <td key={campo} className="px-2 py-1.5 text-right tabular-nums">
+                              {fmt(x[campo] || 0)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar cliente ou código" className="mb-0 h-8 w-56 rounded-md border border-gray-300 px-2 py-0 text-xs" />
+                <span className="text-[11px] text-gray-400">{fmtInt(clientes.length)} clientes</span>
+              </div>
+              <div className={`${card} max-h-[55vh] overflow-auto`}>
+                <table className="w-full min-w-[900px] text-xs">
+                  <thead className="sticky top-0 bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                    <tr>
+                      <th className="px-2 py-1.5">Cliente</th>
+                      <th className="px-2 py-1.5">Canal</th>
+                      {colunas.map(([rot]) => (
+                        <th key={rot} className="px-2 py-1.5">
+                          {rot}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {!clientes.length && (
+                      <tr>
+                        <td colSpan={colunas.length + 2} className="px-3 py-8 text-center text-gray-400">
+                          Nenhum cliente.
+                        </td>
+                      </tr>
+                    )}
+                    {clientes.map((x) => (
+                      <tr key={x.code}>
+                        <td className="max-w-[260px] px-2 py-1.5">
+                          <span className="flex items-center gap-1.5">
+                            <button type="button" onClick={() => onAbrir(x.code)} className="truncate text-left font-semibold text-[#000638] hover:underline">
+                              {x.nome} <span className="font-normal text-[10px] text-gray-400">{x.code}</span>
+                            </button>
+                            {x.whatsapp && (
+                              <a href={zap(x.whatsapp)} target="_blank" rel="noreferrer" title="Abrir o WhatsApp" className="inline-flex shrink-0 rounded-md bg-emerald-500 p-0.5 text-white hover:bg-emerald-600">
+                                <WhatsappLogo size={11} weight="fill" />
+                              </a>
+                            )}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-1.5 text-gray-600">{NOME_CANAL[x.canal] || x.canal}</td>
+                        {colunas.map(([rot, val, cls]) => (
+                          <td key={rot} className={`whitespace-nowrap px-2 py-1.5 tabular-nums ${cls}`}>
+                            {val(x)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PainelEsteira({ empresasParam, onAbrir }) {
+  // sempre de toda a vida (Yago, 15/12/2026): só o canal filtra
+  const [canal, setCanal] = useState('');
+  const [detalhe, setDetalhe] = useState(null);
+  const [dados, setDados] = useState(null);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState('');
+  const [busca, setBusca] = useState(0);
+  useEffect(() => {
+    let vivo = true;
+    setCarregando(true);
+    setErro('');
+    apiJson(`/api/hc/esteira-cobranca/painel?empresas=${empresasParam}${canal ? `&canal=${encodeURIComponent(canal)}` : ''}`, { timeoutMs: 300000 })
+      .then((j) => vivo && setDados(j.data))
+      .catch((e) => vivo && setErro(e.message))
+      .finally(() => vivo && setCarregando(false));
+    return () => {
+      vivo = false;
+    };
+  }, [empresasParam, canal, busca]); // eslint-disable-line react-hooks/exhaustive-deps
+  const p = dados;
+  const nomeSit = { inadimplente: 'Inadimplente', vencido: 'Vencido', em_dia: 'Em dia' };
+  return (
+    <div className="space-y-3" data-painel>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => setBusca((n) => n + 1)} disabled={carregando} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#000638] px-3 text-xs font-bold text-white disabled:opacity-50">
+          {carregando ? <Spinner size={13} className="animate-spin" /> : null} Atualizar
+        </button>
+        <CaixaFiltro rotulo="Canal" valor={canal} onChange={setCanal} opcoes={['', ...ORDEM_CANAL].map((cn) => ({ k: cn, nome: cn ? NOME_CANAL[cn] || cn : 'Todos os canais' }))} />
+        <span className="text-[11px] text-gray-400">Toda a vida{p ? ` · atualizado com os dados de ${fmtData(p.hoje)}` : ''}</span>
+      </div>
+      {erro && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</div>}
+      {p?.retornoPendente && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">A data de retorno ainda não está ativa no banco (falta rodar a migração).</div>}
+      {!p && carregando && (
+        <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
+          <Spinner size={18} className="animate-spin" /> Montando o painel...
+        </div>
+      )}
+      {p && (
+        <>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5" data-kpis-painel>
+            <Kpi titulo="Clientes com vencido" valor={fmtInt(p.porSituacao.filter((s) => s.situacao !== 'em_dia').reduce((t, s) => t + s.clientes, 0))} sub={`${fmtCurto(p.totais.vencidoComJuros)} com juros`} cor="text-rose-700" onClick={() => setDetalhe('com_vencido')} />
+            <Kpi titulo="Clientes ligados" valor={fmtInt(p.totais.contatadosNoPeriodo)} sub={`${fmtInt(p.totais.anotacoesNoPeriodo)} anotações`} onClick={() => setDetalhe('ligados')} />
+            <Kpi titulo="Datas combinadas" valor={fmtInt(p.totais.comDataCombinada)} sub={`${fmtInt(p.lembretes.hoje.length)} hoje · ${fmtInt(p.lembretes.atrasados.length)} atrasadas`} cor="text-sky-700" onClick={() => setDetalhe('datas')} />
+            <Kpi titulo="Nunca teve contato" valor={fmtInt(p.porSituacao.filter((s) => s.situacao !== 'em_dia').reduce((t, s) => t + s.nuncaContato, 0))} sub="com vencido" cor="text-amber-700" onClick={() => setDetalhe('nunca_contato')} />
+            <Kpi titulo="Bloqueados" valor={fmtInt(p.totais.bloqueados)} sub={`de ${fmtInt(p.totais.clientes)} clientes`} cor="text-gray-700" onClick={() => setDetalhe('bloqueados')} />
+            <Kpi titulo="Protestados" valor={fmtInt(p.marcas?.protestados.clientes)} sub={`${fmtCurto(p.marcas?.protestados.pago)} pago após o protesto`} cor="text-violet-700" explica="Clientes que já foram protestados (toda a vida)." onClick={() => setDetalhe('protestados')} />
+            <Kpi titulo="Negativados (SPC)" valor={fmtInt(p.marcas?.negativados.clientes)} sub={`${fmtCurto(p.marcas?.negativados.pago)} pago após o SPC`} cor="text-rose-700" explica="Clientes que já foram negativados no SPC (toda a vida)." onClick={() => setDetalhe('negativados')} />
+            <Kpi titulo="Renegociados" valor={fmtInt(p.marcas?.renegociados.clientes)} sub={`${fmtInt(p.marcas?.renegociados.emDia)} em dia · ${fmtInt(p.marcas?.renegociados.atrasados)} atrasados`} cor="text-indigo-700" explica="Clientes com acordo de renegociação." onClick={() => setDetalhe('renegociados')} />
+            <Kpi titulo="Recebido em atraso" valor={fmtCurto(p.recebidoEmAtraso.valor)} sub={`desde ${fmtData(p.recebidoEmAtraso.desde)} · ${fmtCurto(p.recebidoEmAtraso.deClientesLigados.valor)} de ligados`} cor="text-emerald-700" explica="Pago depois do vencimento, desde o começo das ligações da esteira." />
+          </div>
+          {detalhe && <DetalhePainel tipo={detalhe} canal={canal} empresasParam={empresasParam} onFechar={() => setDetalhe(null)} onAbrir={onAbrir} />}
+
+          <div className="grid gap-2 lg:grid-cols-3">
+            <ListaLembrete titulo="Atrasados — ligar" cor="border-rose-100 bg-rose-50 text-rose-800" clientes={p.lembretes.atrasados} vazio="Nenhuma data combinada passou sem retorno." onAbrir={onAbrir} />
+            <ListaLembrete titulo="Hoje" cor="border-amber-100 bg-amber-50 text-amber-800" clientes={p.lembretes.hoje} vazio="Nenhuma data combinada para hoje." onAbrir={onAbrir} />
+            <ListaLembrete titulo="Próximos 7 dias" cor="border-sky-100 bg-sky-50 text-sky-800" clientes={p.lembretes.proximos7Dias} vazio="Nada agendado para a semana." onAbrir={onAbrir} />
+          </div>
+
+          <div className={`${card} flex flex-wrap items-center gap-2 px-3 py-2`}>
+            <span className="text-[10.5px] font-bold uppercase tracking-wide text-gray-500">Datas combinadas</span>
+            {['atrasado', 'hoje', 'agendado', 'tratado', 'pagou'].map((s) => (
+              <span key={s} className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1 ${RETORNO[s].cls}`} title={`${fmtBRL(p.retornos[s].vencido)} vencido`}>
+                {RETORNO[s].nome} {fmtInt(p.retornos[s].clientes)}
+              </span>
+            ))}
+            <Explica>Pagou = a data chegou e o cliente não tem mais nada vencido. Tratado = já houve outra anotação na data ou depois.</Explica>
+          </div>
+
+          <div className="grid gap-2 lg:grid-cols-3">
+            <div className={`${card} space-y-1 p-3 lg:col-span-2`}>
+              <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Ligações por dia</p>
+              {p.ligacoes.porDia.length ? (
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart data={p.ligacoes.porDia.map((d) => ({ ...d, dia: fmtData(d.dia).slice(0, 5) }))}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="dia" tick={{ fontSize: 11 }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <Bar dataKey="clientes" name="Clientes ligados" fill="#000638" />
+                    <Bar dataKey="datasCombinadas" name="Datas combinadas" fill="#0ea5e9" />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <p className="py-10 text-center text-xs text-gray-400">Nenhuma anotação no período.</p>
+              )}
+            </div>
+            <div className={`${card} overflow-hidden`}>
+              <p className="border-b border-gray-100 px-3 py-2 text-xs font-bold uppercase tracking-wide text-[#000638]">Por pessoa</p>
+              <table className="w-full text-xs">
+                <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                  <tr>
+                    <th className="px-2 py-1.5">Quem</th>
+                    <th className="px-2 py-1.5 text-right">Anotações</th>
+                    <th className="px-2 py-1.5 text-right">Clientes</th>
+                    <th className="px-2 py-1.5 text-right">Datas</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {!p.ligacoes.porPessoa.length && (
+                    <tr>
+                      <td colSpan={4} className="px-2 py-6 text-center text-gray-400">
+                        —
+                      </td>
+                    </tr>
+                  )}
+                  {p.ligacoes.porPessoa.map((x) => (
+                    <tr key={x.por}>
+                      <td className="max-w-[160px] truncate px-2 py-1.5 font-semibold text-gray-700">{x.por}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">{fmtInt(x.anotacoes)}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">{fmtInt(x.clientes)}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">{fmtInt(x.datasCombinadas)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <TabelaAndamento titulo="Andamento por situação" rotulo="Situação" linhas={p.porSituacao.map((s) => ({ nome: nomeSit[s.situacao] || s.situacao, ...s }))} explica="Já ligados = clientes com ao menos uma anotação. Protestados e negativados = com título vencido em aberto protestado ou no SPC." />
+          <TabelaAndamento titulo="Andamento por etapa da esteira" rotulo="Etapa" linhas={p.porEtapa.map((s) => ({ nome: s.etapa, ...s }))} />
+          <TabelaAndamento titulo="Andamento por canal" rotulo="Canal" linhas={p.porCanal.map((s) => ({ nome: NOME_CANAL[s.canal] || s.canal, ...s }))} />
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function HcEsteiraCobranca() {
   const hoje = hojeIso();
   const [empresas, setEmpresas] = useState([]);
@@ -973,7 +1458,7 @@ export default function HcEsteiraCobranca() {
   const [historico, setHistorico] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
-  const [aba, setAba] = useState('situacao'); // situacao | quadro | resultados | etapas
+  const [aba, setAba] = useState('painel'); // painel | situacao | quadro | resultados | etapas
   const [clienteAberto, setClienteAberto] = useState(null);
   const [empresasBuscadas, setEmpresasBuscadas] = useState('');
 
@@ -1055,6 +1540,7 @@ export default function HcEsteiraCobranca() {
           <>
             <div className="flex gap-1 border-b border-gray-200" data-abas>
               {[
+                ['painel', 'Painel', Gauge],
                 ['situacao', 'Situação por Cliente', Phone],
                 ['quadro', 'Esteira Por Cliente', Kanban],
                 ['resultados', 'Resultados', ChartBar],
@@ -1066,6 +1552,7 @@ export default function HcEsteiraCobranca() {
               ))}
             </div>
 
+            {aba === 'painel' && <PainelEsteira empresasParam={empresasBuscadas} onAbrir={setClienteAberto} />}
             {aba === 'situacao' && <SituacaoClientes empresasParam={empresasBuscadas} onAbrir={setClienteAberto} />}
             {aba === 'quadro' && <Quadro dados={quadro} onAbrir={setClienteAberto} />}
             {aba === 'resultados' && (
