@@ -18,6 +18,7 @@ import * as XLSX from 'xlsx';
 import { Link } from 'react-router-dom';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
+import FiltroMultiplo from '../components/FiltroMultiplo';
 import useLojasPrincipais, { propsPrincipais } from '../hooks/useLojasPrincipais';
 import { useAuth } from '../components/AuthContext';
 import { apiJson } from '../utils/apiAuth';
@@ -144,70 +145,34 @@ function OpcoesCentro({ centros, vazio }) {
   );
 }
 
-// Multisseleção (empresa, despesa): escolhe uma, várias ou nenhuma (= todas).
-// valor = array de codes (strings); vazio = todas. Dropdown com busca e checkboxes.
-function MultiSelect({ opcoes, valor, onChange, rotuloTodos = 'Todas', busca = false }) {
-  const [aberto, setAberto] = useState(false);
-  const [termo, setTermo] = useState('');
-  const ref = React.useRef(null);
-  useEffect(() => {
-    if (!aberto) return undefined;
-    const fora = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setAberto(false);
-    };
-    document.addEventListener('mousedown', fora);
-    return () => document.removeEventListener('mousedown', fora);
-  }, [aberto]);
-  const sel = new Set((valor || []).map(String));
-  const marcar = (code, sim) => {
-    const s = new Set((valor || []).map(String));
-    if (sim) s.add(String(code));
-    else s.delete(String(code));
-    onChange([...s]);
-  };
-  const filtradas = busca && termo.trim() ? opcoes.filter((o) => `${o.code} ${o.nome || ''}`.toLowerCase().includes(termo.trim().toLowerCase())) : opcoes;
-  const texto =
-    sel.size === 0
-      ? rotuloTodos
-      : sel.size === 1
-        ? (() => {
-            const o = opcoes.find((x) => String(x.code) === [...sel][0]);
-            return o ? `${o.code} — ${o.nome || 'sem nome'}` : [...sel][0];
-          })()
-        : `${sel.size} selecionadas`;
-  return (
-    <div className="relative" ref={ref}>
-      <button type="button" onClick={() => setAberto((x) => !x)} className={`${inputCls} flex items-center justify-between gap-1 text-left`}>
-        <span className="truncate">{texto}</span>
-        <span className="shrink-0 text-gray-400">▾</span>
-      </button>
-      {aberto && (
-        <div className="absolute left-0 z-40 mt-1 w-full min-w-[230px] rounded-lg border border-gray-200 bg-white p-2 shadow-lg">
-          <div className="mb-1 flex items-center gap-2 text-[11px]">
-            <button type="button" onClick={() => onChange([])} className="font-semibold text-[#000638] underline">
-              Todas
-            </button>
-            <span className="ml-auto text-gray-400">{sel.size ? `${sel.size} marcada(s)` : 'todas'}</span>
-          </div>
-          {busca && <input value={termo} onChange={(e) => setTermo(e.target.value)} placeholder="filtrar…" className={`${inputCls} mb-1 h-8`} />}
-          <div className="max-h-56 overflow-y-auto">
-            {filtradas.map((o) => (
-              <label key={o.code} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs hover:bg-indigo-50">
-                <input type="checkbox" checked={sel.has(String(o.code))} onChange={(e) => marcar(o.code, e.target.checked)} />
-                <span className="truncate">
-                  {o.code} — {o.nome || 'sem nome'}
-                </span>
-              </label>
-            ))}
-            {filtradas.length === 0 && <p className="px-1 py-2 text-xs text-gray-400">nada encontrado</p>}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+// filtros de múltipla escolha da consulta (FiltroMultiplo: null = todas marcadas)
+const OPCOES_SITUACAO = [
+  { valor: 'vencido', texto: 'Vencidas' },
+  { valor: 'a_vencer', texto: 'A vencer' },
+  { valor: 'pago', texto: 'Pagas (com o já pago das parciais)' },
+  { valor: 'cancelado', texto: 'Canceladas' },
+];
+const OPCOES_ESCRITURACAO = [
+  { valor: 'pendente', texto: 'Não escrituradas' },
+  { valor: 'escriturada', texto: 'Escrituradas' },
+];
+const OPCOES_ORIGEM = [
+  { valor: 'headcoach', texto: 'HeadCoach' },
+  { valor: 'totvs', texto: 'TOTVS' },
+  { valor: 'recuperacao-judicial', texto: 'Recuperação judicial' },
+];
+const ORIGEM_PADRAO = ['headcoach', 'totvs']; // a recuperação judicial só entra marcada
+const OPCOES_LIBERACAO = [
+  { valor: 'sim', texto: 'Na Liberação de Pagamento' },
+  { valor: 'nao', texto: 'Fora da Liberação' },
+];
+const GRUPO_CENTRO = { empresa: 'Empresas', setor: 'Setores', outro: 'Outros' };
+const buscarFornecedoresFiltro = async (termo) => {
+  const j = await apiJson(`${API}/fornecedores?q=${encodeURIComponent(termo)}`);
+  return (j.data?.fornecedores || []).map((p) => ({ valor: p.code, texto: `${p.code} — ${p.fantasia || p.nome}` }));
+};
 
-const RATEIO_VAZIO = { despesaCode: '', centroCustoCode: '', percentual: '100' };
+const RATEIO_VAZIO ={ despesaCode: '', centroCustoCode: '', percentual: '100' };
 const somaPct = (linhas) => Math.round(linhas.reduce((s, l) => s + num(l.percentual), 0) * 10000) / 10000;
 const rateioOk = (linhas) => linhas.length > 0 && linhas.every((l) => l.despesaCode && l.centroCustoCode && num(l.percentual) > 0) && Math.abs(somaPct(linhas) - 100) <= 0.01;
 
@@ -444,7 +409,7 @@ export default function HcContasPagar() {
   const podeFinanceiro = PERFIS_FINANCEIRO.includes(user?.role);
   const [op, setOp] = useState(null);
   const [aviso, setAviso] = useState(null);
-  const [f, setF] = useState({ empresa: [], campoData: 'vencimento', de: inicioMes(), ate: fimMes(), situacao: '', fornecedor: '', duplicata: '', documentoFiscal: '', despesa: [], centroCusto: '', portador: '', forma: '', origem: '', escrituracao: '', valor: '', rj: '' });
+  const [f, setF] = useState({ empresa: [], campoData: 'vencimento', de: inicioMes(), ate: fimMes(), situacao: null, fornecedores: null, duplicata: '', documentoFiscal: '', despesa: null, centroCusto: null, portador: null, forma: null, origem: ORIGEM_PADRAO, escrituracao: null, liberacao: null, valor: '' }); // filtros de escolha: null = todas marcadas
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
@@ -455,6 +420,7 @@ export default function HcContasPagar() {
   const [escriturando, setEscriturando] = useState(false);
   const [incluindo, setIncluindo] = useState(false);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const mudarFiltro = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const avisar = useCallback((tipo, msg) => {
     setAviso({ tipo, msg });
     setTimeout(() => setAviso(null), 6000);
@@ -465,9 +431,12 @@ export default function HcContasPagar() {
     setErro('');
     try {
       const params = new URLSearchParams();
+      // origem com todas marcadas inclui a recuperação judicial (sem o parâmetro a API deixa ela de fora)
+      if (filtros.origem === null) params.set('origem', OPCOES_ORIGEM.map((o) => o.valor).join(','));
       for (const [k, v] of Object.entries(filtros)) {
+        if (k === 'origem' && v === null) continue;
         if (Array.isArray(v)) {
-          if (v.length) params.set(k, v.join(',')); // empresa/despesa em multisseleção: "1,55" — vazio = todas
+          if (v.length) params.set(k, v.join(',')); // multisseleção: "1,55" — null ou vazio = todas
         } else if (v !== '' && v != null) params.set(k, v);
       }
       const qs = params.toString();
@@ -535,7 +504,7 @@ export default function HcContasPagar() {
     }
   };
   const verNaoEscrituradas = () => {
-    const novo = { ...f, escrituracao: 'pendente' };
+    const novo = { ...f, escrituracao: ['pendente'] };
     setF(novo);
     setPagina(1);
     buscar(novo);
@@ -626,36 +595,17 @@ export default function HcContasPagar() {
             </div>
             <div>
               <label className={labelCls}>Situação</label>
-              <select value={f.situacao} onChange={set('situacao')} className={inputCls}>
-                <option value="">Todas</option>
-                <option value="aberto">Em aberto</option>
-                <option value="vencido">Vencidas</option>
-                <option value="a_vencer">A vencer</option>
-                <option value="parcial">Pagas parcial</option>
-                <option value="pago">Pagas (com o já pago das parciais)</option>
-                <option value="cancelado">Canceladas</option>
-              </select>
+              <FiltroMultiplo opcoes={OPCOES_SITUACAO} valor={f.situacao} onChange={mudarFiltro('situacao')} classeBotao={inputCls} />
             </div>
             <div>
               <label className={labelCls} title="Duplicata de solicitação com nota fiscal: mostra se a nota já foi escriturada">
                 Escrituração
               </label>
-              <select value={f.escrituracao} onChange={set('escrituracao')} className={inputCls}>
-                <option value="">Todas</option>
-                <option value="pendente">Não escrituradas</option>
-                <option value="escriturada">Escrituradas</option>
-              </select>
+              <FiltroMultiplo opcoes={OPCOES_ESCRITURACAO} valor={f.escrituracao} onChange={mudarFiltro('escrituracao')} classeBotao={inputCls} />
             </div>
             <div>
               <label className={labelCls}>Forma</label>
-              <select value={f.forma} onChange={set('forma')} className={inputCls}>
-                <option value="">Todas</option>
-                {Object.entries(formas).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+              <FiltroMultiplo opcoes={Object.entries(formas).map(([k, v]) => ({ valor: k, texto: v }))} valor={f.forma} onChange={mudarFiltro('forma')} classeBotao={inputCls} />
             </div>
             <div>
               <label className={labelCls}>Duplicata</label>
@@ -667,42 +617,45 @@ export default function HcContasPagar() {
             </div>
             <div className="col-span-2 lg:col-span-3">
               <label className={labelCls}>Fornecedor (código, nome ou CPF/CNPJ)</label>
-              <input value={f.fornecedor} onChange={set('fornecedor')} className={inputCls} />
+              <FiltroMultiplo valor={f.fornecedores} onChange={mudarFiltro('fornecedores')} buscarRemoto={buscarFornecedoresFiltro} rotuloTodas="Todos" placeholderBusca="Buscar por código, nome ou CPF/CNPJ…" classeBotao={inputCls} />
             </div>
             <div className="col-span-2">
               <label className={labelCls}>Despesa</label>
-              <MultiSelect opcoes={op?.despesas || []} valor={f.despesa} onChange={(v) => setF((x) => ({ ...x, despesa: v }))} rotuloTodos="Todas" busca />
+              <FiltroMultiplo opcoes={(op?.despesas || []).map((d) => ({ valor: d.code, texto: `${d.code} — ${d.nome || 'sem nome'}` }))} valor={f.despesa} onChange={mudarFiltro('despesa')} busca placeholderBusca="Buscar despesa…" classeBotao={inputCls} />
             </div>
             <div className="col-span-2">
               <label className={labelCls}>Centro de custo</label>
-              <select value={f.centroCusto} onChange={set('centroCusto')} className={inputCls}>
-                <OpcoesCentro centros={op?.centrosCusto || []} vazio="Todos" />
-              </select>
+              <FiltroMultiplo
+                opcoes={(op?.centrosCusto || []).map((c) => ({ valor: c.code, texto: `${c.code} — ${c.nome}`, grupo: GRUPO_CENTRO[c.tipo] || 'Outros' }))}
+                valor={f.centroCusto}
+                onChange={mudarFiltro('centroCusto')}
+                rotuloTodas="Todos"
+                busca
+                placeholderBusca="Buscar centro de custo…"
+                classeBotao={inputCls}
+              />
             </div>
             <div className="col-span-2 lg:col-span-1">
               <label className={labelCls}>Portador</label>
-              <select value={f.portador} onChange={set('portador')} className={inputCls}>
-                <Opcoes lista={op?.portadores || []} vazio="Todos" />
-              </select>
+              <FiltroMultiplo opcoes={(op?.portadores || []).map((p) => ({ valor: p.code, texto: `${p.code} — ${p.nome || 'sem nome'}` }))} valor={f.portador} onChange={mudarFiltro('portador')} rotuloTodas="Todos" busca placeholderBusca="Buscar portador…" classeBotao={inputCls} />
             </div>
             <div className="col-span-2 lg:col-span-1">
-              <label className={labelCls}>Origem</label>
-              <select value={f.origem} onChange={set('origem')} className={inputCls}>
-                <option value="">Todas</option>
-                <option value="headcoach">HeadCoach</option>
-                <option value="totvs">TOTVS</option>
-                <option value="recuperacao-judicial">Recuperação judicial</option>
-              </select>
+              <label className={labelCls} title="Recuperação judicial = a lista de credores do processo (o que estava em aberto antes de novembro/2026). Desmarcada, essas dívidas ficam fora da consulta e dos totais.">
+                Origem
+              </label>
+              <FiltroMultiplo opcoes={OPCOES_ORIGEM} valor={f.origem} onChange={mudarFiltro('origem')} classeBotao={inputCls} />
+            </div>
+            <div className="col-span-2 lg:col-span-1">
+              <label className={labelCls} title="Duplicata com liberação em andamento (pendente, previsão, aprovada ou incluída no banco)">
+                Liberação
+              </label>
+              <FiltroMultiplo opcoes={OPCOES_LIBERACAO} valor={f.liberacao} onChange={mudarFiltro('liberacao')} classeBotao={inputCls} />
             </div>
             <div className="col-span-2 lg:col-span-1">
               <label className={labelCls}>Valor (R$)</label>
               <input value={f.valor} onChange={set('valor')} placeholder="ex.: 1.234,56" inputMode="decimal" className={inputCls} />
             </div>
             <div className="col-span-2 flex items-end gap-2 lg:col-span-6 lg:justify-end">
-              <label className="mr-auto inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-rose-800 ring-1 ring-rose-200 hover:bg-rose-50" title="Dívidas da recuperação judicial: a lista de credores do processo (o que estava em aberto antes de novembro/2026). Desmarcado = ficam fora da consulta e dos totais.">
-                <input type="checkbox" checked={f.rj === '1'} onChange={(e) => setF((x) => ({ ...x, rj: e.target.checked ? '1' : '' }))} />
-                Recuperação judicial
-              </label>
               <button type="submit" disabled={carregando} className={`${btnPri} flex-1 lg:w-48 lg:flex-none`}>
                 {carregando ? <Spinner size={15} className="animate-spin" /> : <MagnifyingGlass size={15} weight="bold" />} BUSCAR
               </button>
@@ -739,7 +692,7 @@ export default function HcContasPagar() {
                     <b>{naoEscrituradas.length}</b> duplicata(s) com nota fiscal ainda <b>NÃO ESCRITURADA</b> · <b>{fmtBRL(naoEscrituradas.reduce((soma, t) => soma + Number(t.valor || 0), 0))}</b>
                   </span>
                   <span className="text-orange-700">Clique no selo da linha para trocar o status.</span>
-                  {f.escrituracao !== 'pendente' && (
+                  {!(f.escrituracao?.length === 1 && f.escrituracao[0] === 'pendente') && (
                     <button type="button" onClick={verNaoEscrituradas} className="ml-auto font-semibold text-orange-800 underline">
                       ver só elas
                     </button>
