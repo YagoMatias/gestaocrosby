@@ -31,6 +31,9 @@ const btnBuscar = 'inline-flex h-10 items-center justify-center gap-1.5 rounded-
 const btnPeq = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ring-1 ring-gray-300 bg-white text-[#000638] hover:bg-gray-50 disabled:opacity-40';
 // informações extras recomendadas: análise do score em 12 meses (77) e em 3 meses (78)
 const INSUMOS_RECOMENDADOS = [77, 78];
+// Só o 325 SPC MAXI com os extras 77 e 78 (João, 15/12/2026): a tela não oferece
+// outros produtos nem outros extras — a API (/spc/v1/inquiries) também só aceita esses.
+const PRODUTO_SPC = 325;
 const th = 'px-3 py-2 text-left text-xs font-semibold';
 const td = 'px-3 py-2 align-middle';
 const digitos = (v) => String(v || '').replace(/\D/g, '');
@@ -45,7 +48,6 @@ const fmtDia = (d) => (d ? new Date(d).toLocaleDateString('pt-BR', { timeZone: '
 const fmtDataHora = (d) => (d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 
 // produto serve para PF, PJ ou os dois (pelo nome)
-const tipoDoProduto = (nome) => (/\bPF\b/.test(nome) ? 'F' : /\bPJ\b/.test(nome) ? 'J' : null);
 
 // ─── exibição genérica do que o SPC devolver ─────────────────────────────────
 const rotulo = (k) => {
@@ -489,7 +491,13 @@ export default function HcSpcConsulta() {
 
   const doc = digitos(documento);
   const tipo = doc.length === 11 ? 'F' : doc.length === 14 ? 'J' : null;
-  const produtos = useMemo(() => (status?.produtos || []).filter((p) => !tipo || !tipoDoProduto(p.nome) || tipoDoProduto(p.nome) === tipo), [status, tipo]);
+  const produtos = useMemo(
+    () =>
+      (status?.produtos || [])
+        .filter((p) => Number(p.codigo) === PRODUTO_SPC)
+        .map((p) => ({ ...p, insumos: (p.insumos || []).filter((i) => INSUMOS_RECOMENDADOS.includes(Number(i.codigo))) })),
+    [status],
+  );
   const prodSel = produtos.find((p) => String(p.codigo) === String(produto)) || null;
   // produto lembrado por tipo de pessoa
   useEffect(() => {
