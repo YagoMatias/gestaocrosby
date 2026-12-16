@@ -3978,46 +3978,11 @@ Crosby`;
                               className="px-4 py-3"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              {editandoRepresentante === cliente.cd_cliente ? (
-                                <div className="flex items-center gap-2">
-                                  <input
-                                    type="text"
-                                    value={tempRepresentante}
-                                    onChange={(e) =>
-                                      setTempRepresentante(e.target.value)
-                                    }
-                                    className="text-xs border border-gray-300 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white w-32"
-                                    placeholder="Nome do representante"
-                                    onClick={(e) => e.stopPropagation()}
-                                  />
-                                  <button
-                                    onClick={(e) =>
-                                      salvarRepresentante(cliente.cd_cliente, e)
-                                    }
-                                    className="bg-green-500 hover:bg-green-600 text-white text-xs px-2 py-1 rounded transition-colors"
-                                  >
-                                    Salvar
-                                  </button>
-                                  <button
-                                    onClick={cancelarEdicaoRepresentante}
-                                    className="bg-gray-400 hover:bg-gray-500 text-white text-xs px-2 py-1 rounded transition-colors"
-                                  >
-                                    ✕
-                                  </button>
-                                </div>
-                              ) : (
-                                <span
-                                  onClick={(e) =>
-                                    iniciarEdicaoRepresentante(
-                                      cliente.cd_cliente,
-                                      e,
-                                    )
-                                  }
-                                  className="text-xs font-semibold px-2 py-1 rounded cursor-pointer hover:opacity-80 transition-opacity bg-purple-100 text-purple-800"
-                                >
-                                  {cliente.representante || '---'}
-                                </span>
-                              )}
+                              {/* fixo (Yago, 16/12/2026): o representante não se edita mais na lista;
+                                  a troca fica no lápis do financeiro em Clientes e seus limites */}
+                              <span className="text-xs font-semibold px-2 py-1 rounded bg-purple-100 text-purple-800">
+                                {cliente.representante || '---'}
+                              </span>
                             </td>
                             {/* Coluna Protesto: só aparece para quem tem
                                 título na Esteira de Protesto */}

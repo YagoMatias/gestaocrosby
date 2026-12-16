@@ -1320,6 +1320,122 @@ function DetalhePainel({ tipo, canal, empresasParam, onFechar, onAbrir }) {
   );
 }
 
+// ─── PAINEL › CLIENTES RENEGOCIADOS (Yago, 16/12/2026) ───────────────────────
+// Acordos do HeadCoach + renegociações vistas nos títulos: fatura reemitida
+// (mesma fatura com emissão nova, ex.: Inove Store, P10) ou parcelamento longo
+// (7+ parcelas). API: /painel/detalhe?tipo=renegociados
+const STATUS_RENEG = {
+  em_dia: { nome: 'Em dia', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  atrasado: { nome: 'Atrasado', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
+  quitado: { nome: 'Quitado', cls: 'bg-gray-100 text-gray-600 ring-gray-200' },
+};
+function DashRenegociados({ empresasParam, canal, busca, onAbrir }) {
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  const [filtro, setFiltro] = useState('');
+  const [ordem, setOrdem] = useState({ col: 'emAberto', dir: 'desc' });
+  useEffect(() => {
+    let vivo = true;
+    setErro('');
+    apiJson(`/api/hc/esteira-cobranca/painel/detalhe?tipo=renegociados&empresas=${empresasParam}${canal ? `&canal=${encodeURIComponent(canal)}` : ''}`, { timeoutMs: 300000 })
+      .then((j) => vivo && setD(j.data))
+      .catch((e) => vivo && setErro(e.message));
+    return () => {
+      vivo = false;
+    };
+  }, [empresasParam, canal, busca]);
+  const lista = useMemo(() => {
+    const l = (d?.clientes || []).filter((c) => !filtro || c.status === filtro);
+    const m = ordem.dir === 'asc' ? 1 : -1;
+    return [...l].sort((a, b) => {
+      const x = a[ordem.col];
+      const y = b[ordem.col];
+      if (typeof x === 'string' || typeof y === 'string') return String(x || '').localeCompare(String(y || '')) * m;
+      return ((Number(x) || 0) - (Number(y) || 0)) * m;
+    });
+  }, [d, filtro, ordem]);
+  const ordenar = (col) => setOrdem((o) => (o.col === col ? { col, dir: o.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: ['nome', 'proximoVencimento'].includes(col) ? 'asc' : 'desc' }));
+  const t = d?.totais;
+  const th = (col, rotulo, alinhar = 'text-right') => (
+    <th className={`cursor-pointer select-none px-2 py-1.5 ${alinhar} hover:text-[#000638]`} onClick={() => ordenar(col)}>
+      {rotulo}
+      {ordem.col === col ? (ordem.dir === 'asc' ? ' ▲' : ' ▼') : ''}
+    </th>
+  );
+  return (
+    <div className={`${card} space-y-2 p-3`} data-dash-renegociados>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Clientes renegociados</p>
+        <Explica>Acordos feitos no HeadCoach e renegociações do tempo do TOTVS vistas nos títulos: fatura reemitida (a mesma fatura voltou com emissão nova) ou fatura com 7 ou mais parcelas. Lojas próprias e franquias ficam de fora.</Explica>
+        {!d && !erro && <Spinner size={13} className="animate-spin text-gray-400" />}
+      </div>
+      {erro && <div className="text-xs text-rose-600">{erro}</div>}
+      {t && (
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+          <Kpi titulo="Clientes" valor={fmtInt(t.clientes)} sub={`${fmtInt(t.acordos)} fatura(s)`} cor="text-indigo-700" onClick={() => setFiltro('')} />
+          <Kpi titulo="Em aberto" valor={fmtCurto(r2f(t.vencido + t.aVencer))} sub={`de ${fmtCurto(t.valorTitulos)} renegociado`} />
+          <Kpi titulo="Vencido" valor={fmtCurto(t.vencido)} sub="parcelas atrasadas" cor="text-rose-700" />
+          <Kpi titulo="A vencer" valor={fmtCurto(t.aVencer)} sub="parcelas futuras" cor="text-sky-700" />
+          <Kpi titulo="Pago" valor={fmtCurto(t.pago)} sub="das faturas renegociadas" cor="text-emerald-700" />
+          <Kpi titulo="Em dia / atrasados" valor={`${fmtInt(t.emDia)} / ${fmtInt(t.atrasados)}`} sub={filtro ? `filtrando: ${STATUS_RENEG[filtro].nome}` : 'clique para filtrar'} onClick={() => setFiltro((f) => (f === 'atrasado' ? 'em_dia' : f === 'em_dia' ? '' : 'atrasado'))} />
+        </div>
+      )}
+      {d && (
+        <div className="max-h-[420px] overflow-auto rounded-lg border border-gray-100">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+              <tr>
+                {th('nome', 'Cliente', 'text-left')}
+                <th className="px-2 py-1.5">Canal</th>
+                <th className="px-2 py-1.5">Como foi achado</th>
+                {th('parcelas', 'Parcelas')}
+                {th('vencido', 'Vencido')}
+                {th('aVencer', 'A vencer')}
+                {th('emAberto', 'Em aberto')}
+                {th('proximoVencimento', 'Próx. venc.')}
+                <th className="px-2 py-1.5 text-center">Situação</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {!lista.length && (
+                <tr>
+                  <td colSpan={9} className="px-2 py-6 text-center text-gray-400">
+                    Nenhum cliente renegociado.
+                  </td>
+                </tr>
+              )}
+              {lista.map((c) => (
+                <tr key={c.code} className="cursor-pointer hover:bg-indigo-50/40" onClick={() => onAbrir(c.code)}>
+                  <td className="px-2 py-1.5">
+                    <div className="font-semibold text-[#000638]">{c.nome}</div>
+                    <div className="text-[10px] text-gray-400">
+                      {c.code}
+                      {c.faturas?.length ? ` · fatura ${c.faturas.join(', ')}` : ''}
+                    </div>
+                  </td>
+                  <td className="px-2 py-1.5 text-gray-600">{NOME_CANAL[c.canal] || c.canal}</td>
+                  <td className="px-2 py-1.5 text-gray-600">{(c.motivos || []).join(' · ')}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">
+                    {fmtInt(c.parcelasPagas)}/{fmtInt(c.parcelas)}
+                  </td>
+                  <td className={`px-2 py-1.5 text-right tabular-nums ${c.vencido > 0 ? 'font-semibold text-rose-700' : 'text-gray-400'}`}>{fmtBRL(c.vencido)}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{fmtBRL(c.aVencer)}</td>
+                  <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{fmtBRL(c.emAberto)}</td>
+                  <td className="px-2 py-1.5 text-right">{fmtData(c.proximoVencimento)}</td>
+                  <td className="px-2 py-1.5 text-center">
+                    <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ring-1 ${(STATUS_RENEG[c.status] || STATUS_RENEG.em_dia).cls}`}>{(STATUS_RENEG[c.status] || STATUS_RENEG.em_dia).nome}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+const r2f = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
 function PainelEsteira({ empresasParam, onAbrir }) {
   // sempre de toda a vida (Yago, 15/12/2026): só o canal filtra
   const [canal, setCanal] = useState('');
@@ -1368,7 +1484,7 @@ function PainelEsteira({ empresasParam, onAbrir }) {
             <Kpi titulo="Bloqueados" valor={fmtInt(p.totais.bloqueados)} sub={`de ${fmtInt(p.totais.clientes)} clientes`} cor="text-gray-700" onClick={() => setDetalhe('bloqueados')} />
             <Kpi titulo="Protestados" valor={fmtInt(p.marcas?.protestados.clientes)} sub={`${fmtCurto(p.marcas?.protestados.pago)} pago após o protesto`} cor="text-violet-700" explica="Clientes que já foram protestados (toda a vida)." onClick={() => setDetalhe('protestados')} />
             <Kpi titulo="Negativados (SPC)" valor={fmtInt(p.marcas?.negativados.clientes)} sub={`${fmtCurto(p.marcas?.negativados.pago)} pago após o SPC`} cor="text-rose-700" explica="Clientes que já foram negativados no SPC (toda a vida)." onClick={() => setDetalhe('negativados')} />
-            <Kpi titulo="Renegociados" valor={fmtInt(p.marcas?.renegociados.clientes)} sub={`${fmtInt(p.marcas?.renegociados.emDia)} em dia · ${fmtInt(p.marcas?.renegociados.atrasados)} atrasados`} cor="text-indigo-700" explica="Clientes com acordo de renegociação." onClick={() => setDetalhe('renegociados')} />
+            <Kpi titulo="Renegociados" valor={fmtInt(p.marcas?.renegociados.clientes)} sub={`${fmtInt(p.marcas?.renegociados.emDia)} em dia · ${fmtInt(p.marcas?.renegociados.atrasados)} atrasados`} cor="text-indigo-700" explica="Clientes com acordo no HeadCoach ou com renegociação vista nos títulos (fatura reemitida ou 7+ parcelas)." onClick={() => setDetalhe('renegociados')} />
             <Kpi titulo="Recebido em atraso" valor={fmtCurto(p.recebidoEmAtraso.valor)} sub={`desde ${fmtData(p.recebidoEmAtraso.desde)} · ${fmtCurto(p.recebidoEmAtraso.deClientesLigados.valor)} de ligados`} cor="text-emerald-700" explica="Pago depois do vencimento, desde o começo das ligações da esteira." />
           </div>
           {detalhe && <DetalhePainel tipo={detalhe} canal={canal} empresasParam={empresasParam} onFechar={() => setDetalhe(null)} onAbrir={onAbrir} />}
@@ -1378,6 +1494,8 @@ function PainelEsteira({ empresasParam, onAbrir }) {
             <ListaLembrete titulo="Hoje" cor="border-amber-100 bg-amber-50 text-amber-800" clientes={p.lembretes.hoje} vazio="Nenhuma data combinada para hoje." onAbrir={onAbrir} />
             <ListaLembrete titulo="Próximos 7 dias" cor="border-sky-100 bg-sky-50 text-sky-800" clientes={p.lembretes.proximos7Dias} vazio="Nada agendado para a semana." onAbrir={onAbrir} />
           </div>
+
+          <DashRenegociados empresasParam={empresasParam} canal={canal} busca={busca} onAbrir={onAbrir} />
 
           <div className={`${card} flex flex-wrap items-center gap-2 px-3 py-2`}>
             <span className="text-[10.5px] font-bold uppercase tracking-wide text-gray-500">Datas combinadas</span>
@@ -1552,8 +1670,14 @@ export default function HcEsteiraCobranca() {
               ))}
             </div>
 
-            {aba === 'painel' && <PainelEsteira empresasParam={empresasBuscadas} onAbrir={setClienteAberto} />}
-            {aba === 'situacao' && <SituacaoClientes empresasParam={empresasBuscadas} onAbrir={setClienteAberto} />}
+            {/* Painel e Situação ficam montados (só escondidos): carregam juntos logo
+                depois do BUSCAR e não recarregam ao trocar de aba (Yago, 16/12/2026) */}
+            <div className={aba === 'painel' ? '' : 'hidden'}>
+              <PainelEsteira empresasParam={empresasBuscadas} onAbrir={setClienteAberto} />
+            </div>
+            <div className={aba === 'situacao' ? '' : 'hidden'}>
+              <SituacaoClientes empresasParam={empresasBuscadas} onAbrir={setClienteAberto} />
+            </div>
             {aba === 'quadro' && <Quadro dados={quadro} onAbrir={setClienteAberto} />}
             {aba === 'resultados' && (
               <>
