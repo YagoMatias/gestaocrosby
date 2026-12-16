@@ -415,33 +415,45 @@ export default function ImpostosFiscal() {
 
       {/* IRPJ e CSLL de 2026 (Financeiro, 16/12/2026): sem cálculo por prejuízo */}
       {!configurado && (imposto === 'IRPJ' || imposto === 'CSLL') && Number(ano) === 2026 && (
-        <div className="mb-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              { t: '1º trimestre', meses: 'jan, fev, mar', prejuizo: true },
-              { t: '2º trimestre', meses: 'abr, mai, jun', prejuizo: true },
-              { t: '3º trimestre', meses: 'jul, ago, set', prejuizo: true },
-              { t: '4º trimestre', meses: 'out, nov, dez', prejuizo: false },
-            ].map((q) => (
-              <div key={q.t} className="rounded-xl border border-gray-200 bg-white p-4 text-center shadow-sm">
-                <p className="text-sm font-bold text-[#000638]">{q.t}</p>
-                <p className="text-[11px] text-gray-500">{q.meses}</p>
-                {q.prejuizo ? (
-                  <>
-                    <p className="mt-2 text-sm font-extrabold uppercase tracking-wide text-red-600">Prejuízo</p>
-                    <p className="text-lg font-bold tabular-nums text-red-600">{fmtMoeda(0)}</p>
-                  </>
-                ) : (
-                  <>
-                    <p className="mt-2 text-sm font-semibold uppercase tracking-wide text-gray-400">Em apuração</p>
-                    <p className="text-lg font-bold tabular-nums text-gray-300">—</p>
-                  </>
-                )}
-              </div>
-            ))}
+        <>
+          <div className="mb-3 rounded-lg px-3 py-2 text-[11px] bg-blue-50 text-blue-800 border border-blue-200 flex items-start gap-2">
+            <Info size={14} className="mt-0.5 shrink-0" />
+            <span><b>{imposto} 2026</b>: sem valor a recolher nos trimestres em que a empresa teve prejuízo.</span>
           </div>
-          <p className="mt-2 text-[11px] text-gray-500">{imposto} 2026: sem valor a recolher nos trimestres com prejuízo.</p>
-        </div>
+          <div className="mb-4 rounded-xl border border-gray-200 bg-white overflow-x-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#000638] text-white">
+                  <th className="px-3 py-2 text-left">Trimestre</th>
+                  <th className="px-3 py-2 text-left">Meses</th>
+                  <th className="px-3 py-2 text-left">Situação</th>
+                  <th className="px-3 py-2 text-right">{imposto} a recolher</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  { t: '1º trimestre', meses: 'jan, fev, mar', prejuizo: true },
+                  { t: '2º trimestre', meses: 'abr, mai, jun', prejuizo: true },
+                  { t: '3º trimestre', meses: 'jul, ago, set', prejuizo: true },
+                  { t: '4º trimestre', meses: 'out, nov, dez', prejuizo: false },
+                ].map((q, idx) => (
+                  <tr key={q.t} className={idx % 2 ? 'bg-gray-50/60' : ''}>
+                    <td className="px-3 py-1.5 font-semibold text-gray-700">{q.t}</td>
+                    <td className="px-3 py-1.5 text-gray-500">{q.meses}</td>
+                    <td className="px-3 py-1.5">
+                      {q.prejuizo ? <span className="font-bold uppercase text-red-600">Prejuízo</span> : <span className="text-gray-400">Em apuração</span>}
+                    </td>
+                    <td className={`px-3 py-1.5 text-right font-semibold tabular-nums ${q.prejuizo ? 'text-red-600' : 'text-gray-300'}`}>{q.prejuizo ? fmtMoeda(0) : '—'}</td>
+                  </tr>
+                ))}
+                <tr className="border-t border-gray-200 bg-gray-50 font-bold text-[#000638]">
+                  <td className="px-3 py-1.5" colSpan={3}>Total {ano}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">{fmtMoeda(0)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
       {!configurado && !((imposto === 'IRPJ' || imposto === 'CSLL') && Number(ano) === 2026) && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-6 text-center text-sm text-amber-800">
