@@ -67,7 +67,13 @@ function Card({ title, value, sub, tone = 'gray' }) {
 }
 
 // célula do grid
-function Celula({ cell, onInfo }) {
+function Celula({ cell, onInfo, baixada = false }) {
+  if (!cell && baixada)
+    return (
+      <td className="px-2 py-1 text-center" title="Sem movimento: empresa baixada">
+        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-gray-500">baixada</span>
+      </td>
+    );
   if (!cell) return <td className="px-2 py-1 text-center text-gray-300">—</td>;
   const realizado = cell.origem === 'realizado';
   const origem = cell.fonte === 'demonstrativo' ? 'demonstrativo' : cell.fonte === 'efd-contribuicoes' ? 'EFD' : realizado ? 'realizado' : 'provisão';
@@ -476,7 +482,7 @@ export default function ImpostosFiscal() {
                   <span className="text-gray-400 mr-1">{l.cd_empresa}</span>{l.nm_empresa}
                 </td>
                 {mesesVisiveis.map((m) => (
-                  <Celula key={m} cell={l.meses[m]} onInfo={(c) => setDetalhe({ ...c, filial: l.nm_empresa, mes: m })} />
+                  <Celula key={m} cell={l.meses[m]} baixada={!!l.baixadaDesde && m >= l.baixadaDesde && m <= (painel?.ultimoMesApurado || 0)} onInfo={(c) => setDetalhe({ ...c, filial: l.nm_empresa, mes: m })} />
                 ))}
                 <td className="px-3 py-1 text-right font-bold text-[#000638] whitespace-nowrap">{fmtMoedaCurta(l.totalVisivel)}</td>
               </tr>
