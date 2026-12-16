@@ -325,7 +325,8 @@ export default function HcSaldosClientes() {
   );
 }
 
-// Gerar CREDEV ou adiantamento para um cliente numa empresa (só owner/admin, com senha e motivo)
+// Gerar CREDEV, adiantamento ou CASHBACK para um cliente numa empresa (só owner/admin, com senha e motivo)
+// Cashback (16/12/2026): nasce no cashback do HeadCoach, liberado na hora, vale 90 dias em qualquer loja
 function GerarCredito({ empresaPadrao, onFechar, onGerado }) {
   const [cliente, setCliente] = useState(null);
   const [empresa, setEmpresa] = useState(String(empresaPadrao || '99'));
@@ -373,7 +374,7 @@ function GerarCredito({ empresaPadrao, onFechar, onGerado }) {
       <div className="my-10 w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
         <div className="mb-3 flex items-start gap-2">
           <div className="flex-1">
-            <h3 className="text-lg font-bold text-[#000638]">Gerar CREDEV ou adiantamento</h3>
+            <h3 className="text-lg font-bold text-[#000638]">Gerar CREDEV, adiantamento ou cashback</h3>
             <p className="text-xs text-gray-500">Só owner ou admin. Fica no extrato do cliente com quem gerou e o motivo.</p>
           </div>
           <button onClick={onFechar} disabled={busy} className="rounded-lg p-1 text-gray-500 hover:bg-gray-100">
@@ -394,9 +395,15 @@ function GerarCredito({ empresaPadrao, onFechar, onGerado }) {
               <select value={tipo} onChange={(e) => setTipo(e.target.value)} className={inputCls}>
                 <option value="credev">Credev</option>
                 <option value="adiantamento">Adiantamento</option>
+                <option value="cashback">Cashback</option>
               </select>
             </div>
           </div>
+          {tipo === 'cashback' && (
+            <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 ring-1 ring-amber-200">
+              O cashback fica liberado na hora (sem carência), vale <b>90 dias</b> e pode ser usado em qualquer loja. Aparece na aba Cashback do HeadCoach.
+            </p>
+          )}
           {cliente && atual && (
             <p className="rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs text-gray-600 ring-1 ring-gray-200">
               Saldo atual na empresa {empresa}: Credev <b>{fmtBRL(atual.credev)}</b> · Adiantamento <b>{fmtBRL(atual.adiantamento)}</b>
@@ -422,7 +429,7 @@ function GerarCredito({ empresaPadrao, onFechar, onGerado }) {
           </div>
           {erro && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-200">{erro}</p>}
           <button onClick={gerar} disabled={busy || !pronto} className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-40">
-            {busy ? <Spinner size={16} className="animate-spin" /> : <CheckCircle size={16} weight="bold" />} GERAR {tipo === 'credev' ? 'CREDEV' : 'ADIANTAMENTO'}
+            {busy ? <Spinner size={16} className="animate-spin" /> : <CheckCircle size={16} weight="bold" />} GERAR {tipo === 'credev' ? 'CREDEV' : tipo === 'cashback' ? 'CASHBACK' : 'ADIANTAMENTO'}
             {num(valor) > 0 ? ` DE ${fmtBRL(num(valor))}` : ''}
           </button>
         </div>
