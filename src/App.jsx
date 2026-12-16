@@ -96,6 +96,7 @@ const DespesasGerais = lazy(
 );
 const GerenciadorAcessos = lazy(() => import('./pages/GerenciadorAcessos'));
 const HcSegurancaTabelas = lazy(() => import('./pages/HcSegurancaTabelas'));
+const HcCadastroVendedores = lazy(() => import('./pages/HcCadastroVendedores'));
 const SolicitacaoBaixa = lazy(() => import('./pages/SolicitacaoBaixa'));
 const RemessaBoletos = lazy(() => import('./pages/RemessaBoletos'));
 const RetornoBoleto = lazy(() => import('./pages/RetornoBoleto'));
@@ -319,6 +320,7 @@ const protectedRoutes = [
   { path: '/painel-admin', component: PainelAdmin },
   { path: '/gerenciador-acessos', component: GerenciadorAcessos },
   { path: '/admin/seguranca-tabelas', component: HcSegurancaTabelas },
+  { path: '/admin/cadastro-vendedores', component: HcCadastroVendedores },
   { path: '/user-panel', component: UserPanel },
   { path: '/auth-test', component: AuthTest },
   { path: '/creditos-clientes', component: CreditosClientes },

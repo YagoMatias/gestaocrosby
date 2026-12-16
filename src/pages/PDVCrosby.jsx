@@ -530,9 +530,9 @@ const PDVCrosby = () => {
     () => localStorage.getItem('pdv_crosby_branch') || '',
   );
   const [sellers, setSellers] = useState([]);
-  const [seller, setSeller] = useState(
-    () => localStorage.getItem('pdv_crosby_seller') || '',
-  );
+  // Vendedor SEMPRE em branco a cada venda (Yago, 16/12/2026): nada fica guardado de uma venda
+  // para a outra — o vendedor digita o código dele toda vez
+  const [seller, setSeller] = useState('');
   const [tipoVenda, setTipoVenda] = useState(
     () => localStorage.getItem('pdv_crosby_tipo') || '',
   );
@@ -652,7 +652,7 @@ const PDVCrosby = () => {
   const [etapa, setEtapa] = useState(''); // o que está acontecendo no VENDA | TROCA
 
   useEffect(() => localStorage.setItem('pdv_crosby_branch', branch), [branch]);
-  useEffect(() => localStorage.setItem('pdv_crosby_seller', seller), [seller]);
+  useEffect(() => localStorage.removeItem('pdv_crosby_seller'), []); // sobra das versões que guardavam o vendedor
   useEffect(() => localStorage.setItem('pdv_crosby_tipo', tipoVenda), [tipoVenda]);
 
   const showToast = useCallback((type, msg) => {
@@ -1362,6 +1362,7 @@ const PDVCrosby = () => {
 
   const novaVenda = useCallback(() => {
     setItems([]);
+    setSeller('');
     setFrete(null);
     setShowFrete(false);
     setCustomer(null);

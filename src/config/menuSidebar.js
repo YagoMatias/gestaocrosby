@@ -12,6 +12,7 @@
 // ============================================================================
 import {
   ShieldCheck,
+  IdentificationBadge,
   LinkSimple,
   BracketsCurly,
   Knife,
@@ -455,6 +456,12 @@ export const adminItems = [
     href: '/admin/seguranca-tabelas',
     icon: ShieldCheck,
     color: 'text-emerald-600',
+  },
+  {
+    name: 'Cadastro de Vendedor',
+    href: '/admin/cadastro-vendedores',
+    icon: IdentificationBadge,
+    color: 'text-blue-600',
   },
   {
     name: 'API Claude',

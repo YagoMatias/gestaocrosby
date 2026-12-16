@@ -498,6 +498,11 @@ const TABBED_PAGES = {
     group: 'Administração',
     dot: 'bg-red-500',
   },
+  '/admin/cadastro-vendedores': {
+    label: 'Cadastro de Vendedor',
+    group: 'Administração',
+    dot: 'bg-red-500',
+  },
   '/api-claude': {
     label: 'API Claude',
     group: 'Administração',
