@@ -415,8 +415,32 @@ export default function ImpostosFiscal() {
 
       {/* IRPJ e CSLL de 2026 (Financeiro, 16/12/2026): sem cálculo por prejuízo */}
       {!configurado && (imposto === 'IRPJ' || imposto === 'CSLL') && Number(ano) === 2026 && (
-        <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-6 text-center text-sm text-blue-800">
-          <b>{imposto} 2026 sem valor a recolher:</b> não houve cálculo porque a empresa teve prejuízo nos três últimos trimestres de 2026.
+        <div className="mb-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { t: '1º trimestre', meses: 'jan, fev, mar', prejuizo: true },
+              { t: '2º trimestre', meses: 'abr, mai, jun', prejuizo: true },
+              { t: '3º trimestre', meses: 'jul, ago, set', prejuizo: true },
+              { t: '4º trimestre', meses: 'out, nov, dez', prejuizo: false },
+            ].map((q) => (
+              <div key={q.t} className="rounded-xl border border-gray-200 bg-white p-4 text-center shadow-sm">
+                <p className="text-sm font-bold text-[#000638]">{q.t}</p>
+                <p className="text-[11px] text-gray-500">{q.meses}</p>
+                {q.prejuizo ? (
+                  <>
+                    <p className="mt-2 text-sm font-extrabold uppercase tracking-wide text-red-600">Prejuízo</p>
+                    <p className="text-lg font-bold tabular-nums text-red-600">{fmtMoeda(0)}</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-2 text-sm font-semibold uppercase tracking-wide text-gray-400">Em apuração</p>
+                    <p className="text-lg font-bold tabular-nums text-gray-300">—</p>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-gray-500">{imposto} 2026: sem valor a recolher nos trimestres com prejuízo.</p>
         </div>
       )}
       {!configurado && !((imposto === 'IRPJ' || imposto === 'CSLL') && Number(ano) === 2026) && (
