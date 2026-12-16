@@ -413,7 +413,13 @@ export default function ImpostosFiscal() {
         </div>
       )}
 
-      {!configurado && (
+      {/* IRPJ e CSLL de 2026 (Financeiro, 16/12/2026): sem cálculo por prejuízo */}
+      {!configurado && (imposto === 'IRPJ' || imposto === 'CSLL') && Number(ano) === 2026 && (
+        <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-6 text-center text-sm text-blue-800">
+          <b>{imposto} 2026 sem valor a recolher:</b> não houve cálculo porque a empresa teve prejuízo nos três últimos trimestres de 2026.
+        </div>
+      )}
+      {!configurado && !((imposto === 'IRPJ' || imposto === 'CSLL') && Number(ano) === 2026) && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-6 text-center text-sm text-amber-800">
           <b>{imposto === 'PARCELAMENTO ICMS' ? 'Parcelamento ICMS' : imposto}</b> ainda não está configurado: os valores aparecem aqui quando a fonte do imposto for definida.
         </div>
