@@ -99,7 +99,9 @@ export default function ControleFretes() {
     { k: 'saldo', rot: 'Saldo', fmt: fmtBRL, icone: Scales, cor: 'text-rose-700', desc: 'boletos − frete a compensar' },
   ];
   const cartoes = (v) =>
-    CARTOES.map((c) => {
+    CARTOES.map((c0) => {
+      // saldo negativo = a Crosby ainda deve ao taxista (frete feito e não pago no Contas a Pagar)
+      const c = c0.k === 'saldo' && v.saldo < 0 ? { ...c0, rot: 'Falta pagar', cor: 'text-amber-700', desc: 'a Crosby ainda deve ao taxista', fmt: (x) => fmtBRL(Math.abs(x)) } : c0;
       const Icone = c.icone;
       return (
         <Card key={c.k} className="rounded-xl bg-white shadow-lg">
@@ -153,7 +155,15 @@ export default function ControleFretes() {
               {d.resumo.boletosAoVivo && <span className="text-gray-400"> (HeadCoach, agora)</span>}
             </span>
             <span>
-              Saldo ({taxista} deve à Crosby) <b className="text-rose-700">{fmtBRL(c.saldo)}</b>
+              {c.saldo < 0 ? (
+                <>
+                  Falta pagar ao {taxista} <b className="text-amber-700">{fmtBRL(Math.abs(c.saldo))}</b>
+                </>
+              ) : (
+                <>
+                  Saldo ({taxista} deve à Crosby) <b className="text-rose-700">{fmtBRL(c.saldo)}</b>
+                </>
+              )}
             </span>
             <span className="ml-auto text-[10px] text-gray-400">
               {d.arquivo ? `posição inicial: ${d.arquivo} (até ${fmtDia(d.resumo.corte)})` : 'sem posição inicial'}
