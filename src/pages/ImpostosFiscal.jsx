@@ -76,7 +76,7 @@ function Celula({ cell, onInfo, baixada = false }) {
     );
   if (!cell) return <td className="px-2 py-1 text-center text-gray-300">—</td>;
   const realizado = cell.origem === 'realizado';
-  const origem = cell.fonte === 'demonstrativo' ? 'demonstrativo' : cell.fonte === 'efd-contribuicoes' ? 'EFD' : realizado ? 'realizado' : 'provisão';
+  const origem = cell.fonte === 'demonstrativo' ? 'demonstrativo' : cell.fonte === 'efd-contribuicoes' || cell.fonte === 'efd-rateio' ? 'EFD' : realizado ? 'realizado' : 'provisão';
   const credor = !cell.valor && cell.saldoCredor > 0;
   const cor = credor ? 'text-violet-700' : realizado ? 'text-emerald-700' : 'text-amber-700';
   return (
@@ -167,6 +167,7 @@ export default function ImpostosFiscal() {
           if (tipo === 'efd') {
             const d = await enviarArquivo('efd-contribuicoes/importar', file);
             for (const r of d.resultados) linhas.push({ arquivo: file.name, ok: true, texto: `${r.cd_empresa} ${r.nm_empresa} · ${MESES[r.mes - 1]}/${r.ano} · ${r.imposto} ${fmtMoeda(r.valor)}` });
+            for (const r of d.filiais || []) linhas.push({ arquivo: file.name, ok: true, texto: `  rateio · ${r.cd_empresa} ${r.nm_empresa}${r.matriz ? ' (matriz, com os ajustes)' : ''} · PIS ${fmtMoeda(r.pis)} · COFINS ${fmtMoeda(r.cofins)}` });
           } else {
             const d = await enviarArquivo('demonstrativo/importar', file, { raiz: raizDemo });
             for (const r of d.resultados) {
@@ -345,23 +346,11 @@ export default function ImpostosFiscal() {
         {podeEscrever && (imposto === 'PIS' || imposto === 'COFINS') && (
           <div className="ml-auto flex flex-wrap items-end gap-2">
             <div>
-              <label className="block text-[11px] font-semibold text-gray-600 mb-1">EFD Contribuições (matriz)</label>
-              <button type="button" className={btnPrim} onClick={() => efdRef.current?.click()} disabled={!!importando} title="PIS e COFINS da matriz. Dá para selecionar vários arquivos.">
+              <label className="block text-[11px] font-semibold text-gray-600 mb-1">EFD Contribuições (matriz e rateio por filial)</label>
+              <button type="button" className={btnPrim} onClick={() => efdRef.current?.click()} disabled={!!importando} title="PIS e COFINS da matriz, já rateados pelas filiais. Dá para selecionar vários arquivos.">
                 {importando ? <Spinner size={14} className="animate-spin" /> : <UploadSimple size={14} />} Importar EFD Contribuições
               </button>
               <input ref={efdRef} type="file" multiple accept=".txt" className="hidden" onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; importarFederal('efd', f); }} />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-gray-600 mb-1">Demonstrativo da contabilidade (filiais)</label>
-              <div className="flex items-center gap-1">
-                <select className={inputCls} value={raizDemo} onChange={(e) => setRaizDemo(e.target.value)} title="Empresa do demonstrativo">
-                  {EMPRESAS_RAIZ.map((x) => <option key={x.raiz} value={x.raiz}>{x.nome}</option>)}
-                </select>
-                <button type="button" className={btnSec} onClick={() => demoRef.current?.click()} disabled={!!importando} title="PIS e COFINS por filial (Excel). O F de cada bloco é o final do CNPJ.">
-                  {importando ? <Spinner size={14} className="animate-spin" /> : <UploadSimple size={14} />} Importar demonstrativo
-                </button>
-              </div>
-              <input ref={demoRef} type="file" multiple accept=".xlsx,.xls" className="hidden" onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; importarFederal('demo', f); }} />
             </div>
           </div>
         )}
@@ -445,9 +434,9 @@ export default function ImpostosFiscal() {
           <Info size={14} className="mt-0.5 shrink-0" />
           <span>
             {verFiliais ? (
-              <><b>Por filial</b> = demonstrativo da contabilidade (o F de cada bloco é o final do CNPJ). Valores negativos são créditos da filial.</>
+              <><b>Por filial</b> = rateio do EFD Contribuições por CNPJ: débito das vendas menos o crédito das entradas de cada filial. Os ajustes que a EFD faz só no total ficam na matriz, para a soma bater com o total a recolher. Valores negativos são créditos da filial.</>
             ) : (
-              <><b>Matriz</b> = valor oficial do EFD Contribuições ({imposto === 'PIS' ? 'M200' : 'M600'}, total a recolher, já com os créditos descontados). Marque <b>Ver filiais</b> para abrir pelo demonstrativo.</>
+              <><b>Matriz</b> = valor oficial do EFD Contribuições ({imposto === 'PIS' ? 'M200' : 'M600'}, total a recolher, já com os créditos descontados). Marque <b>Ver filiais</b> para ver o rateio por filial.</>
             )}
           </span>
         </div>
@@ -534,6 +523,14 @@ export default function ImpostosFiscal() {
                     <div className="flex justify-between"><span>Bloco do demonstrativo</span><span className="font-semibold">{detalhe.detalhe.bloco}{detalhe.detalhe.codigo ? ` (${detalhe.detalhe.codigo})` : ''}</span></div>
                     {detalhe.detalhe.base_calculo != null && <div className="flex justify-between"><span>Base de cálculo</span><span className="font-semibold">{fmtMoeda(detalhe.detalhe.base_calculo)}</span></div>}
                     {detalhe.detalhe.situacao && <div className="flex justify-between"><span>Situação</span><span className="font-semibold">{detalhe.detalhe.situacao}</span></div>}
+                    {detalhe.detalhe.arquivo && <div className="text-[10px] text-gray-400 pt-1">Arquivo: {detalhe.detalhe.arquivo}</div>}
+                  </>
+                ) : detalhe.fonte === 'efd-rateio' ? (
+                  <>
+                    <div className="flex justify-between"><span>Débito (vendas)</span><span className="font-semibold">{fmtMoeda(detalhe.detalhe.debito)}</span></div>
+                    <div className="flex justify-between"><span>Crédito (entradas)</span><span className="font-semibold">{fmtMoeda(detalhe.detalhe.credito)}</span></div>
+                    {detalhe.detalhe.matriz && <div className="flex justify-between"><span>Ajustes da EFD (só no total)</span><span className="font-semibold">{fmtMoeda(detalhe.detalhe.ajuste_matriz)}</span></div>}
+                    <div className="flex justify-between border-t border-gray-100 pt-1"><span>Valor da filial</span><span className="font-bold">{fmtMoeda(detalhe.valor)}</span></div>
                     {detalhe.detalhe.arquivo && <div className="text-[10px] text-gray-400 pt-1">Arquivo: {detalhe.detalhe.arquivo}</div>}
                   </>
                 ) : detalhe.fonte === 'efd-contribuicoes' ? (
