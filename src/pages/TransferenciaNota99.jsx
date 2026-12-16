@@ -36,6 +36,8 @@ import {
   Package,
   Broadcast,
   LockKey,
+  Truck,
+  MagnifyingGlass,
 } from '@phosphor-icons/react';
 import { API_BASE_URL } from '../config/constants';
 import { useAuth } from '../components/AuthContext';
@@ -65,6 +67,58 @@ const round2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
 const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const inputCls = 'mb-0 h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30';
 const labelCls = 'mb-1 block text-[11px] font-semibold uppercase tracking-wide text-gray-500';
+const TRANSP_INICIAL = { id: 'RETIRADA', code: null, nome: null, servico: '', modFrete: 0, volumes: 1, pesoB: '', pesoL: '' };
+
+// Busca de transportadora (taxista ou outra pessoa do TOTVS), igual ao Faturamento
+function BuscaPessoa({ onEscolher }) {
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const buscar = async () => {
+    const t = q.trim();
+    if (!t) return;
+    setBusy(true);
+    try {
+      const param = /^\d+$/.test(t) ? `code=${t}` : `nome=${encodeURIComponent(t)}`;
+      const r = await fetch(`${API_BASE_URL}/api/totvs/clientes/search-name?${param}`);
+      const j = await r.json();
+      setRes(j?.data?.clientes || []);
+    } catch {
+      setRes([]);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-1.5">
+      <div className="flex gap-1">
+        <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && buscar()} placeholder="Código ou nome no TOTVS" className={inputCls} />
+        <button onClick={buscar} disabled={busy} className="h-9 shrink-0 rounded-lg bg-[#000638] px-3 text-xs font-bold text-white disabled:opacity-40">
+          {busy ? <Spinner size={13} className="animate-spin" /> : <MagnifyingGlass size={13} />}
+        </button>
+      </div>
+      {res && (
+        <ul className="mt-1 max-h-40 overflow-y-auto rounded-lg ring-1 ring-gray-200">
+          {res.length === 0 && <li className="px-2 py-1.5 text-xs text-gray-400">Ninguém encontrado</li>}
+          {res.slice(0, 20).map((c) => (
+            <li key={c.code}>
+              <button
+                onClick={() => {
+                  onEscolher({ code: c.code, nome: c.name });
+                  setRes(null);
+                  setQ('');
+                }}
+                className="w-full px-2 py-1.5 text-left text-xs hover:bg-gray-50"
+              >
+                <b className="text-[#000638]">{c.code}</b> — {c.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function beep(ok = true) {
   try {
@@ -117,6 +171,7 @@ const TransferenciaNota99 = ({ solicitacao = null, onConcluida, onSair }) => {
   const [posting, setPosting] = useState(false);
   const [resultado, setResultado] = useState(null);
   const [aviso, setAviso] = useState(null);
+  const [transp, setTransp] = useState(TRANSP_INICIAL); // transporte da NF-e
   const avisar = useCallback((tipo, msg) => {
     setAviso({ tipo, msg });
     setTimeout(() => setAviso(null), 6000);
@@ -134,6 +189,7 @@ const TransferenciaNota99 = ({ solicitacao = null, onConcluida, onSair }) => {
   const pessoaDestino = solicitacao ? null : destino;
   useEffect(() => {
     setPrep(null);
+    setTransp(TRANSP_INICIAL);
     setErro('');
     setResultado(null);
     setModoContagem(false);
@@ -418,6 +474,7 @@ const TransferenciaNota99 = ({ solicitacao = null, onConcluida, onSair }) => {
   if (conf.conferidas === 0) pendencias.push(modoContagem ? 'Conte as peças e clique em "Conferir contagem".' : 'Ligue o portal e passe as peças.');
   if (semPreco) pendencias.push('Há peça sem preço.');
   if (modoContagem && !(user?.name || user?.email)) pendencias.push('Entre com o seu login: a contagem registra quem contou.');
+  if (prep && !semNota && transp.id !== 'RETIRADA' && !transp.code) pendencias.push('Escolha a transportadora (em "Outro", pesquise pelo nome ou código) ou marque Retirada.');
   const podeEmitir = !!prep && !posting && !resultado && pendencias.length === 0;
 
   const emitir = async () => {
@@ -438,6 +495,9 @@ const TransferenciaNota99 = ({ solicitacao = null, onConcluida, onSair }) => {
           ? [...conf.linhas.filter((l) => l.sobra > 0).map((l) => ({ productCode: l.sku, name: l.nome, quantidade: l.sobra })), ...conf.fora.map((l) => ({ productCode: l.sku, name: l.nome, quantidade: l.total }))]
           : [],
         por: user?.name || user?.email || null,
+        ...(!semNota && transp.id !== 'RETIRADA' && transp.code
+          ? { transporte: { code: transp.code, servico: transp.servico || null, modFrete: Number(transp.modFrete), volumes: Number(transp.volumes) || 1, pesoB: Number(transp.pesoB) || 0, pesoL: Number(transp.pesoL) || 0 } }
+          : {}),
       };
       const r = await fetch(`${API}/nota`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json();
@@ -872,6 +932,80 @@ const TransferenciaNota99 = ({ solicitacao = null, onConcluida, onSair }) => {
               </section>
               )}
 
+              {!semNota && !resultado && Array.isArray(prep.transportadoras) && (
+                <section className="rounded-xl border border-gray-200 bg-white p-3 text-xs shadow-sm">
+                  <p className="mb-2 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[#000638]">
+                    <Truck size={14} weight="bold" /> Transporte da nota
+                  </p>
+                  <div className="space-y-2">
+                    <div>
+                      <label className={labelCls}>Transportadora</label>
+                      <select
+                        value={transp.id}
+                        disabled={posting}
+                        onChange={(e) => {
+                          const t = prep.transportadoras.find((x) => x.id === e.target.value);
+                          setTransp((s) => ({ ...s, id: t.id, code: t.code, nome: t.code ? t.label : null, servico: t.id === 'CORREIOS' ? s.servico : '' }));
+                        }}
+                        className={inputCls}
+                      >
+                        {prep.transportadoras.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.label}
+                            {t.code ? ` (${t.code})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      {transp.id === 'TAXISTA' &&
+                        (transp.code ? (
+                          <p className="mt-1 flex items-center gap-1 text-xs text-[#000638]">
+                            <b>{transp.code}</b> — {transp.nome}
+                            <button onClick={() => setTransp((s) => ({ ...s, code: null, nome: null }))} className="text-gray-400 hover:text-rose-600">
+                              <X size={11} weight="bold" />
+                            </button>
+                          </p>
+                        ) : (
+                          <BuscaPessoa onEscolher={(p) => setTransp((s) => ({ ...s, code: p.code, nome: p.nome }))} />
+                        ))}
+                    </div>
+                    {transp.id !== 'RETIRADA' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="col-span-2">
+                          <label className={labelCls}>Quem paga o frete</label>
+                          <select value={transp.modFrete} onChange={(e) => setTransp((s) => ({ ...s, modFrete: Number(e.target.value) }))} className={inputCls}>
+                            <option value={0}>Remetente (CIF)</option>
+                            <option value={1}>Destinatário (FOB)</option>
+                          </select>
+                        </div>
+                        {transp.id === 'CORREIOS' && (
+                          <div className="col-span-2">
+                            <label className={labelCls}>Serviço</label>
+                            <select value={transp.servico} onChange={(e) => setTransp((s) => ({ ...s, servico: e.target.value }))} className={inputCls}>
+                              <option value="">—</option>
+                              <option value="PAC">PAC</option>
+                              <option value="SEDEX">SEDEX</option>
+                            </select>
+                          </div>
+                        )}
+                        <div className="col-span-2">
+                          <label className={labelCls}>Volumes</label>
+                          <input type="number" min="1" step="1" value={transp.volumes} onChange={(e) => setTransp((s) => ({ ...s, volumes: e.target.value }))} className={inputCls} />
+                        </div>
+                        <div>
+                          <label className={labelCls}>Peso bruto (kg)</label>
+                          <input type="number" min="0" step="0.001" value={transp.pesoB} onChange={(e) => setTransp((s) => ({ ...s, pesoB: e.target.value }))} className={inputCls} />
+                        </div>
+                        <div>
+                          <label className={labelCls}>Peso líquido (kg)</label>
+                          <input type="number" min="0" step="0.001" value={transp.pesoL} onChange={(e) => setTransp((s) => ({ ...s, pesoL: e.target.value }))} className={inputCls} />
+                        </div>
+                      </div>
+                    )}
+                    {transp.id === 'RETIRADA' && <p className="text-[11px] text-gray-500">Sem transportadora: a NF-e sai com "sem frete" (modFrete 9).</p>}
+                  </div>
+                </section>
+              )}
+
               <section className="rounded-xl border border-gray-200 bg-white p-3 text-xs shadow-sm">
                 <div className="space-y-1">
                   {temPedido && (
@@ -1003,6 +1137,11 @@ const TransferenciaNota99 = ({ solicitacao = null, onConcluida, onSair }) => {
               <p>
                 <b>Registro:</b> só no HeadCoach — não é aberta transação no TOTVS
               </p>
+              {!semNota && (
+                <p>
+                  <b>Transporte:</b> {transp.id !== 'RETIRADA' && transp.code ? `${transp.nome || transp.code}${transp.servico ? ` · ${transp.servico}` : ''} · ${Number(transp.volumes) || 1} vol · ${Number(transp.pesoB) || 0} kg` : 'sem transportadora (sem frete)'}
+                </p>
+              )}
               <div className="rounded-lg bg-gray-50 p-2 ring-1 ring-gray-200">
                 <div className="flex justify-between">
                   <span>{conf.conferidas} peça(s)</span>
