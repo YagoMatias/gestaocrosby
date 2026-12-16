@@ -84,6 +84,7 @@ const OPERACOES_DEVOLUCAO = [
   { code: '7243', label: 'DEVOLUÇÕES FRANQUIAS' },
   { code: '7244', label: 'DEVOLUÇÕES MULTIMARCAS' },
   { code: '7245', label: 'DEVOLUÇÃO REVENDEDORES' },
+  { code: '1950', label: 'OUTRAS ENTRADAS' }, // mesma operação do TOTVS (Yago, 16/12/2026)
 ];
 
 const DEVOLUCAO_CONFIG = {

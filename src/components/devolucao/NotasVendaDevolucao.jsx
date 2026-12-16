@@ -15,6 +15,7 @@ const PERIODOS = [
   { dias: 180, label: '6 meses' },
   { dias: 365, label: '1 ano' },
   { dias: 730, label: '2 anos' },
+  { dias: 1825, label: '5 anos' },
 ];
 
 /**
@@ -264,7 +265,7 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
   const [avisos, setAvisos] = useState([]);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState('');
-  const dias = 730; // sempre as vendas dos últimos 2 anos (Yago, 09/12/2026)
+  const dias = 1825; // sempre as vendas dos últimos 5 anos (Yago, 16/12/2026; antes 2 anos)
 
   const chavesSel = useMemo(() => new Set(selecionadas.map((n) => n.chave)), [selecionadas]);
   const lidos = useMemo(() => new Map(itens.map((i) => [Number(i.productCode), Number(i.quantidade) || 0])), [itens]);
@@ -444,10 +445,10 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
 
       {aberto && (
         <div className="mt-2 pt-2 border-t border-gray-200/70">
-          {/* enxuto (Yago, 09/12/2026): sempre as vendas dos últimos 2 anos, sem a lista de notas */}
+          {/* enxuto (Yago, 09/12/2026): sempre as vendas dos últimos 5 anos, sem a lista de notas */}
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] text-gray-500">
-              Vendas dos últimos 2 anos:{' '}
+              Vendas dos últimos 5 anos:{' '}
               {loading ? (
                 <span className="inline-flex items-center gap-1">
                   <Spinner size={12} className="animate-spin" /> buscando…
@@ -481,7 +482,7 @@ export default function NotasVendaDevolucao({ empresa, cliente, itens = [], sele
               {a}
             </p>
           ))}
-          {!loading && lista && lista.length === 0 && !erro && <p className="mt-1 text-xs text-gray-500">Nenhuma nota de venda para este cliente nesta empresa nos últimos 2 anos.</p>}
+          {!loading && lista && lista.length === 0 && !erro && <p className="mt-1 text-xs text-gray-500">Nenhuma nota de venda para este cliente nesta empresa nos últimos 5 anos.</p>}
         </div>
       )}
     </div>
