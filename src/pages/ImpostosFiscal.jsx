@@ -21,11 +21,12 @@ import { API_BASE_URL } from '../config/constants';
 
 // Impostos do menu (Financeiro, 14/12/2026): por enquanto só o ICMS tem fonte de dados;
 // os outros entram no menu e são configurados depois.
-const IMPOSTOS = ['ICMS', 'PIS', 'COFINS', 'IRPJ', 'CSLL', 'PARCELAMENTO ICMS'];
-const IMPOSTOS_CONFIGURADOS = new Set(['ICMS', 'PIS', 'COFINS']);
+const IMPOSTOS = ['ICMS', 'PIS', 'COFINS', 'IRPJ', 'CSLL', 'SIMPLES NACIONAL', 'PARCELAMENTO ICMS'];
+const IMPOSTOS_CONFIGURADOS = new Set(['ICMS', 'PIS', 'COFINS', 'SIMPLES NACIONAL']);
+const NOME_IMPOSTO = { 'PARCELAMENTO ICMS': 'Parcelamento ICMS', 'SIMPLES NACIONAL': 'Simples Nacional' };
 // federais (Financeiro, 14/12/2026): PIS e COFINS pelo EFD Contribuições (matriz) e pelo
 // demonstrativo da contabilidade (por filial); a caixa "Ver filiais" troca a visão
-const FEDERAIS = new Set(['PIS', 'COFINS', 'IRPJ', 'CSLL']);
+const FEDERAIS = new Set(['PIS', 'COFINS', 'IRPJ', 'CSLL', 'SIMPLES NACIONAL']);
 // empresa do demonstrativo = raiz do CNPJ (8 dígitos)
 const EMPRESAS_RAIZ = [
   { raiz: '17177680', nome: 'Crosby (Ferreira Comércio)' },
@@ -76,7 +77,7 @@ function Celula({ cell, onInfo, baixada = false }) {
     );
   if (!cell) return <td className="px-2 py-1 text-center text-gray-300">—</td>;
   const realizado = cell.origem === 'realizado';
-  const origem = cell.fonte === 'demonstrativo' ? 'demonstrativo' : cell.fonte === 'efd-contribuicoes' || cell.fonte === 'efd-rateio' ? 'EFD' : realizado ? 'realizado' : 'provisão';
+  const origem = cell.fonte === 'demonstrativo' ? 'demonstrativo' : cell.fonte === 'efd-contribuicoes' || cell.fonte === 'efd-rateio' ? 'EFD' : cell.fonte === 'das' ? 'DAS' : realizado ? 'realizado' : 'provisão';
   const credor = !cell.valor && cell.saldoCredor > 0;
   const cor = credor ? 'text-violet-700' : realizado ? 'text-emerald-700' : 'text-amber-700';
   return (
@@ -104,6 +105,8 @@ export default function ImpostosFiscal() {
   const [filtroMes, setFiltroMes] = useState(0); // 0 = todos
   const configurado = IMPOSTOS_CONFIGURADOS.has(imposto);
   const federal = FEDERAIS.has(imposto);
+  const simples = imposto === 'SIMPLES NACIONAL'; // Simples Nacional: valor do DAS (Financeiro, 16/12/2026)
+  const dasRef = useRef(null);
   const [verFiliais, setVerFiliais] = useState(false); // federais: matriz (EFD) ou por filial (demonstrativo)
   const [raizDemo, setRaizDemo] = useState('17177680');
   const efdRef = useRef(null);
@@ -164,7 +167,10 @@ export default function ImpostosFiscal() {
       for (const [idx, file] of files.entries()) {
         setImportando({ atual: idx + 1, total: files.length });
         try {
-          if (tipo === 'efd') {
+          if (tipo === 'das') {
+            const r = await enviarArquivo('das/importar', file);
+            linhas.push({ arquivo: file.name, ok: true, texto: `${r.cd_empresa} ${r.nm_empresa} · ${MESES[r.mes - 1]}/${r.ano} · Simples Nacional ${fmtMoeda(r.valor)}${r.vencimento ? ` · vence ${r.vencimento}` : ''}` });
+          } else if (tipo === 'efd') {
             const d = await enviarArquivo('efd-contribuicoes/importar', file);
             for (const r of d.resultados) linhas.push({ arquivo: file.name, ok: true, texto: `${r.cd_empresa} ${r.nm_empresa} · ${MESES[r.mes - 1]}/${r.ano} · ${r.imposto} ${fmtMoeda(r.valor)}` });
             for (const r of d.filiais || []) linhas.push({ arquivo: file.name, ok: true, texto: `  rateio · ${r.cd_empresa} ${r.nm_empresa}${r.matriz ? ' (matriz, com os ajustes)' : ''} · PIS ${fmtMoeda(r.pis)} · COFINS ${fmtMoeda(r.cofins)}` });
@@ -180,7 +186,7 @@ export default function ImpostosFiscal() {
           linhas.push({ arquivo: file.name, ok: false, texto: e.message });
         }
       }
-      setResultadoSped({ arquivos: files.length, linhas, titulo: tipo === 'efd' ? 'EFD Contribuições' : 'Demonstrativo' });
+      setResultadoSped({ arquivos: files.length, linhas, titulo: tipo === 'das' ? 'DAS' : tipo === 'efd' ? 'EFD Contribuições' : 'Demonstrativo' });
       if (tipo === 'demo') setVerFiliais(true);
       carregar();
     } finally {
@@ -307,7 +313,7 @@ export default function ImpostosFiscal() {
           <label className="block text-[11px] font-semibold text-gray-600 mb-1">Imposto</label>
           <select className={inputCls} value={imposto} onChange={(e) => setImposto(e.target.value)}>
             {IMPOSTOS.map((i) => (
-              <option key={i} value={i}>{i === 'PARCELAMENTO ICMS' ? 'Parcelamento ICMS' : i}</option>
+              <option key={i} value={i}>{NOME_IMPOSTO[i] || i}</option>
             ))}
           </select>
         </div>
@@ -335,7 +341,7 @@ export default function ImpostosFiscal() {
             ))}
           </select>
         </div>
-        {federal && (
+        {federal && !simples && (
           <label className="flex h-9 items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-2 text-xs font-semibold text-gray-700" title="Desmarcado: valor da matriz (EFD Contribuições). Marcado: aberto por filial (demonstrativo da contabilidade).">
             <input type="checkbox" checked={verFiliais} onChange={(e) => setVerFiliais(e.target.checked)} /> Ver filiais
           </label>
@@ -343,6 +349,17 @@ export default function ImpostosFiscal() {
         <button type="button" className={btnSec} onClick={carregar} disabled={loading}>
           {loading ? <Spinner size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />} Atualizar
         </button>
+        {podeEscrever && simples && (
+          <div className="ml-auto flex flex-wrap items-end gap-2">
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-600 mb-1">DAS do Simples Nacional (PDF)</label>
+              <button type="button" className={btnPrim} onClick={() => dasRef.current?.click()} disabled={!!importando} title="Lê o CNPJ, o mês e o valor do DAS. Dá para selecionar vários arquivos.">
+                {importando ? <Spinner size={14} className="animate-spin" /> : <UploadSimple size={14} />} Importar DAS
+              </button>
+              <input ref={dasRef} type="file" multiple accept=".pdf,application/pdf" className="hidden" onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; importarFederal('das', f); }} />
+            </div>
+          </div>
+        )}
         {podeEscrever && (imposto === 'PIS' || imposto === 'COFINS') && (
           <div className="ml-auto flex flex-wrap items-end gap-2">
             <div>
@@ -475,7 +492,9 @@ export default function ImpostosFiscal() {
         <div className="mb-3 rounded-lg px-3 py-2 text-[11px] bg-blue-50 text-blue-800 border border-blue-200 flex items-start gap-2">
           <Info size={14} className="mt-0.5 shrink-0" />
           <span>
-            {verFiliais ? (
+            {simples ? (
+              <><b>Simples Nacional</b> = valor do DAS de cada mês (período de apuração). Use <b>Importar DAS</b> com o PDF para lançar os próximos meses.</>
+            ) : verFiliais ? (
               <><b>Por filial</b> = rateio do EFD Contribuições por CNPJ: débito das vendas menos o crédito das entradas de cada filial. Os ajustes que a EFD faz só no total ficam na matriz, para a soma bater com o total a recolher. Valores negativos são créditos da filial.</>
             ) : (
               <><b>Matriz</b> = valor oficial do EFD Contribuições ({imposto === 'PIS' ? 'M200' : 'M600'}, total a recolher, já com os créditos descontados). Marque <b>Ver filiais</b> para ver o rateio por filial.</>
@@ -549,7 +568,7 @@ export default function ImpostosFiscal() {
               {detalhe.origem === 'realizado' ? <CheckCircle size={18} className="text-emerald-600" /> : <Calculator size={18} className="text-amber-600" />}
               <div>
                 <div className="font-bold text-sm">{detalhe.filial}</div>
-                <div className="text-[11px] text-gray-500">{imposto} {MESES[detalhe.mes - 1]}/{ano} — {detalhe.fonte === 'demonstrativo' ? 'Demonstrativo da contabilidade' : detalhe.fonte === 'efd-contribuicoes' ? 'EFD Contribuições' : detalhe.origem === 'realizado' ? 'Realizado (SPED)' : 'Provisão (notas)'}</div>
+                <div className="text-[11px] text-gray-500">{imposto} {MESES[detalhe.mes - 1]}/{ano} — {detalhe.fonte === 'demonstrativo' ? 'Demonstrativo da contabilidade' : detalhe.fonte === 'efd-contribuicoes' ? 'EFD Contribuições' : detalhe.fonte === 'das' ? 'DAS do Simples Nacional' : detalhe.fonte === 'informado' ? 'Informado pela Financeiro' : detalhe.origem === 'realizado' ? 'Realizado (SPED)' : 'Provisão (notas)'}</div>
               </div>
             </div>
             <div className="text-2xl font-bold text-[#000638] mb-3">{fmtMoeda(detalhe.valor)}</div>
@@ -566,6 +585,13 @@ export default function ImpostosFiscal() {
                     {detalhe.detalhe.base_calculo != null && <div className="flex justify-between"><span>Base de cálculo</span><span className="font-semibold">{fmtMoeda(detalhe.detalhe.base_calculo)}</span></div>}
                     {detalhe.detalhe.situacao && <div className="flex justify-between"><span>Situação</span><span className="font-semibold">{detalhe.detalhe.situacao}</span></div>}
                     {detalhe.detalhe.arquivo && <div className="text-[10px] text-gray-400 pt-1">Arquivo: {detalhe.detalhe.arquivo}</div>}
+                  </>
+                ) : detalhe.fonte === 'das' || detalhe.fonte === 'informado' ? (
+                  <>
+                    {detalhe.detalhe.vencimento && <div className="flex justify-between"><span>Vencimento</span><span className="font-semibold">{detalhe.detalhe.vencimento}</span></div>}
+                    {detalhe.detalhe.numero && <div className="flex justify-between"><span>Número do DAS</span><span className="font-semibold">{detalhe.detalhe.numero}</span></div>}
+                    <div className="flex justify-between border-t border-gray-100 pt-1"><span>Valor do DAS</span><span className="font-bold">{fmtMoeda(detalhe.valor)}</span></div>
+                    <div className="text-[10px] text-gray-400 pt-1">{detalhe.detalhe.arquivo ? `Arquivo: ${detalhe.detalhe.arquivo}` : 'Informado pela Financeiro'}</div>
                   </>
                 ) : detalhe.fonte === 'efd-rateio' ? (
                   <>
