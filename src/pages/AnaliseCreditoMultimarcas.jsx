@@ -192,14 +192,15 @@ const CATEGORIAS_DOC = [
   ['declaracao_fiador', 'Declaração de fiador'],
 ];
 // coluna "Por" dos Analisados (Yago, 17/12/2026): só quem decidiu, curto.
-// "BRUCE (aprovado pelo João no grupo…)" → João · "jessica.silva@…" → Jessica · "BRUCE" → BRUCE
+// Quem faz as análises é o BRUCE (Yago, 17/12/2026): "BRUCE (aprovado pelo João no grupo…)" → BRUCE;
+// o que foi discutido no grupo fica no "motivo" ao lado. "jessica.silva@…" → Jessica
 const capitaliza = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : s);
 function quemDecidiu(texto) {
   const t = String(texto || '').trim();
   if (!t) return '—';
+  if (/^bruce\b/i.test(t)) return 'BRUCE';
   const pelo = t.match(/pel[oa]\s+([A-Za-zÀ-ÿ]+)/);
   if (pelo) return capitaliza(pelo[1]);
-  if (/^bruce\b/i.test(t)) return 'BRUCE';
   if (t.includes('@')) return capitaliza(t.split('@')[0].split(/[._-]/)[0]);
   return capitaliza(t.split(/\s+/)[0]);
 }
@@ -636,6 +637,7 @@ export default function AnaliseCreditoMultimarcas() {
   const [aberto, setAberto] = useState(null);
   const [filtroOrigem, setFiltroOrigem] = useState('');
   const [perfilDe, setPerfilDe] = useState(null);
+  const [motivoDe, setMotivoDe] = useState(null); // janela "motivo" dos Analisados (Yago, 17/12/2026)
 
   const carregarJaPedidos = useCallback(async () => {
     const { data } = await supabase.from('analises_credito').select('person_code, status, solicitado_em').eq('status', 'pendente');
@@ -1081,8 +1083,13 @@ export default function AnaliseCreditoMultimarcas() {
                         </td>
                         <td className={td}>{a.status === 'aprovada' ? <Selo cor="green">Aprovada</Selo> : <Selo cor="red">Negada</Selo>}</td>
                         <td className={`${td} text-right tabular-nums`}>{a.status === 'aprovada' ? fmtBRL(a.limiteAprovado) : '—'}</td>
-                        <td className={`${td} w-px whitespace-nowrap font-semibold`} title={a.decididoPor || ''}>
-                          {quemDecidiu(a.decididoPor)}
+                        <td className={`${td} w-px whitespace-nowrap`} title={a.decididoPor || ''}>
+                          <span className="font-semibold">{quemDecidiu(a.decididoPor)}</span>
+                          {(a.resposta || a.motivo) && (
+                            <button type="button" data-ver-motivo onClick={() => setMotivoDe(a)} className="ml-1.5 text-[11px] font-semibold text-blue-600 hover:underline">
+                              motivo
+                            </button>
+                          )}
                         </td>
                         <td className={td}>{fmtDataHora(a.decididoEm)}</td>
                         <td className={`${td} max-w-xs truncate text-gray-600`} title={a.resposta || ''}>
@@ -1161,6 +1168,39 @@ export default function AnaliseCreditoMultimarcas() {
             carregarJaPedidos();
           }}
         />
+      )}
+
+      {motivoDe && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-3" onClick={() => setMotivoDe(null)} role="dialog" aria-modal="true" aria-label="Motivo da decisão">
+          <div data-janela-motivo className="w-full max-w-lg rounded-xl bg-white p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-sm font-bold text-[#000638]">
+                  {motivoDe.nome || '—'} <span className="font-normal text-gray-400">· {motivoDe.code}</span>
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-600">
+                  {motivoDe.status === 'aprovada' ? <Selo cor="green">Aprovada</Selo> : <Selo cor="red">Negada</Selo>}
+                  {motivoDe.status === 'aprovada' && <b>{fmtBRL(motivoDe.limiteAprovado)}</b>}
+                  <span>
+                    por <b>{quemDecidiu(motivoDe.decididoPor)}</b> em {fmtDataHora(motivoDe.decididoEm)}
+                  </span>
+                </div>
+              </div>
+              <button type="button" onClick={() => setMotivoDe(null)} className="text-gray-400 hover:text-gray-700" aria-label="Fechar">
+                <X size={16} weight="bold" />
+              </button>
+            </div>
+            {motivoDe.decididoPor && <p className="mt-2 text-[11px] text-gray-500">{motivoDe.decididoPor}</p>}
+            <div className={`${labelCls} mt-3`}>Motivo (discutido no grupo)</div>
+            <p className="whitespace-pre-wrap rounded-lg bg-gray-50 p-2.5 text-sm text-gray-800">{motivoDe.resposta || 'Sem motivo registrado.'}</p>
+            {motivoDe.motivo && (
+              <>
+                <div className={`${labelCls} mt-3`}>Pedido{motivoDe.solicitante ? ` de ${motivoDe.solicitante}` : ''}</div>
+                <p className="whitespace-pre-wrap rounded-lg bg-gray-50 p-2.5 text-xs text-gray-700">{motivoDe.motivo}</p>
+              </>
+            )}
+          </div>
+        </div>
       )}
 
       <ClientePerfilModal isOpen={!!perfilDe} onClose={() => setPerfilDe(null)} clienteCode={perfilDe?.code} clienteNome={perfilDe?.nome} clienteCnpj={perfilDe?.doc} />
