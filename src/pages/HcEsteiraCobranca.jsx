@@ -10,13 +10,14 @@
 // API: /api/hc/esteira-cobranca (quadro, indicadores, cliente/:code)
 // ============================================================================
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarBlank, Gauge, LockSimple, LockSimpleOpen, CaretDown, Check, MagnifyingGlass, Spinner, CaretRight, CaretLeft, Funnel, DownloadSimple, ChartBar, Kanban, WhatsappLogo, X, Gavel, Prohibit, UserCircle, Phone, Info, ListBullets, PhoneSlash } from '@phosphor-icons/react';
+import { CalendarBlank, Gauge, LockSimple, LockSimpleOpen, CaretDown, Check, MagnifyingGlass, Spinner, CaretRight, CaretLeft, Funnel, DownloadSimple, ChartBar, Kanban, WhatsappLogo, X, Gavel, Prohibit, UserCircle, Phone, Info, ListBullets, PhoneSlash, Copy, PhoneOutgoing, PhoneIncoming } from '@phosphor-icons/react';
 import * as XLSX from 'xlsx';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Cell, ComposedChart, Line, LineChart } from 'recharts';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
 import BlocoProtestoSpc from '../components/BlocoProtestoSpc';
 import { apiJson } from '../utils/apiAuth';
+import { useAuth } from '../components/AuthContext';
 
 const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtInt = (n) => Number(n || 0).toLocaleString('pt-BR');
@@ -201,6 +202,101 @@ function Quadro({ dados, onAbrir }) {
 }
 
 // ─── CARD DO CLIENTE ─────────────────────────────────────────────────────────
+// ─── MENSAGENS PRONTAS (João, 17/12/2026) ────────────────────────────────────
+// As 5 mensagens que o João manda no começo da cobrança, cada uma com variações de
+// palavras: o botão mostra a frase que vai ser copiada; ao clicar copia e já sorteia outra.
+const tituloCaso = (s) => String(s || '').toLowerCase().replace(/(^|[\s/.-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()).replace(/\b(Da|De|Do|Das|Dos|E|Me|Epp|Ltda|S\/A)\b/g, (w) => (['Me', 'Epp', 'Ltda', 'S/A'].includes(w) ? w.toUpperCase() : w.toLowerCase()));
+const docBonito = (v) => {
+  const d = String(v || '').replace(/\D/g, '');
+  if (d.length === 14) return { tipo: 'CNPJ', n: `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` };
+  if (d.length === 11) return { tipo: 'CPF', n: `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` };
+  return null;
+};
+const MENSAGENS = [
+  {
+    rotulo: 'Saudação',
+    v: ['{Saud}! Tudo bem com você?', 'Olá, {saud}! Tudo certo por aí?', 'Oi, {saud}! Como vai?', '{Saud}, tudo bem? Espero que esteja tendo um ótimo dia.', 'Olá, {saud}. Tudo bem por aí?', 'Olá! {Saud}, tudo joia?'],
+  },
+  {
+    rotulo: 'Apresentação',
+    v: ['Me chamo {eu}, faço parte do setor financeiro da Crosby.', 'Aqui é {eu}, do financeiro da Crosby.', 'Sou {eu}, do time financeiro da Crosby.', 'Meu nome é {eu} e falo pelo setor financeiro da Crosby.', 'Quem fala é {eu}, do financeiro da Crosby.', 'Prazer, sou {eu}, do departamento financeiro da Crosby.'],
+  },
+  {
+    rotulo: 'Confirmação',
+    v: ['Falo com {nome}? Portador do {doc}?', 'Estou falando com {nome}, {doc}?', 'Por gentileza, falo com o responsável por {nome}, {doc}?', 'Esse contato é de {nome}, {doc}?', 'Poderia me confirmar se falo com {nome}, {doc}?', 'Só para confirmar: falo com {nome}, titular do {doc}?'],
+  },
+  {
+    rotulo: 'Débito',
+    v: [
+      'Estou entrando em contato para verificar com você uns débitos aqui na empresa, no valor de {valor} hoje, vencido em {venc}.',
+      'O motivo do contato é um débito em aberto conosco: {valor} atualizado hoje, com vencimento em {venc}.',
+      'Consta aqui no nosso sistema um valor em aberto de {valor} (atualizado hoje), vencido desde {venc}.',
+      'Estou falando sobre uma pendência financeira com a Crosby: {valor} hoje, referente ao vencimento de {venc}.',
+      'Identificamos em aberto {valor} (valor de hoje), com vencimento em {venc}, e queria verificar isso com você.',
+      'Entrei em contato por conta de um valor pendente de {valor} hoje, que venceu em {venc}.',
+    ],
+  },
+  {
+    rotulo: 'Ciência',
+    v: ['O senhor tem ciência desse débito conosco?', 'Você está ciente desse valor em aberto?', 'Tem conhecimento dessa pendência com a gente?', 'Sabia desse débito em aberto conosco?', 'Esse débito é do seu conhecimento?', 'Você já tinha visto essa pendência?'],
+  },
+];
+function MensagensProntas({ d }) {
+  const { user } = useAuth();
+  const [esc, setEsc] = useState(() => MENSAGENS.map((m) => Math.floor(Math.random() * m.v.length)));
+  const [copiado, setCopiado] = useState(null);
+  const h = new Date().toLocaleString('en-US', { timeZone: 'America/Recife', hour: 'numeric', hour12: false });
+  const saud = Number(h) < 12 ? 'bom dia' : Number(h) < 18 ? 'boa tarde' : 'boa noite';
+  const eu = String(user?.name || '').trim().split(/\s+/)[0] || 'do financeiro';
+  const vencidos = (d.abertos || []).filter((t) => t.vencido).sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
+  const base = vencidos.length ? vencidos : (d.abertos || []).slice(0, 1);
+  const valor = fmtBRL(base.reduce((s, t) => s + Number(t.saldoComJuros ?? t.saldo ?? 0), 0));
+  const venc = base[0] ? `${fmtData(base[0].vencimento)}${vencidos.length > 1 ? ` (${vencidos.length} boletos)` : ''}` : '—';
+  const doc = docBonito(d.cliente?.cpfCnpj);
+  // sem o CPF/CNPJ que o MEI leva no fim da razão social
+  const nome = tituloCaso(d.cliente?.nome || d.cliente?.fantasia || '').replace(/[\s,-]*[\d./-]{8,}\s*$/, '').trim();
+  const montar = (tpl) =>
+    tpl
+      .replace('{Saud}', saud[0].toUpperCase() + saud.slice(1))
+      .replace('{saud}', saud)
+      .replace('{eu}', eu)
+      .replace('{nome}', nome)
+      .replace('{doc}', doc ? `${doc.tipo} ${doc.n}` : 'documento do cadastro')
+      .replace('{valor}', valor)
+      .replace('{venc}', venc);
+  const copiar = async (i) => {
+    const texto = montar(MENSAGENS[i].v[esc[i]]);
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = texto;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopiado(i);
+    setTimeout(() => setCopiado((c) => (c === i ? null : c)), 1500);
+    // a próxima cópia sai com outras palavras
+    setEsc((e) => e.map((x, k) => (k === i ? (x + 1 + Math.floor(Math.random() * (MENSAGENS[i].v.length - 1))) % MENSAGENS[i].v.length : x)));
+  };
+  return (
+    <div data-mensagens-prontas>
+      <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#000638]">Mensagens prontas · clique para copiar</p>
+      <div className="space-y-1">
+        {MENSAGENS.map((m, i) => (
+          <button key={m.rotulo} type="button" onClick={() => copiar(i)} className={`flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-xs ring-1 transition ${copiado === i ? 'bg-emerald-50 text-emerald-800 ring-emerald-300' : 'bg-white text-gray-700 ring-gray-200 hover:bg-gray-50'}`} title="Copiar esta mensagem (a próxima sai com outras palavras)">
+            <span className="w-5 shrink-0 font-bold text-gray-400">{i + 1}</span>
+            <span className="min-w-0 flex-1">{montar(m.v[esc[i]])}</span>
+            <span className="shrink-0 text-[10.5px] font-bold">{copiado === i ? <span className="inline-flex items-center gap-0.5"><Check size={12} weight="bold" /> Copiado</span> : <Copy size={14} className="text-gray-400" />}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function CardCliente({ code, onFechar }) {
   const [d, setD] = useState(null);
   const [erro, setErro] = useState('');
@@ -230,6 +326,11 @@ function CardCliente({ code, onFechar }) {
                 {d?.cliente?.cidade ? ` · ${d.cliente.cidade}` : ''}
                 {d?.canal ? ` · ${NOME_CANAL[d.canal] || d.canal}` : ''}
               </p>
+              {d && (
+                <p className="text-xs text-gray-700" data-vendedor title={d.representante ? `Representante marcado na Inadimplência MTM${d.vendedorUltimaVenda && d.vendedorUltimaVenda !== d.representante ? ` · última venda: ${d.vendedorUltimaVenda}` : ''}` : 'Vendedor da última venda no HeadCoach'}>
+                  Vendedor: <b>{d.vendedor || 'não informado'}</b>
+                </p>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -268,6 +369,7 @@ function CardCliente({ code, onFechar }) {
               <Kpi titulo="Pago em 12 meses" valor={fmtBRL(h.pagoUltimos12Meses)} sub={`${fmtInt(h.titulosPagos)} títulos pagos na vida`} cor="text-emerald-700" />
               <Kpi titulo="Atraso médio" valor={h.atrasoMedioDias == null ? '—' : `${h.atrasoMedioDias} dias`} sub={h.titulosPagos ? `${Math.round((h.pagosEmDia / h.titulosPagos) * 100)}% pagos em dia` : ''} />
             </div>
+            <MensagensProntas d={d} />
             <p className="text-xs text-gray-600">
               Último pagamento: <b>{h.ultimoPagamento ? fmtData(h.ultimoPagamento) : 'nunca'}</b> · Negativações no SPC: <b>{h.negativacoesSpc}</b> · Reparcelamentos: <b>{h.reparcelamentos}</b>
             </p>
@@ -850,6 +952,28 @@ function LinhaSituacao({ c, onAbrir, onMudou }) {
       setSalvando('');
     }
   };
+  // telefone da coluna Ligação (João, 17/12/2026): vermelho = falta o contato de hoje; clicar marca (verde).
+  // Verde pelo WhatsApp da cobrança ou por anotação de hoje não desmarca; o marcado à mão desmarca.
+  const lig = c.ligacaoHoje || { feita: false };
+  const alternarLigacao = async () => {
+    if (lig.feita && lig.origem !== 'marcado') return;
+    setSalvando('ligacao');
+    setErro('');
+    try {
+      const j = await apiJson(`/api/hc/esteira-cobranca/cliente/${c.code}/ligacao`, { method: 'PUT', body: { feita: !lig.feita } });
+      onMudou(c.code, j.data.feita ? { ligacaoHoje: { feita: true, origem: 'marcado', quando: j.data.anotacao?.criado_em, por: j.data.anotacao?.por }, ultimaAnotacao: { texto: j.data.anotacao.texto, por: j.data.anotacao.por, em: j.data.anotacao.criado_em } } : { ligacaoHoje: { feita: false } });
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setSalvando('');
+    }
+  };
+  const ORIGEM_LIG = { whatsapp: 'pelo WhatsApp da cobrança', marcado: 'marcada na tela', anotacao: 'anotação de hoje' };
+  const tituloLig = lig.feita
+    ? `Contato de hoje ${ORIGEM_LIG[lig.origem] || ''}${lig.quando ? ` às ${new Date(lig.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}${lig.por ? ` · ${lig.por}` : ''}.${lig.origem === 'marcado' ? ' Clique para desmarcar.' : ''}`
+    : c.situacao === 'em_dia'
+      ? 'Em dia: não precisa ligar. Clique se ligou mesmo assim.'
+      : 'Falta o contato de hoje. Clique quando ligar (fica verde).';
   const anotar = async (ev, dataRetorno = null) => {
     ev?.preventDefault?.();
     if (!texto.trim() && !dataRetorno) return;
@@ -918,6 +1042,19 @@ function LinhaSituacao({ c, onAbrir, onMudou }) {
       <td className="px-2 py-1">
         <CalendarioRetorno retorno={c.retorno} salvando={salvando === 'retorno'} onEscolher={(d) => anotar(null, d)} />
       </td>
+      <td className="px-2 py-1 text-center">
+        <button
+          type="button"
+          onClick={alternarLigacao}
+          disabled={salvando === 'ligacao'}
+          title={tituloLig}
+          aria-label={tituloLig}
+          data-ligacao={lig.feita ? 'feita' : 'falta'}
+          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg transition disabled:opacity-50 ${lig.feita ? `text-emerald-600 ${lig.origem === 'marcado' ? 'hover:bg-emerald-50' : 'cursor-default'}` : c.situacao === 'em_dia' ? 'text-gray-300 hover:bg-gray-50' : 'text-rose-600 hover:bg-rose-50'}`}
+        >
+          {salvando === 'ligacao' ? <Spinner size={16} className="animate-spin" /> : <Phone size={18} weight="fill" />}
+        </button>
+      </td>
       <td className="w-[460px] max-w-[460px] px-2 py-1">
         {/* uma linha só: última anotação · campo · salvar */}
         <form onSubmit={anotar} className="m-0 flex items-center gap-1 !p-0">
@@ -970,6 +1107,8 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
         if (q && !String(c.nome).toLowerCase().includes(q) && !String(c.code).includes(q) && !String(c.whatsapp || '').includes(q.replace(/\D/g, '') || '#')) return false;
         if (filtro === 'ligar') return c.situacao !== 'em_dia';
         if (filtro === 'sem_contato') return c.situacao !== 'em_dia' && !c.ultimaAnotacao;
+        if (filtro === 'ligar_hoje') return c.situacao !== 'em_dia' && !c.ligacaoHoje?.feita;
+        if (filtro === 'ligados_hoje') return !!c.ligacaoHoje?.feita;
         if (filtro === 'bloqueado') return c.bloqueado;
         if (filtro.startsWith('retorno_')) return c.retorno?.status === filtro.slice(8);
         if (filtro === 'todos') return true;
@@ -994,6 +1133,8 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
   const t = dados.totais;
   const filtros = [
     ['ligar', 'Para ligar', t.vencido + t.inadimplente],
+    ['ligar_hoje', 'Falta ligar hoje (vermelho)', clientes.filter((c) => c.situacao !== 'em_dia' && !c.ligacaoHoje?.feita).length],
+    ['ligados_hoje', 'Contato feito hoje (verde)', clientes.filter((c) => c.ligacaoHoje?.feita).length],
     ['sem_contato', 'Nunca teve contato', t.semContato],
     ['inadimplente', 'Inadimplente', t.inadimplente],
     ['vencido', 'Vencido', t.vencido],
@@ -1007,6 +1148,7 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
   return (
     <div className="space-y-2" data-situacao>
       {dados.migracaoPendente && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Bloqueio e anotações ainda não estão ativos no banco (falta rodar a migração).</div>}
+      {dados.avisoWhatsapp && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">Não deu para ler o WhatsApp da cobrança agora ({dados.avisoWhatsapp}): o telefone verde mostra só o que foi marcado ou anotado na tela.</div>}
       <div className="flex flex-wrap items-center gap-1.5">
         <CaixaFiltro rotulo="Filtro" valor={filtro} onChange={setFiltro} opcoes={filtros.map(([k, nome, n]) => ({ k, nome, n }))} />
         <CaixaFiltro rotulo="Canal" valor={canal} onChange={setCanal} opcoes={['', ...canais].map((cn) => ({ k: cn, nome: cn ? NOME_CANAL[cn] || cn : 'Todos os canais', n: cn ? porCanal.get(cn) || 0 : doFiltro.length }))} />
@@ -1014,7 +1156,7 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
       </div>
       <div className={`${card} overflow-hidden`}>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1150px] text-xs">
+          <table className="w-full min-w-[1200px] text-xs">
             <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
               <tr>
                 <th className="px-2 py-2">Cliente</th>
@@ -1025,13 +1167,14 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
                 <th className="px-2 py-2">Situação</th>
                 <th className="px-2 py-2">Bloqueio</th>
                 <th className="px-2 py-2" title="Nova data combinada com o cliente na ligação">Retorno</th>
+                <th className="px-2 py-2 text-center" title="Contato de hoje: vermelho = falta ligar; verde = já teve contato (WhatsApp da cobrança, anotação ou marcado aqui)">Ligação</th>
                 <th className="px-2 py-2">O que foi feito na ligação</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {!pag.length && (
                 <tr>
-                  <td colSpan={9} className="px-3 py-10 text-center text-gray-400">
+                  <td colSpan={10} className="px-3 py-10 text-center text-gray-400">
                     Nenhum cliente.
                   </td>
                 </tr>
@@ -1436,6 +1579,169 @@ function DashRenegociados({ empresasParam, canal, busca, onAbrir }) {
 }
 const r2f = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
+// ─── LIGAÇÕES DO WHATSAPP DA COBRANÇA (João, 17/12/2026) ─────────────────────
+// O histórico das ligações da uazapi (número da cobrança) e o dash por dia: ligações,
+// mensagens, clientes contatados e quanto pagaram depois do contato (até 7 dias).
+function LigacoesWhatsapp({ busca, onAbrir }) {
+  const [de, setDe] = useState(() => new Date(Date.now() - 6 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'America/Recife' }));
+  const [ate, setAte] = useState(hojeIso());
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  const [carregando, setCarregando] = useState(false);
+  const [ver, setVer] = useState(''); // '' | ligacoes | pagamentos
+  useEffect(() => {
+    let vivo = true;
+    setCarregando(true);
+    setErro('');
+    apiJson(`/api/hc/esteira-cobranca/ligacoes?de=${de}&ate=${ate}`, { timeoutMs: 180000 })
+      .then((j) => vivo && setD(j.data))
+      .catch((e) => vivo && setErro(e.message))
+      .finally(() => vivo && setCarregando(false));
+    return () => {
+      vivo = false;
+    };
+  }, [de, ate, busca]);
+  const t = d?.totais;
+  return (
+    <div className={`${card} space-y-2 p-3`} data-ligacoes-whatsapp>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Ligações e contatos · WhatsApp da cobrança</p>
+        <Explica>Lido do WhatsApp da cobrança (uazapi): cada ligação feita ou recebida e as mensagens enviadas. O cliente vem do código no nome do contato (ex.: “116034 - C: Abdias”); contato sem código aparece sem cliente. Clientes contatados também contam as anotações da esteira. Pagou depois do contato = título pago no dia por cliente que teve contato nos {d?.janelaDias || 7} dias antes.</Explica>
+        <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-gray-500">
+          <input type="date" value={de} max={ate} onChange={(e) => e.target.value && setDe(e.target.value)} className="mb-0 h-7 rounded-md border border-gray-300 px-1.5 py-0 text-[11px]" />
+          a
+          <input type="date" value={ate} min={de} max={hojeIso()} onChange={(e) => e.target.value && setAte(e.target.value)} className="mb-0 h-7 rounded-md border border-gray-300 px-1.5 py-0 text-[11px]" />
+          {carregando && <Spinner size={13} className="animate-spin" />}
+        </span>
+      </div>
+      {erro && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{erro}</p>}
+      {d?.whatsapp?.aviso && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">WhatsApp da cobrança fora do ar: {d.whatsapp.aviso}. Só as anotações da esteira entraram.</p>}
+      {!d && carregando && <p className="flex items-center justify-center gap-2 py-8 text-xs text-gray-500"><Spinner size={14} className="animate-spin" /> Lendo as ligações...</p>}
+      {t && (
+        <>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+            <Kpi titulo="Ligações feitas" valor={fmtInt(t.ligacoesFeitas)} sub={`${fmtInt(t.ligacoesAtendidas)} atendidas · ${fmtInt(t.ligacoesSemResposta)} sem resposta`} onClick={() => setVer(ver === 'ligacoes' ? '' : 'ligacoes')} />
+            <Kpi titulo="Ligações recebidas" valor={fmtInt(t.ligacoesRecebidas)} cor="text-sky-700" onClick={() => setVer(ver === 'ligacoes' ? '' : 'ligacoes')} />
+            <Kpi titulo="Mensagens enviadas" valor={fmtInt(t.mensagensEnviadas)} sub={`${fmtInt(t.anotacoes)} anotações na esteira`} cor="text-gray-700" />
+            <Kpi titulo="Clientes contatados" valor={fmtInt(t.clientesContatados)} cor="text-[#000638]" />
+            <Kpi titulo="Pagou depois do contato" valor={fmtCurto(t.pagoDepoisDoContato.valor)} sub={`${fmtInt(t.pagoDepoisDoContato.clientes)} clientes · ${fmtInt(t.pagoDepoisDoContato.titulos)} títulos`} cor="text-emerald-700" onClick={() => setVer(ver === 'pagamentos' ? '' : 'pagamentos')} />
+          </div>
+          <div className="overflow-x-auto rounded-lg border border-gray-200">
+            <table className="w-full text-xs" data-dash-diario>
+              <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-2 py-1.5">Dia</th>
+                  <th className="px-2 py-1.5 text-right">Ligações feitas</th>
+                  <th className="px-2 py-1.5 text-right">Atendidas</th>
+                  <th className="px-2 py-1.5 text-right">Recebidas</th>
+                  <th className="px-2 py-1.5 text-right">Mensagens</th>
+                  <th className="px-2 py-1.5 text-right">Anotações</th>
+                  <th className="px-2 py-1.5 text-right">Clientes contatados</th>
+                  <th className="px-2 py-1.5 text-right">Pagou depois do contato</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {d.dias.map((x) => (
+                  <tr key={x.dia}>
+                    <td className="px-2 py-1 font-semibold tabular-nums">{fmtData(x.dia)} <span className="font-normal text-gray-400">{['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(`${x.dia}T12:00:00Z`).getUTCDay()]}</span></td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmtInt(x.ligacoesFeitas)}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmtInt(x.ligacoesAtendidas)}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmtInt(x.ligacoesRecebidas)}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmtInt(x.mensagensEnviadas)}</td>
+                    <td className="px-2 py-1 text-right tabular-nums">{fmtInt(x.anotacoes)}</td>
+                    <td className="px-2 py-1 text-right font-semibold tabular-nums">{fmtInt(x.clientesContatados)}</td>
+                    <td className="px-2 py-1 text-right font-semibold tabular-nums text-emerald-700">{x.pagoDepoisDoContato.valor ? `${fmtBRL(x.pagoDepoisDoContato.valor)} (${x.pagoDepoisDoContato.clientes})` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {ver === 'ligacoes' && (
+            <div className="max-h-80 overflow-y-auto rounded-lg border border-gray-200">
+              <table className="w-full text-xs" data-historico-ligacoes>
+                <thead className="sticky top-0 bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                  <tr>
+                    <th className="px-2 py-1.5">Quando</th>
+                    <th className="px-2 py-1.5">Tipo</th>
+                    <th className="px-2 py-1.5">Cliente / contato</th>
+                    <th className="px-2 py-1.5">Telefone</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {!d.ligacoes.length && (
+                    <tr>
+                      <td colSpan={4} className="px-2 py-6 text-center text-gray-400">Nenhuma ligação no período.</td>
+                    </tr>
+                  )}
+                  {d.ligacoes.map((l) => (
+                    <tr key={`${l.quando}-${l.telefone}`}>
+                      <td className="whitespace-nowrap px-2 py-1 tabular-nums">{quando(l.quando)}</td>
+                      <td className="whitespace-nowrap px-2 py-1">
+                        <span className={`inline-flex items-center gap-1 font-semibold ${l.sentido === 'feita' ? 'text-[#000638]' : 'text-sky-700'}`}>
+                          {l.sentido === 'feita' ? <PhoneOutgoing size={13} weight="bold" /> : <PhoneIncoming size={13} weight="bold" />}
+                          {l.sentido === 'feita' ? 'Feita' : 'Recebida'}
+                        </span>
+                        <span className={`ml-1 text-[10.5px] ${l.atendida ? 'text-emerald-700' : l.atendida === false ? 'text-rose-600' : 'text-gray-400'}`}>{l.atendida ? 'atendida' : l.atendida === false ? (l.sentido === 'feita' ? 'sem resposta' : 'perdida') : ''}</span>
+                      </td>
+                      <td className="max-w-[320px] truncate px-2 py-1">
+                        {l.cliente_code ? (
+                          <button type="button" onClick={() => onAbrir(l.cliente_code)} className="font-semibold text-[#000638] hover:underline">
+                            {l.cliente_nome || l.contato} <span className="font-normal text-[10px] text-gray-400">{l.cliente_code}</span>
+                          </button>
+                        ) : (
+                          <span className="text-gray-500">{l.contato || 'sem nome'} <span className="text-[10px] text-gray-400">(sem código de cliente)</span></span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-1 tabular-nums text-gray-600">{foneBonito(l.telefone)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {ver === 'pagamentos' && (
+            <div className="max-h-80 overflow-y-auto rounded-lg border border-gray-200">
+              <table className="w-full text-xs" data-pagos-depois-contato>
+                <thead className="sticky top-0 bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                  <tr>
+                    <th className="px-2 py-1.5">Cliente</th>
+                    <th className="px-2 py-1.5">Título</th>
+                    <th className="px-2 py-1.5">Vencimento</th>
+                    <th className="px-2 py-1.5">Último contato</th>
+                    <th className="px-2 py-1.5">Pago em</th>
+                    <th className="px-2 py-1.5 text-right">Valor</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {!d.pagamentosDepoisDoContato.length && (
+                    <tr>
+                      <td colSpan={6} className="px-2 py-6 text-center text-gray-400">Nenhum pagamento depois de contato no período.</td>
+                    </tr>
+                  )}
+                  {d.pagamentosDepoisDoContato.map((p) => (
+                    <tr key={`${p.titulo}-${p.pagoEm}`}>
+                      <td className="max-w-[260px] truncate px-2 py-1">
+                        <button type="button" onClick={() => onAbrir(p.cliente_code)} className="font-semibold text-[#000638] hover:underline">
+                          {p.cliente_nome} <span className="font-normal text-[10px] text-gray-400">{p.cliente_code}</span>
+                        </button>
+                      </td>
+                      <td className="px-2 py-1 tabular-nums text-gray-600">{p.titulo}</td>
+                      <td className="px-2 py-1 tabular-nums">{fmtData(p.vencimento)}</td>
+                      <td className="px-2 py-1 tabular-nums">{fmtData(p.ultimoContato)}</td>
+                      <td className="px-2 py-1 tabular-nums">{fmtData(p.pagoEm)}</td>
+                      <td className="px-2 py-1 text-right font-semibold tabular-nums text-emerald-700">{fmtBRL(p.valor)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function PainelEsteira({ empresasParam, onAbrir }) {
   // sempre de toda a vida (Yago, 15/12/2026): só o canal filtra
   const [canal, setCanal] = useState('');
@@ -1478,7 +1784,7 @@ function PainelEsteira({ empresasParam, onAbrir }) {
         <>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5" data-kpis-painel>
             <Kpi titulo="Clientes com vencido" valor={fmtInt(p.porSituacao.filter((s) => s.situacao !== 'em_dia').reduce((t, s) => t + s.clientes, 0))} sub={`${fmtCurto(p.totais.vencidoComJuros)} com juros`} cor="text-rose-700" onClick={() => setDetalhe('com_vencido')} />
-            <Kpi titulo="Clientes ligados" valor={fmtInt(p.totais.contatadosNoPeriodo)} sub={`${fmtInt(p.totais.anotacoesNoPeriodo)} anotações`} onClick={() => setDetalhe('ligados')} />
+            <Kpi titulo="Clientes ligados" valor={fmtInt(p.totais.contatadosNoPeriodo)} sub={`${fmtInt(p.totais.anotacoesNoPeriodo)} anotações`} explica="Clientes com ao menos uma anotação na esteira (o que foi feito na ligação, data combinada ou telefone marcado). Não vem do WhatsApp: as ligações da uazapi estão no quadro Ligações e contatos, logo abaixo." onClick={() => setDetalhe('ligados')} />
             <Kpi titulo="Datas combinadas" valor={fmtInt(p.totais.comDataCombinada)} sub={`${fmtInt(p.lembretes.hoje.length)} hoje · ${fmtInt(p.lembretes.atrasados.length)} atrasadas`} cor="text-sky-700" onClick={() => setDetalhe('datas')} />
             <Kpi titulo="Nunca teve contato" valor={fmtInt(p.porSituacao.filter((s) => s.situacao !== 'em_dia').reduce((t, s) => t + s.nuncaContato, 0))} sub="com vencido" cor="text-amber-700" onClick={() => setDetalhe('nunca_contato')} />
             <Kpi titulo="Bloqueados" valor={fmtInt(p.totais.bloqueados)} sub={`de ${fmtInt(p.totais.clientes)} clientes`} cor="text-gray-700" onClick={() => setDetalhe('bloqueados')} />
@@ -1494,6 +1800,8 @@ function PainelEsteira({ empresasParam, onAbrir }) {
             <ListaLembrete titulo="Hoje" cor="border-amber-100 bg-amber-50 text-amber-800" clientes={p.lembretes.hoje} vazio="Nenhuma data combinada para hoje." onAbrir={onAbrir} />
             <ListaLembrete titulo="Próximos 7 dias" cor="border-sky-100 bg-sky-50 text-sky-800" clientes={p.lembretes.proximos7Dias} vazio="Nada agendado para a semana." onAbrir={onAbrir} />
           </div>
+
+          <LigacoesWhatsapp busca={busca} onAbrir={onAbrir} />
 
           <DashRenegociados empresasParam={empresasParam} canal={canal} busca={busca} onAbrir={onAbrir} />
 
