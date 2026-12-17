@@ -1293,6 +1293,94 @@ const DETALHE = {
   renegociados: 'Clientes renegociados',
 };
 const STATUS_ACORDO = { em_dia: ['Em dia', 'bg-emerald-50 text-emerald-700 ring-emerald-200'], atrasado: ['Atrasado', 'bg-rose-100 text-rose-800 ring-rose-300'], quitado: ['Quitado', 'bg-gray-50 text-gray-600 ring-gray-200'] };
+// ─── REGISTRO DE LIGAÇÕES DO DIA (João, 17/12/2026) ──────────────────────────
+// Quem teve contato no dia (WhatsApp da cobrança, telefone marcado ou anotação), o vencido
+// de cada um e quem pagou no dia (recuperado). Zera todo dia; o Tadeu posta às 18:30 pela API.
+function RegistroLigacoes({ onAbrir }) {
+  const [dia, setDia] = useState(hojeIso());
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  const [copiado, setCopiado] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    setD(null);
+    setErro('');
+    apiJson(`/api/hc/esteira-cobranca/registro-ligacoes?dia=${dia}`, { timeoutMs: 300000 })
+      .then((j) => vivo && setD(j.data))
+      .catch((e) => vivo && setErro(e.message));
+    return () => {
+      vivo = false;
+    };
+  }, [dia]);
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(d.mensagem);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 1500);
+    } catch {
+      /* sem permissão de área de transferência */
+    }
+  };
+  const ORIGEM = { whatsapp: 'WhatsApp', marcado: 'telefone marcado', anotacao: 'anotação' };
+  return (
+    <div className={`${card} space-y-2 p-3`} data-registro-ligacoes>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Ligados no dia</p>
+        <input type="date" value={dia} max={hojeIso()} onChange={(e) => e.target.value && setDia(e.target.value)} className="mb-0 h-7 rounded-md border border-gray-300 px-1.5 py-0 text-[11px]" />
+        <Explica>Clientes com contato no dia (ligação ou mensagem pelo WhatsApp da cobrança, telefone verde marcado ou anotação) que têm vencido ou pagaram no dia. Zera todo dia. Recuperado = o que esses clientes pagaram no dia.</Explica>
+        {d && (
+          <button type="button" onClick={copiar} className={`ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-bold ring-1 ${copiado ? 'bg-emerald-50 text-emerald-700 ring-emerald-300' : 'bg-white text-gray-600 ring-gray-300 hover:bg-gray-50'}`}>
+            {copiado ? <Check size={12} weight="bold" /> : <Copy size={12} />} {copiado ? 'Copiado' : 'Copiar mensagem do grupo'}
+          </button>
+        )}
+      </div>
+      {erro && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{erro}</p>}
+      {!d && !erro && <p className="flex items-center justify-center gap-2 py-6 text-xs text-gray-500"><Spinner size={14} className="animate-spin" /> Carregando...</p>}
+      {d && (
+        <>
+          {d.whatsapp?.aviso && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">WhatsApp da cobrança fora do ar ({d.whatsapp.aviso}): entraram só os telefones marcados e as anotações.</p>}
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+            <Kpi titulo="Clientes ligados" valor={fmtInt(d.totais.clientes)} sub={`em ${fmtData(d.dia)}`} />
+            <Kpi titulo="Vencido desses clientes" valor={fmtBRL(d.totais.vencidoComJuros)} sub="com juros, hoje" cor="text-rose-700" />
+            <Kpi titulo="Recuperado no dia" valor={fmtBRL(d.totais.recuperado)} sub={`${fmtInt(d.totais.pagaram)} cliente(s) pagaram`} cor="text-emerald-700" />
+          </div>
+          <div className="max-h-72 overflow-y-auto rounded-lg border border-gray-200">
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-2 py-1.5">Cliente</th>
+                  <th className="px-2 py-1.5">Contato</th>
+                  <th className="px-2 py-1.5 text-right">Vencido c/ juros</th>
+                  <th className="px-2 py-1.5 text-right">Pagou no dia</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {!d.clientes.length && (
+                  <tr>
+                    <td colSpan={4} className="px-2 py-6 text-center text-gray-400">Nenhum cliente ligado no dia.</td>
+                  </tr>
+                )}
+                {d.clientes.map((c) => (
+                  <tr key={c.code} className={c.pagou ? 'bg-emerald-50/50' : ''}>
+                    <td className="max-w-[320px] truncate px-2 py-1">
+                      <button type="button" onClick={() => onAbrir(c.code)} className="font-semibold text-[#000638] hover:underline">
+                        {c.nomeCurto} <span className="font-normal text-[10px] text-gray-400">{c.code}</span>
+                      </button>
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-1 text-gray-500">{ORIGEM[c.contato.origem] || c.contato.origem}{c.contato.quando ? ` · ${new Date(c.contato.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}</td>
+                    <td className="px-2 py-1 text-right tabular-nums text-rose-700">{c.vencidoComJuros > 0 ? fmtBRL(c.vencidoComJuros) : '—'}</td>
+                    <td className="px-2 py-1 text-right font-semibold tabular-nums text-emerald-700">{c.pagou ? `${fmtBRL(c.pagoNoDia)} ✅` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function DetalhePainel({ tipo, canal, empresasParam, onFechar, onAbrir }) {
   const [d, setD] = useState(null);
   const [erro, setErro] = useState('');
@@ -1361,6 +1449,8 @@ function DetalhePainel({ tipo, canal, empresasParam, onFechar, onAbrir }) {
           </button>
         </div>
         <div className="space-y-3 p-4">
+          {tipo === 'ligados' && <RegistroLigacoes onAbrir={onAbrir} />}
+          {tipo === 'ligados' && <p className="text-[11px] font-bold uppercase tracking-wide text-[#000638]">Toda a vida · clientes com anotação na esteira</p>}
           {erro && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</div>}
           {!d && !erro && (
             <div className="flex items-center justify-center gap-2 py-12 text-sm text-gray-500">
@@ -1762,6 +1852,17 @@ function PainelEsteira({ empresasParam, onAbrir }) {
       vivo = false;
     };
   }, [empresasParam, canal, busca]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ligados hoje e o recuperado (João, 17/12/2026): o registro do dia na caixinha Clientes ligados
+  const [regHoje, setRegHoje] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    apiJson(`/api/hc/esteira-cobranca/registro-ligacoes?dia=${hojeIso()}`, { timeoutMs: 300000 })
+      .then((j) => vivo && setRegHoje(j.data))
+      .catch(() => vivo && setRegHoje(null));
+    return () => {
+      vivo = false;
+    };
+  }, [busca]);
   const p = dados;
   const nomeSit = { inadimplente: 'Inadimplente', vencido: 'Vencido', em_dia: 'Em dia' };
   return (
@@ -1784,7 +1885,7 @@ function PainelEsteira({ empresasParam, onAbrir }) {
         <>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5" data-kpis-painel>
             <Kpi titulo="Clientes com vencido" valor={fmtInt(p.porSituacao.filter((s) => s.situacao !== 'em_dia').reduce((t, s) => t + s.clientes, 0))} sub={`${fmtCurto(p.totais.vencidoComJuros)} com juros`} cor="text-rose-700" onClick={() => setDetalhe('com_vencido')} />
-            <Kpi titulo="Clientes ligados" valor={fmtInt(p.totais.contatadosNoPeriodo)} sub={`${fmtInt(p.totais.anotacoesNoPeriodo)} anotações`} explica="Clientes com ao menos uma anotação na esteira (o que foi feito na ligação, data combinada ou telefone marcado). Não vem do WhatsApp: as ligações da uazapi estão no quadro Ligações e contatos, logo abaixo." onClick={() => setDetalhe('ligados')} />
+            <Kpi titulo="Clientes ligados" valor={fmtInt(p.totais.contatadosNoPeriodo)} sub={regHoje ? `hoje: ${fmtInt(regHoje.totais.clientes)} ligados · ${fmtCurto(regHoje.totais.recuperado)} recuperado` : `${fmtInt(p.totais.anotacoesNoPeriodo)} anotações`} explica="Hoje = clientes com contato no dia (WhatsApp da cobrança, telefone verde ou anotação) e o que pagaram no dia; clique para ver a lista. O número grande são os clientes com ao menos uma anotação na esteira (o que foi feito na ligação, data combinada ou telefone marcado). Não vem do WhatsApp: as ligações da uazapi estão no quadro Ligações e contatos, logo abaixo." onClick={() => setDetalhe('ligados')} />
             <Kpi titulo="Datas combinadas" valor={fmtInt(p.totais.comDataCombinada)} sub={`${fmtInt(p.lembretes.hoje.length)} hoje · ${fmtInt(p.lembretes.atrasados.length)} atrasadas`} cor="text-sky-700" onClick={() => setDetalhe('datas')} />
             <Kpi titulo="Nunca teve contato" valor={fmtInt(p.porSituacao.filter((s) => s.situacao !== 'em_dia').reduce((t, s) => t + s.nuncaContato, 0))} sub="com vencido" cor="text-amber-700" onClick={() => setDetalhe('nunca_contato')} />
             <Kpi titulo="Bloqueados" valor={fmtInt(p.totais.bloqueados)} sub={`de ${fmtInt(p.totais.clientes)} clientes`} cor="text-gray-700" onClick={() => setDetalhe('bloqueados')} />
