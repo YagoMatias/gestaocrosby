@@ -11,11 +11,16 @@
 // ABATER (Yago, 09/12/2026): o saldo inteiro dos títulos marcados é abatido, sem
 // entrada de dinheiro; ao processar, pede o motivo e os títulos ficam ABATIDO.
 // Os boletos pendentes deles são cancelados.
+// REAJUSTAR (Yago, 17/12/2026): faturamento errado refeito na MESMA fatura (um título do
+// HeadCoach): a parcela vira as parcelas certas, sem juros nem desconto e sem virar renegociado.
+// ENTRADA (Yago, 17/12/2026): no Reparcelar e no Reajustar dá para usar um pagamento que o
+// cliente já fez (ex.: Pix do começo do mês) como entrada, com a data em que foi pago; o que
+// sobra é que é parcelado.
 // Busca do cliente por código, nome ou CPF/CNPJ. Só o financeiro.
 // API: /api/hc/recebimento-titulos (services/hcRecebimentoTitulos.js)
 // ============================================================================
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MagnifyingGlass, Spinner, CheckCircle, HandCoins, ArrowsClockwise, UserCircle, X, CalendarBlank, Scissors } from '@phosphor-icons/react';
+import { MagnifyingGlass, Spinner, CheckCircle, HandCoins, ArrowsClockwise, UserCircle, X, CalendarBlank, Scissors, PencilSimpleLine } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import { apiJson } from '../utils/apiAuth';
 
@@ -85,7 +90,7 @@ export default function HcRecebimentoTitulo() {
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState(null);
-  const [modo, setModo] = useState('receber'); // receber | reparcelar | abater
+  const [modo, setModo] = useState('receber'); // receber | reparcelar | reajustar | abater
   const [sel, setSel] = useState({}); // chave → valor a receber (texto)
   // receber
   const [usoSaldo, setUsoSaldo] = useState({}); // `${tipo}-${empresa}` → valor (texto)
@@ -109,6 +114,11 @@ export default function HcRecebimentoTitulo() {
   const [parcelas, setParcelas] = useState([]);
   const [empresaAcordo, setEmpresaAcordo] = useState('');
   const [obsAcordo, setObsAcordo] = useState('');
+  // entrada do reparcelar / reajustar e motivo do reajuste (Yago, 17/12/2026)
+  const ENTRADA_VAZIA = { ativa: false, tipo: 'pix', valor: '', data: hojeISO(), nsu: '', autorizacao: '', bandeira: '', saldo: '', caixaId: '' };
+  const [entrada, setEntrada] = useState(ENTRADA_VAZIA);
+  const [motivoReaj, setMotivoReaj] = useState('');
+  const [reajuste, setReajuste] = useState(null);
   // abater
   const [pedindoMotivo, setPedindoMotivo] = useState(false);
   const [motivo, setMotivo] = useState('');
@@ -150,6 +160,8 @@ export default function HcRecebimentoTitulo() {
     setAcordoEditado(false);
     setEmpresaAcordo('');
     setObsAcordo('');
+    setEntrada(ENTRADA_VAZIA);
+    setMotivoReaj('');
   };
 
   const carregar = async (code, manterResultado = false) => {
@@ -160,6 +172,7 @@ export default function HcRecebimentoTitulo() {
     if (!manterResultado) {
       setResultado(null);
       setAcordo(null);
+      setReajuste(null);
     }
     try {
       const j = await apiJson(`${API}/cliente/${Number(code)}`);
@@ -212,6 +225,11 @@ export default function HcRecebimentoTitulo() {
 
   const marcar = (t) =>
     setSel((s) => {
+      // reajustar: um título por vez, e só os faturados no HeadCoach
+      if (modo === 'reajustar') {
+        if (t.fonte === 'totvs') return s;
+        return s[chave(t)] != null ? {} : { [chave(t)]: txt(t.saldoAberto) };
+      }
       const n = { ...s };
       if (n[chave(t)] != null) delete n[chave(t)];
       else n[chave(t)] = txt(t.saldoAberto);
@@ -286,12 +304,38 @@ export default function HcRecebimentoTitulo() {
     }
   };
 
-  // ── reparcelar ──
+  // ── reparcelar / reajustar ──
   const totalReneg = r2(marcados.reduce((s, t) => s + t.saldoAberto, 0));
   const empresasMarcadas = [...new Set(marcados.map((t) => t.branchCode))];
+  const vEntrada = entrada.ativa ? r2(num(entrada.valor)) : 0;
+  const baseParcelar = r2(Math.max(0, totalReneg - vEntrada)); // o que sobra depois da entrada
   useEffect(() => {
-    if (!acordoEditado) setValorAcordo(totalReneg ? txt(totalReneg) : '');
-  }, [totalReneg, acordoEditado]);
+    if (!acordoEditado || modo === 'reajustar') setValorAcordo(baseParcelar ? txt(baseParcelar) : '');
+  }, [baseParcelar, acordoEditado, modo]);
+  const entradaPayload = () => {
+    if (!entrada.ativa || !(vEntrada > 0)) return null;
+    const e = { tipo: entrada.tipo, valor: vEntrada, data: entrada.data };
+    if (entrada.tipo === 'pix') e.nsu = entrada.nsu.trim() || null;
+    if (entrada.tipo === 'cartao') Object.assign(e, { nsu: entrada.nsu.trim(), autorizacao: entrada.autorizacao.trim(), bandeira: entrada.bandeira.trim() || null });
+    if (entrada.tipo === 'dinheiro') e.caixaId = Number(entrada.caixaId);
+    if (entrada.tipo === 'saldo') {
+      const [tipo, empresa] = entrada.saldo.split('-');
+      Object.assign(e, { tipo, empresa: Number(empresa) });
+    }
+    return e;
+  };
+  const NOME_ENTRADA = { pix: 'Pix', cartao: 'Cartão de crédito', dinheiro: 'Dinheiro', saldo: 'CREDEV/adiantamento' };
+  const erroEntrada = () => {
+    if (!entrada.ativa) return null;
+    if (!(vEntrada > 0)) return 'Digite o valor da entrada.';
+    if (vEntrada >= totalReneg - 0.009) return 'A entrada cobre todo o valor: use o Receber.';
+    if (!entrada.data || entrada.data > hojeISO()) return 'Data da entrada inválida (não pode ser no futuro).';
+    if (entrada.tipo === 'cartao' && (!entrada.nsu.trim() || !entrada.autorizacao.trim())) return 'Na entrada em cartão informe o NSU e a autorização.';
+    if (entrada.tipo === 'dinheiro' && !entrada.caixaId) return 'Escolha o caixa onde entra o dinheiro da entrada.';
+    if (entrada.tipo === 'saldo' && !entrada.saldo) return 'Escolha o saldo de CREDEV/adiantamento da entrada.';
+    return null;
+  };
+  const textoEntrada = () => (entrada.ativa && vEntrada > 0 ? `\nEntrada: ${NOME_ENTRADA[entrada.tipo]} ${brl(vEntrada)} pago em ${dataBR(entrada.data)}` : '');
   useEffect(() => {
     const v = num(valorAcordo);
     setParcelas(v > 0 && nParcelas > 0 && primeiroVenc ? dividir(v, nParcelas, primeiroVenc) : []);
@@ -303,18 +347,20 @@ export default function HcRecebimentoTitulo() {
     }
   }, [empresasMarcadas.join(','), empresaAcordo]); // eslint-disable-line react-hooks/exhaustive-deps
   const vAcordo = r2(num(valorAcordo));
-  const difAcordo = r2(vAcordo - totalReneg);
+  const difAcordo = r2(vAcordo - baseParcelar);
   const somaParcelas = r2(parcelas.reduce((s, p) => s + num(p.valor), 0));
   const parcelasOk = parcelas.length > 0 && Math.abs(somaParcelas - vAcordo) < 0.01 && parcelas.every((p) => p.vencimento >= hojeISO() && num(p.valor) > 0);
   const setParcela = (i, campo, v) => setParcelas((ps) => ps.map((p, j) => (j === i ? { ...p, [campo]: v } : p)));
 
   const reparcelar = async () => {
     if (!dados || !marcados.length) return setErro('Marque os títulos a reparcelar.');
+    const eE = erroEntrada();
+    if (eE) return setErro(eE);
     if (!(vAcordo > 0)) return setErro('Digite o valor do reparcelamento.');
     if (!parcelasOk) return setErro(`Confira as parcelas: a soma (${brl(somaParcelas)}) tem de ser igual ao valor do reparcelamento (${brl(vAcordo)}) e nenhuma pode vencer antes de hoje.`);
     const ajuste = difAcordo > 0 ? `\nJuros: ${brl(difAcordo)}` : difAcordo < 0 ? `\nDesconto: ${brl(-difAcordo)}` : '';
     const ok = window.confirm(
-      `Reparcelar ${marcados.length} título(s) de ${dados.cliente?.fantasia || dados.cliente?.nome || dados.cliente?.code}?\n\nTítulos: ${brl(totalReneg)}\nReparcelamento: ${brl(vAcordo)}${ajuste}\n\n${parcelas.map((p, i) => `${i + 1}ª ${dataBR(p.vencimento)} · ${brl(num(p.valor))}`).join('\n')}\n\nOs títulos antigos ficam RENEGOCIADO e os boletos deles são cancelados.`,
+      `Reparcelar ${marcados.length} título(s) de ${dados.cliente?.fantasia || dados.cliente?.nome || dados.cliente?.code}?\n\nTítulos: ${brl(totalReneg)}${textoEntrada()}\nReparcelamento: ${brl(vAcordo)}${ajuste}\n\n${parcelas.map((p, i) => `${i + 1}ª ${dataBR(p.vencimento)} · ${brl(num(p.valor))}`).join('\n')}\n\n${vEntrada > 0 ? 'A entrada é recebida primeiro (Pix e cartão vão para a Conciliação). ' : ''}Os títulos antigos ficam RENEGOCIADO e os boletos deles são cancelados.`,
     );
     if (!ok) return;
     setEnviando(true);
@@ -330,9 +376,48 @@ export default function HcRecebimentoTitulo() {
           parcelas: parcelas.map((p) => ({ vencimento: p.vencimento, valor: num(p.valor) })),
           empresa: Number(empresaAcordo) || null,
           observacao: obsAcordo.trim() || null,
+          entrada: entradaPayload(),
         },
       });
       setAcordo(j.data);
+      setResultado(null);
+      setAbatimento(null);
+      setReajuste(null);
+      await carregar(dados.cliente.code, true);
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const reajustar = async () => {
+    const t = marcados[0];
+    if (!dados || !t) return setErro('Marque o título a reajustar.');
+    const eE = erroEntrada();
+    if (eE) return setErro(eE);
+    if (motivoReaj.trim().length < 3) return setErro('Digite o motivo do reajuste.');
+    if (!parcelasOk) return setErro(`Confira as parcelas: a soma (${brl(somaParcelas)}) tem de ser igual a ${brl(baseParcelar)} e nenhuma pode vencer antes de hoje.`);
+    const ok = window.confirm(
+      `Reajustar a fatura ${t.branchCode}/${t.receivableCode}-${t.installmentCode} de ${dados.cliente?.fantasia || dados.cliente?.nome || dados.cliente?.code}?\n\nHoje: ${brl(t.saldoAberto)} venc. ${dataBR(t.expiredDate)}${textoEntrada()}\n\n${parcelas.map((p, i) => `${i + 1}ª ${dataBR(p.vencimento)} · ${brl(num(p.valor))}`).join('\n')}\n\nMotivo: ${motivoReaj.trim()}\n\nA fatura continua a mesma (sem juros nem desconto) e o boleto da parcela original é cancelado.`,
+    );
+    if (!ok) return;
+    setEnviando(true);
+    setErro(null);
+    try {
+      const j = await apiJson(`${API}/reajustar`, {
+        method: 'POST',
+        timeoutMs: 300000,
+        body: {
+          cliente: dados.cliente.code,
+          titulo: { empresa: t.branchCode, fatura: t.receivableCode, parcela: t.installmentCode },
+          parcelas: parcelas.map((p) => ({ vencimento: p.vencimento, valor: num(p.valor) })),
+          entrada: entradaPayload(),
+          motivo: motivoReaj.trim(),
+        },
+      });
+      setReajuste(j.data);
+      setAcordo(null);
       setResultado(null);
       setAbatimento(null);
       await carregar(dados.cliente.code, true);
@@ -456,9 +541,34 @@ export default function HcRecebimentoTitulo() {
             {Number(acordo.desconto) > 0 && <>Desconto {brl(acordo.desconto)} · </>}
             Renegociados: {acordo.titulos.join(', ')} · Parcelas: {acordo.parcelas.map((p) => `${p.parcela}ª ${dataBR(p.vencimento)} ${brl(p.valor)}`).join(' · ')}
           </p>
+          {acordo.entrada && (
+            <p className="mt-0.5 text-xs">
+              Entrada recebida ({acordo.entrada.op}): {acordo.entrada.forma} {brl(acordo.entrada.valor)} em {dataBR(acordo.entrada.data)}
+            </p>
+          )}
           <p className="mt-0.5 text-xs">
             Boletos antigos cancelados: <b>{acordo.boletos?.cancelados || 0}</b>
             {acordo.boletos?.erros?.length > 0 && <span className="text-rose-700"> · não cancelados: {acordo.boletos.erros.join('; ')}</span>}
+          </p>
+        </div>
+      )}
+
+      {reajuste && (
+        <div data-reajuste className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900 ring-1 ring-sky-200">
+          <div className="flex items-center gap-1.5 font-bold">
+            <CheckCircle size={16} weight="bold" /> Fatura {reajuste.titulo} reajustada: era {brl(reajuste.valorAntes)} venc. {dataBR(reajuste.vencimentoAntes)} → {reajuste.parcelas.length}x
+          </div>
+          <p className="mt-0.5 text-xs">
+            {reajuste.entrada && (
+              <>
+                Entrada ({reajuste.entrada.op}): {reajuste.entrada.forma} {brl(reajuste.entrada.valor)} em {dataBR(reajuste.entrada.data)}, quitou a parcela {reajuste.entrada.parcela} ·{' '}
+              </>
+            )}
+            Parcelas: {reajuste.parcelas.map((p) => `${p.parcela}ª ${dataBR(p.vencimento)} ${brl(p.valor)}`).join(' · ')} · Motivo: {reajuste.motivo}
+          </p>
+          <p className="mt-0.5 text-xs">
+            Boleto da parcela original cancelado: <b>{reajuste.boletos?.cancelados || 0}</b>
+            {reajuste.boletos?.erros?.length > 0 && <span className="text-rose-700"> · não cancelado: {reajuste.boletos.erros.join('; ')}</span>}
           </p>
         </div>
       )}
@@ -533,6 +643,7 @@ export default function HcRecebimentoTitulo() {
             {[
               ['receber', 'Receber', HandCoins],
               ['reparcelar', 'Reparcelar', ArrowsClockwise],
+              ['reajustar', 'Reajustar fatura', PencilSimpleLine],
               ['abater', 'Abater', Scissors],
             ].map(([k, rotulo, Icone]) => (
               <button
@@ -567,7 +678,7 @@ export default function HcRecebimentoTitulo() {
                   <thead className="bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
                     <tr>
                       <th className="w-8 px-2 py-2 text-center">
-                        <input type="checkbox" className="mb-0 h-4 w-4 p-0" checked={todosMarcados} onChange={marcarTodos} disabled={!titulos.length} title="Selecionar todos" aria-label="Selecionar todos" />
+                        {modo !== 'reajustar' && <input type="checkbox" className="mb-0 h-4 w-4 p-0" checked={todosMarcados} onChange={marcarTodos} disabled={!titulos.length} title="Selecionar todos" aria-label="Selecionar todos" />}
                       </th>
                       <th className="px-2 py-2">Título</th>
                       <th className="px-2 py-2">Emissão</th>
@@ -590,10 +701,16 @@ export default function HcRecebimentoTitulo() {
                       const k = chave(t);
                       const marcado = sel[k] != null;
                       const atraso = diasAtraso(t.expiredDate);
+                      const bloqueado = modo === 'reajustar' && t.fonte === 'totvs';
                       return (
-                        <tr key={k} onClick={(e) => e.target.tagName !== 'INPUT' && marcar(t)} className={`cursor-pointer ${marcado ? 'bg-indigo-50/70' : 'hover:bg-gray-50'}`}>
+                        <tr
+                          key={k}
+                          onClick={(e) => e.target.tagName !== 'INPUT' && marcar(t)}
+                          title={bloqueado ? 'Título do TOTVS: para refazer, use o Reparcelar' : undefined}
+                          className={bloqueado ? 'cursor-not-allowed opacity-40' : `cursor-pointer ${marcado ? 'bg-indigo-50/70' : 'hover:bg-gray-50'}`}
+                        >
                           <td className="px-2 py-1.5 text-center">
-                            <input type="checkbox" className="mb-0 h-4 w-4 p-0" checked={marcado} onChange={() => marcar(t)} />
+                            <input type={modo === 'reajustar' ? 'radio' : 'checkbox'} className="mb-0 h-4 w-4 p-0" checked={marcado} disabled={bloqueado} onChange={() => marcar(t)} />
                           </td>
                           <td className="px-2 py-1.5 font-semibold tabular-nums text-[#000638]">
                             {t.branchCode}/{t.receivableCode}-{t.installmentCode}
@@ -807,10 +924,79 @@ export default function HcRecebimentoTitulo() {
                 </div>
               </div>
             ) : (
-              <div className="space-y-3" data-painel-reparcelar>
+              <div className="space-y-3" data-painel-reparcelar={modo === 'reparcelar' ? '' : undefined} data-painel-reajustar={modo === 'reajustar' ? '' : undefined}>
                 <div className={`${card} space-y-2 p-3`}>
-                  <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">Reparcelamento</p>
-                  <Linha rotulo={`Títulos marcados (${marcados.length})`} valor={brl(totalReneg)} />
+                  <p className="text-xs font-bold uppercase tracking-wide text-[#000638]">{modo === 'reajustar' ? 'Reajustar fatura' : 'Reparcelamento'}</p>
+                  {modo === 'reajustar' && (
+                    <p className="text-[11px] leading-snug text-gray-500">
+                      Para faturamento que saiu errado: refaz as parcelas de <b>um</b> título do HeadCoach na mesma fatura, sem juros nem desconto. Não vira renegociação.
+                    </p>
+                  )}
+                  <Linha rotulo={modo === 'reajustar' ? 'Título marcado' : `Títulos marcados (${marcados.length})`} valor={brl(totalReneg)} />
+                  {/* entrada: pagamento que o cliente já fez (ex.: Pix do começo do mês) */}
+                  <div data-entrada className="rounded-lg bg-gray-50 p-2 ring-1 ring-gray-200">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#000638]">
+                      <input type="checkbox" className="mb-0 h-4 w-4 p-0" checked={entrada.ativa} disabled={!marcados.length} onChange={(e) => setEntrada((x) => ({ ...x, ativa: e.target.checked }))} />
+                      Com entrada (pagamento que o cliente já fez)
+                    </label>
+                    {entrada.ativa && (
+                      <div className="mt-2 space-y-1.5">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div>
+                            <label className={labelCls}>Forma</label>
+                            <select value={entrada.tipo} onChange={(e) => setEntrada((x) => ({ ...x, tipo: e.target.value }))} className={inputSm}>
+                              <option value="pix">Pix</option>
+                              <option value="cartao">Cartão de crédito</option>
+                              <option value="dinheiro">Dinheiro</option>
+                              {dados.saldos.length > 0 && <option value="saldo">CREDEV / adiantamento</option>}
+                            </select>
+                          </div>
+                          <div>
+                            <label className={labelCls}>Valor</label>
+                            <input value={entrada.valor} onChange={(e) => setEntrada((x) => ({ ...x, valor: e.target.value }))} inputMode="decimal" placeholder="0,00" className={inputSm} />
+                          </div>
+                        </div>
+                        <div>
+                          <label className={labelCls}>Data em que foi pago</label>
+                          <input type="date" value={entrada.data} max={hojeISO()} onChange={(e) => setEntrada((x) => ({ ...x, data: e.target.value }))} className={inputSm} />
+                        </div>
+                        {entrada.tipo === 'pix' && <input value={entrada.nsu} onChange={(e) => setEntrada((x) => ({ ...x, nsu: e.target.value }))} placeholder="Identificador do Pix (opcional)" className={inputSm} />}
+                        {entrada.tipo === 'cartao' && (
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <input value={entrada.nsu} onChange={(e) => setEntrada((x) => ({ ...x, nsu: e.target.value }))} placeholder="NSU *" className={inputSm} />
+                            <input value={entrada.autorizacao} onChange={(e) => setEntrada((x) => ({ ...x, autorizacao: e.target.value }))} placeholder="Autorização *" className={inputSm} />
+                            <input value={entrada.bandeira} onChange={(e) => setEntrada((x) => ({ ...x, bandeira: e.target.value }))} placeholder="Bandeira" className={inputSm} />
+                          </div>
+                        )}
+                        {entrada.tipo === 'dinheiro' && (
+                          <select value={entrada.caixaId} onChange={(e) => setEntrada((x) => ({ ...x, caixaId: e.target.value }))} className={inputSm}>
+                            <option value="">Escolha o caixa aberto…</option>
+                            {dados.caixas.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.empresa} · {c.empresaNome} (caixa de {dataBR(c.dataCaixa)})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {entrada.tipo === 'saldo' && (
+                          <select value={entrada.saldo} onChange={(e) => setEntrada((x) => ({ ...x, saldo: e.target.value }))} className={inputSm}>
+                            <option value="">Escolha o saldo…</option>
+                            {dados.saldos.map((s) => (
+                              <option key={`${s.tipo}-${s.empresa}`} value={`${s.tipo}-${s.empresa}`}>
+                                {NOME[s.tipo]} · empresa {s.empresa} · saldo {brl(s.saldo)}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <p className="text-[10.5px] leading-snug text-gray-500">
+                          A entrada é recebida primeiro, na data informada{entrada.tipo === 'pix' || entrada.tipo === 'cartao' ? ', e vai para a Conciliação' : ''}. O que sobra ({brl(baseParcelar)}) é que vira as parcelas.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  {modo === 'reajustar' ? (
+                    <Linha rotulo="A parcelar" valor={brl(baseParcelar)} cls="text-[#000638]" />
+                  ) : (
                   <div>
                     <label className={labelCls}>Valor do reparcelamento</label>
                     <input
@@ -829,12 +1015,13 @@ export default function HcRecebimentoTitulo() {
                         {difAcordo > 0.009 ? `Juros de ${brl(difAcordo)}` : difAcordo < -0.009 ? `Desconto de ${brl(-difAcordo)}` : 'Sem juros nem desconto'}
                         {acordoEditado && Math.abs(difAcordo) > 0.009 && (
                           <button type="button" onClick={() => setAcordoEditado(false)} className="ml-2 font-normal text-[#000638] underline">
-                            voltar para {brl(totalReneg)}
+                            voltar para {brl(baseParcelar)}
                           </button>
                         )}
                       </p>
                     )}
                   </div>
+                  )}
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className={labelCls}>Parcelas</label>
@@ -851,7 +1038,7 @@ export default function HcRecebimentoTitulo() {
                       <input type="date" value={primeiroVenc} min={hojeISO()} onChange={(e) => setPrimeiroVenc(e.target.value)} className={inputCls} />
                     </div>
                   </div>
-                  {empresasMarcadas.length > 1 && (
+                  {modo === 'reparcelar' && empresasMarcadas.length > 1 && (
                     <div>
                       <label className={labelCls}>Empresa do acordo</label>
                       <select value={empresaAcordo} onChange={(e) => setEmpresaAcordo(e.target.value)} className={inputCls}>
@@ -885,16 +1072,33 @@ export default function HcRecebimentoTitulo() {
                   </div>
                 )}
 
-                <div className={`${card} space-y-2 p-3`}>
-                  <div>
-                    <label className={labelCls}>Observação</label>
-                    <input value={obsAcordo} onChange={(e) => setObsAcordo(e.target.value)} placeholder="ex.: acordo pelo WhatsApp" className={inputSm} />
+                {modo === 'reajustar' ? (
+                  <div className={`${card} space-y-2 p-3`}>
+                    <div>
+                      <label className={labelCls}>Motivo do reajuste *</label>
+                      <input value={motivoReaj} onChange={(e) => setMotivoReaj(e.target.value)} maxLength={200} placeholder="ex.: faturado à vista, era em 4x" className={inputSm} />
+                    </div>
+                    <p className="text-[11px] leading-snug text-gray-500">
+                      A fatura continua a mesma: {entrada.ativa ? 'a parcela fica com o valor da entrada e é quitada por ela, e as parcelas novas entram em seguida' : 'a parcela marcada vira a 1ª parcela nova e as outras entram em seguida'}. O boleto da parcela original é cancelado.
+                    </p>
+                    <button type="button" onClick={reajustar} disabled={enviando || marcados.length !== 1 || !parcelasOk || motivoReaj.trim().length < 3} className={`${btnPri} h-10 w-full`}>
+                      {enviando ? <Spinner size={15} className="animate-spin" /> : <PencilSimpleLine size={16} weight="bold" />} REAJUSTAR FATURA
+                    </button>
                   </div>
-                  <p className="text-[11px] leading-snug text-gray-500">Os títulos marcados ficam <b className="text-violet-700">RENEGOCIADO</b>, os boletos deles são cancelados e as parcelas novas entram em aberto numa fatura nova.</p>
-                  <button type="button" onClick={reparcelar} disabled={enviando || !marcados.length || !parcelasOk} className={`${btnPri} h-10 w-full`}>
-                    {enviando ? <Spinner size={15} className="animate-spin" /> : <ArrowsClockwise size={16} weight="bold" />} REPARCELAR
-                  </button>
-                </div>
+                ) : (
+                  <div className={`${card} space-y-2 p-3`}>
+                    <div>
+                      <label className={labelCls}>Observação</label>
+                      <input value={obsAcordo} onChange={(e) => setObsAcordo(e.target.value)} placeholder="ex.: acordo pelo WhatsApp" className={inputSm} />
+                    </div>
+                    <p className="text-[11px] leading-snug text-gray-500">
+                      {entrada.ativa && vEntrada > 0 ? 'A entrada é recebida primeiro. ' : ''}Os títulos marcados ficam <b className="text-violet-700">RENEGOCIADO</b>, os boletos deles são cancelados e as parcelas novas entram em aberto numa fatura nova.
+                    </p>
+                    <button type="button" onClick={reparcelar} disabled={enviando || !marcados.length || !parcelasOk} className={`${btnPri} h-10 w-full`}>
+                      {enviando ? <Spinner size={15} className="animate-spin" /> : <ArrowsClockwise size={16} weight="bold" />} REPARCELAR
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
