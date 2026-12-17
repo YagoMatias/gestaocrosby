@@ -19,7 +19,7 @@ import { useAuth } from '../components/AuthContext';
 import { useSetoresUsuario } from '../hooks/useSetoresUsuario';
 import { supabase } from '../lib/supabase';
 import ClientePerfilModal from '../components/ClientePerfilModal';
-import AnexosDocumentosCliente, { enviarDocumentosCliente, resumoDocumentos } from '../components/credito/AnexosDocumentosCliente';
+import AnexosDocumentosCliente, { enviarDocumentosCliente, resumoDocumentos, NotaCompraCampo, NOTA_COMPRA_VAZIA, erroNotaCompra, textoNotaCompra } from '../components/credito/AnexosDocumentosCliente';
 import { TotvsURL } from '../config/constants';
 import { apiJson } from '../utils/apiAuth';
 
@@ -619,6 +619,7 @@ export default function AnaliseCreditoMultimarcas() {
   const [valorPedido, setValorPedido] = useState(''); // pedido a faturar agora
   const [obsPedido, setObsPedido] = useState(''); // observação do vendedor (Yago, 15/12/2026)
   const [docsPedido, setDocsPedido] = useState([]); // [{ file, categoria }] anexos do pedido (Yago, 17/12/2026)
+  const [notaCompra, setNotaCompra] = useState(NOTA_COMPRA_VAZIA); // tem nota de compra? quanto? (João, 17/12/2026)
   const [infoPedido, setInfoPedido] = useState(null); // situação do cliente (limite, em aberto, disponível)
   const [enviando, setEnviando] = useState(false);
   const [novoAberto, setNovoAberto] = useState(false);
@@ -739,11 +740,16 @@ export default function AnaliseCreditoMultimarcas() {
   };
 
   // anexos são do pedido aberto: trocar de cliente (ou fechar) limpa
-  useEffect(() => setDocsPedido([]), [modalPedir?.code]);
+  useEffect(() => {
+    setDocsPedido([]);
+    setNotaCompra(NOTA_COMPRA_VAZIA);
+  }, [modalPedir?.code]);
 
   const enviarPedido = async () => {
     const c = modalPedir;
     if (!calcPedido) return setErro('Informe quanto precisa de aumento (0 para o financeiro analisar).');
+    const eNota = erroNotaCompra(notaCompra);
+    if (eNota) return setErro(eNota);
     setEnviando(true);
     try {
       // documentos primeiro (vão para a aba Documentos do perfil do cliente); se algum falhar, o pedido não sai
@@ -755,7 +761,7 @@ export default function AnaliseCreditoMultimarcas() {
         body: {
           customerCode: c.code,
           requestedLimit: calcPedido.aumento > 0 ? calcPedido.novoLimite : null,
-          notes: [calcPedido.aumento > 0 ? `Aumento pedido: ${fmtBRL(calcPedido.aumento)}.` : 'Sem valor: o financeiro analisa e define o limite.', obsPedido.trim() ? `Observação: ${obsPedido.trim()}` : null, resumoDocs].filter(Boolean).join(' ').slice(0, 1000),
+          notes: [calcPedido.aumento > 0 ? `Aumento pedido: ${fmtBRL(calcPedido.aumento)}.` : 'Sem valor: o financeiro analisa e define o limite.', obsPedido.trim() ? `Observação: ${obsPedido.trim()}` : null, textoNotaCompra(notaCompra), resumoDocs].filter(Boolean).join(' ').slice(0, 1000),
           requestedByName: nomeUsuario,
         },
       });
@@ -1143,7 +1149,10 @@ export default function AnaliseCreditoMultimarcas() {
             <textarea data-obs-pedido value={obsPedido} onChange={(e) => setObsPedido(e.target.value.slice(0, 500))} rows={3} className={inputCls} placeholder="Ex.: cliente pagou R$ 2.000 no pix e o restante vai ser boleto" />
             {/* documentos do cliente (nota fiscal, comprovantes...): vários, cada um com o tipo */}
             <div className="mt-3">
-              <AnexosDocumentosCliente value={docsPedido} onChange={setDocsPedido} disabled={enviando} />
+              <NotaCompraCampo value={notaCompra} onChange={setNotaCompra} disabled={enviando} />
+              <div className="mt-2">
+                <AnexosDocumentosCliente value={docsPedido} onChange={setDocsPedido} disabled={enviando} />
+              </div>
             </div>
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" onClick={() => setModalPedir(null)} className={btnPeq}>

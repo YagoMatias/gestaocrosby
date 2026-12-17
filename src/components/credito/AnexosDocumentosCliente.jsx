@@ -49,6 +49,54 @@ export async function enviarDocumentosCliente(personCode, anexos, userId) {
 export const resumoDocumentos = (anexos) =>
   anexos?.length ? `Documentos anexados (${anexos.length}): ${anexos.map((a) => `${NOME_CATEGORIA[a.categoria] || a.categoria} (${a.file.name})`).join(', ')}.` : '';
 
+// ── NOTA DE COMPRA (João, 17/12/2026): o vendedor diz se o cliente tem nota de compra de
+// outros fornecedores e o total; pesa na análise. Obrigatório responder Sim/Não.
+export const NOTA_COMPRA_VAZIA = { tem: null, valor: '' };
+const numBR = (v) => {
+  const s = String(v ?? '').trim();
+  if (!s) return 0;
+  return Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) || 0;
+};
+const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+export const erroNotaCompra = (v) => {
+  if (v?.tem == null) return 'Diga se o cliente tem nota de compra (Sim ou Não).';
+  if (v.tem && !(numBR(v.valor) > 0)) return 'Informe o valor total das notas de compra.';
+  return null;
+};
+export const textoNotaCompra = (v) => (v?.tem == null ? '' : v.tem ? `Nota de compra: SIM, total ${brl(numBR(v.valor))}.` : 'Nota de compra: NÃO.');
+
+export function NotaCompraCampo({ value = NOTA_COMPRA_VAZIA, onChange, disabled = false }) {
+  const botao = (sim) => `h-8 flex-1 rounded-md text-xs font-bold ring-1 transition ${value.tem === sim ? (sim ? 'bg-emerald-600 text-white ring-emerald-600' : 'bg-gray-700 text-white ring-gray-700') : 'bg-white text-gray-600 ring-gray-300 hover:bg-gray-50'}`;
+  return (
+    <div data-nota-compra className="rounded-lg border border-gray-200 p-2.5">
+      <span className="text-[10.5px] font-semibold uppercase tracking-wide text-gray-500">Tem nota de compra de outros fornecedores? *</span>
+      <div className="mt-1.5 flex gap-1.5">
+        <button type="button" disabled={disabled} className={botao(true)} onClick={() => onChange({ ...value, tem: true })}>
+          Sim
+        </button>
+        <button type="button" disabled={disabled} className={botao(false)} onClick={() => onChange({ tem: false, valor: '' })}>
+          Não
+        </button>
+      </div>
+      {value.tem && (
+        <label className="mt-2 block text-[11px] font-semibold text-gray-600">
+          Valor total das notas de compra (R$)
+          <input
+            data-valor-nota-compra
+            value={value.valor}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...value, valor: e.target.value.replace(/[^\d.,]/g, '') })}
+            inputMode="decimal"
+            placeholder="ex.: 8.500,00"
+            className="mt-1 block h-8 w-full rounded-md border border-gray-300 bg-white px-2 text-sm"
+          />
+          <span className="mt-0.5 block font-normal text-gray-400">Some as notas e anexe-as abaixo (o XML é o melhor; PDF ou foto também servem).</span>
+        </label>
+      )}
+    </div>
+  );
+}
+
 /**
  * @param {object} p
  * @param {{file: File, categoria: string}[]} p.value
