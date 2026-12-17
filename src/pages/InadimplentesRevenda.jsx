@@ -10,6 +10,7 @@ import FiltroClientes from '../components/filters/FiltroClientes';
 import FiltroRepresentantes from '../components/filters/FiltroRepresentantes';
 import useApiClient from '../hooks/useApiClient';
 import { apiJson } from '../utils/apiAuth';
+import AnexosDocumentosCliente, { enviarDocumentosCliente, resumoDocumentos } from '../components/credito/AnexosDocumentosCliente';
 import { useAuth } from '../components/AuthContext';
 import useClassificacoesInadimplentes from '../hooks/useClassificacoesInadimplentes';
 import { supabase, supabaseAdmin } from '../lib/supabase';
@@ -1803,11 +1804,13 @@ Crosby`;
     if (!String(p.limite || '').trim()) return avisar('error', 'Informe o limite pedido.');
     setEnviandoPedido(true);
     try {
+      // documentos do cliente primeiro (Yago, 17/12/2026); se algum falhar, o pedido não sai
+      await enviarDocumentosCliente(p.cliente.code, p.anexos || [], user?.id);
       await apiJson(`/api/hc-cr/revenda/clientes/${p.cliente.code}/aumento-limite`, {
         method: 'POST',
         body: {
           limitePedido: p.limite,
-          motivo: p.motivo.trim(),
+          motivo: [p.motivo.trim(), resumoDocumentos(p.anexos)].filter(Boolean).join(' ').slice(0, 1000),
           parcelaAdiantada: !!p.parcela,
           valorParcela: p.parcela ? Number(String(p.valorParcela || '').replace(/\./g, '').replace(',', '.')) || 0 : 0,
         },
@@ -3724,6 +3727,7 @@ Crosby`;
                       className="mt-1 block w-full rounded border px-2 py-1.5 text-sm"
                     />
                   </label>
+                  <AnexosDocumentosCliente value={pedidoLimite.anexos || []} onChange={(anexos) => setPedidoLimite({ ...pedidoLimite, anexos })} disabled={enviandoPedido} />
                   <div className="flex justify-end gap-2">
                     <button type="button" onClick={() => setPedidoLimite(null)} className="rounded px-3 py-1.5 text-xs font-semibold text-gray-600 ring-1 ring-gray-300">
                       Cancelar
