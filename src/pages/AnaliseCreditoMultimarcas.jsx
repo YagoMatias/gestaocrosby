@@ -190,6 +190,21 @@ const CATEGORIAS_DOC = [
   ['nf_outros_fornecedores', 'Outras notas de compra'],
   ['declaracao_fiador', 'Declaração de fiador'],
 ];
+// documentos no pedido de análise / aumento de limite (Yago, 17/12/2026): as mesmas
+// categorias da aba Documentos do perfil do cliente (ClientePerfilModal), para aparecerem lá
+const CATEGORIAS_PEDIDO = [
+  ['notas_fiscais', 'Nota fiscal'],
+  ['nf_outros_fornecedores', 'NF de outros fornecedores'],
+  ['cartao_cnpj', 'Cartão CNPJ'],
+  ['comprovante_endereco', 'Comprovante de endereço'],
+  ['rg_cpf_socios', 'RG e CPF dos sócios'],
+  ['comprovante_qsa', 'Comprovante QSA'],
+  ['google_maps', 'Google Maps da loja'],
+  ['score_cnpj', 'Score SPC/Serasa CNPJ'],
+  ['score_socios', 'Score SPC/Serasa sócios'],
+  ['declaracao_fiador', 'Declaração resp. e fiador'],
+  ['doc_retirada_rastreio', 'Doc. retirada / rastreio / taxista'],
+];
 const NOVO_VAZIO = { cnpj: '', razaoSocial: '', fantasia: '', telefone: '', email: '', cep: '', logradouro: '', numero: '', complemento: '', bairro: '', cidade: '', uf: '', instagram: '', limite: '' };
 
 async function enviarDocumento(personCode, file, categoria, userId) {
@@ -604,6 +619,7 @@ export default function AnaliseCreditoMultimarcas() {
   const [modalPedir, setModalPedir] = useState(null);
   const [valorPedido, setValorPedido] = useState(''); // pedido a faturar agora
   const [obsPedido, setObsPedido] = useState(''); // observação do vendedor (Yago, 15/12/2026)
+  const [docsPedido, setDocsPedido] = useState([]); // [{ file, categoria }] anexos do pedido (Yago, 17/12/2026)
   const [infoPedido, setInfoPedido] = useState(null); // situação do cliente (limite, em aberto, disponível)
   const [enviando, setEnviando] = useState(false);
   const [novoAberto, setNovoAberto] = useState(false);
@@ -722,25 +738,33 @@ export default function AnaliseCreditoMultimarcas() {
     }
   };
 
+  // anexos são do pedido aberto: trocar de cliente (ou fechar) limpa
+  useEffect(() => setDocsPedido([]), [modalPedir?.code]);
+
   const enviarPedido = async () => {
     const c = modalPedir;
     if (!calcPedido) return setErro('Informe quanto precisa de aumento (0 para o financeiro analisar).');
     setEnviando(true);
     try {
+      // documentos primeiro (vão para a aba Documentos do perfil do cliente); se algum falhar, o pedido não sai
+      for (const d of docsPedido) await enviarDocumento(c.code, d.file, d.categoria, user?.id);
+      const nomeCat = Object.fromEntries(CATEGORIAS_PEDIDO);
+      const resumoDocs = docsPedido.length ? `Documentos anexados (${docsPedido.length}): ${docsPedido.map((d) => `${nomeCat[d.categoria] || d.categoria} (${d.file.name})`).join(', ')}.` : null;
       // pela API: grava o pedido e avisa o agente de crédito
       await apiJson('/api/hc/analise-credito/pedidos', {
         method: 'POST',
         body: {
           customerCode: c.code,
           requestedLimit: calcPedido.aumento > 0 ? calcPedido.novoLimite : null,
-          notes: [calcPedido.aumento > 0 ? `Aumento pedido: ${fmtBRL(calcPedido.aumento)}.` : 'Sem valor: o financeiro analisa e define o limite.', obsPedido.trim() ? `Observação: ${obsPedido.trim()}` : null].filter(Boolean).join(' '),
+          notes: [calcPedido.aumento > 0 ? `Aumento pedido: ${fmtBRL(calcPedido.aumento)}.` : 'Sem valor: o financeiro analisa e define o limite.', obsPedido.trim() ? `Observação: ${obsPedido.trim()}` : null, resumoDocs].filter(Boolean).join(' ').slice(0, 1000),
           requestedByName: nomeUsuario,
         },
       });
       setModalPedir(null);
       setValorPedido('');
       setObsPedido('');
-      setAviso(`Análise de ${c.nome} pedida. Ela aparece na aba Analisar.`);
+      setDocsPedido([]);
+      setAviso(`Análise de ${c.nome} pedida${docsPedido.length ? ` com ${docsPedido.length} documento(s)` : ''}. Ela aparece na aba Analisar.`);
       carregarJaPedidos();
     } catch (e) {
       setErro(`Erro ao pedir a análise: ${e.message}`);
@@ -1111,6 +1135,50 @@ export default function AnaliseCreditoMultimarcas() {
             )}
             <label className={`${labelCls} mt-3`}>Observação (opcional)</label>
             <textarea data-obs-pedido value={obsPedido} onChange={(e) => setObsPedido(e.target.value.slice(0, 500))} rows={3} className={inputCls} placeholder="Ex.: cliente pagou R$ 2.000 no pix e o restante vai ser boleto" />
+            {/* documentos do cliente (nota fiscal, comprovantes...): vários, cada um com o tipo */}
+            <div data-docs-pedido className="mt-3 rounded-lg border border-gray-200 p-2.5">
+              <div className="flex items-center justify-between">
+                <span className={`${labelCls} mb-0`}>Documentos (opcional)</span>
+                <label className={`${btnPeq} cursor-pointer`}>
+                  <FileText size={13} /> Anexar
+                  <input
+                    data-anexar-pedido
+                    type="file"
+                    multiple
+                    accept=".pdf,.xml,image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const novos = [...(e.target.files || [])].map((file) => ({ file, categoria: 'notas_fiscais' }));
+                      setDocsPedido((ds) => [...ds, ...novos].slice(0, 15));
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              {docsPedido.length === 0 ? (
+                <p className="mt-1 text-[11px] text-gray-400">Nota fiscal, comprovante ou outro documento do cliente. Dá para anexar mais de um e escolher o tipo de cada.</p>
+              ) : (
+                <ul className="mt-2 space-y-1.5">
+                  {docsPedido.map((d, i) => (
+                    <li key={`${d.file.name}-${i}`} className="grid grid-cols-[1fr_auto] items-center gap-1.5 sm:grid-cols-[1fr_190px_auto]">
+                      <span className="truncate text-xs text-gray-700" title={d.file.name}>
+                        {d.file.name}
+                      </span>
+                      <select value={d.categoria} onChange={(e) => setDocsPedido((ds) => ds.map((x, j) => (j === i ? { ...x, categoria: e.target.value } : x)))} className="col-span-2 h-8 rounded-md border border-gray-300 bg-white px-1.5 text-xs sm:col-span-1" aria-label={`Tipo do documento ${d.file.name}`}>
+                        {CATEGORIAS_PEDIDO.map(([k, n]) => (
+                          <option key={k} value={k}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" onClick={() => setDocsPedido((ds) => ds.filter((_, j) => j !== i))} className="row-start-1 col-start-2 text-gray-400 hover:text-rose-600 sm:row-auto sm:col-auto" aria-label={`Remover ${d.file.name}`}>
+                        <X size={14} weight="bold" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" onClick={() => setModalPedir(null)} className={btnPeq}>
                 Cancelar
