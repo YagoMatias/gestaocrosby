@@ -813,7 +813,9 @@ const PDVCrosby = () => {
       return undefined;
     }
     let vivo = true;
-    fetch(`${API_BASE_URL}/api/pdv-crosby/vouchers-cliente/${customer.code}?empresa=${branch}`)
+    // + voucher de campanha em % do CPF (18/12/2026): vem em `campanha` ({ pct, cashbackMaxPct, codigo, validoAte })
+    const cpfCli = String(customer.cpf || customer.cpfCnpj || '').replace(/\D/g, '');
+    fetch(`${API_BASE_URL}/api/pdv-crosby/vouchers-cliente/${customer.code}?empresa=${branch}${cpfCli.length === 11 ? `&cpf=${cpfCli}` : ''}`)
       .then((r) => r.json())
       .then((j) => {
         if (!vivo) return;
@@ -822,12 +824,12 @@ const PDVCrosby = () => {
         const rec = restaurarRef.current;
         if (rec?.voucher && String(rec.clienteCode) === String(customer.code)) {
           // venda em andamento recuperada: o voucher volta como estava
-          setVoucherUsar(!!rec.voucher.usar && v.total > 0);
+          setVoucherUsar(!!rec.voucher.usar && (v.total > 0 || !!v.campanha));
           voucherPerguntadoRef.current = String(customer.code);
           rec.voucher = null;
           return;
         }
-        if (!(v.total > 0)) {
+        if (!(v.total > 0) && !v.campanha) {
           setVoucherUsar(false);
           return;
         }
@@ -1332,7 +1334,10 @@ const PDVCrosby = () => {
     const troca = r2(itensTroca.reduce((s, i) => s + qtyOf(i) * precoDe(i).unit, 0));
     // Cashback consumível: limitado pelo saldo E pela regra venda >= 3x o uso
     const saldo = cashback?.balance || 0;
-    const maxPelaVenda = base / PDV_VAREJO_CONFIG.cashbackFatorMinimo;
+    // VOUCHER DE CAMPANHA em % (18/12/2026): pct% da compra; com ele o cashback usado é no máximo
+    // cashbackMaxPct% da compra (compra de 300 → até 30 de cashback + 60 do voucher)
+    const campanha = voucherUsar && itensVenda.length > 0 ? voucher?.campanha || null : null;
+    const maxPelaVenda = campanha ? Math.min(base / PDV_VAREJO_CONFIG.cashbackFatorMinimo, (base * campanha.cashbackMaxPct) / 100) : base / PDV_VAREJO_CONFIG.cashbackFatorMinimo;
     const cashbackDisponivel = Math.min(saldo, Math.floor(maxPelaVenda * 100) / 100);
     // uso PARCIAL: o valor digitado, sempre dentro do que a venda permite
     const pedido = String(cashbackValor).trim() === '' ? cashbackDisponivel : parseFloat(String(cashbackValor).replace(',', '.'));
@@ -1343,7 +1348,8 @@ const PDVCrosby = () => {
     // VOUCHER: desconto até o que sobra da venda depois do cashback (o resto fica no voucher)
     const voucherDisponivel = r2(Math.max(0, Math.min(Number(voucher?.total) || 0, base - cashbackAplicado)));
     const voucherAplicado = voucherUsar && itensVenda.length > 0 ? voucherDisponivel : 0;
-    const total = base - cashbackAplicado - voucherAplicado + freteValor;
+    const campanhaAplicado = campanha ? r2(Math.max(0, Math.min((base * campanha.pct) / 100, base - cashbackAplicado - voucherAplicado))) : 0;
+    const total = base - cashbackAplicado - voucherAplicado - campanhaAplicado + freteValor;
     return {
       qty,
       frete: freteValor,
@@ -1353,6 +1359,7 @@ const PDVCrosby = () => {
       cashbackAplicado,
       voucherDisponivel,
       voucherAplicado,
+      campanhaAplicado,
       total,
       troca,
       aPagar: r2(Math.max(0, total - troca)),
@@ -1705,11 +1712,11 @@ const PDVCrosby = () => {
   // Registra UMA transação no HeadCoach (troca ou venda). Devolve a venda gravada
   // ou null (o aviso já foi mostrado).
   const registrar = useCallback(
-    async ({ tipo, lista, pagamentos = [], cb = 0, vc = 0, baseVenda = 0, trocaVendaId = null, extra = null }) => {
+    async ({ tipo, lista, pagamentos = [], cb = 0, vc = 0, vcCampanha = 0, baseVenda = 0, trocaVendaId = null, extra = null }) => {
       const empresaSel = branches.find((b) => String(b.cd_empresa) === String(branch));
       const vendedorSel = sellers.find((s) => String(s.code) === String(seller));
       // Cashback e voucher usados entram como desconto proporcional nos itens (igual ao TOTVS)
-      const abat = r2((cb || 0) + (vc || 0));
+      const abat = r2((cb || 0) + (vc || 0) + (vcCampanha || 0));
       const itens = lista.map((i) => {
         const q = qtyOf(i);
         const pr = precoDe(i);
@@ -1761,6 +1768,8 @@ const PDVCrosby = () => {
         pagamentos,
         cashbackUsado: cb,
         voucherUsado: vc || 0,
+        // voucher de campanha em % (desconto já rateado nas peças)
+        ...(vcCampanha > 0 ? { voucherCampanha: { valor: vcCampanha, codigo: voucher?.campanha?.codigo || null } } : {}),
         // frete da venda: soma no total e vai para a nota com a transportadora
         ...(tipo !== 'troca' && frete?.valor > 0 ? { frete: { valor: r2(frete.valor), transportadora: frete.transportadora } } : {}),
         // venda feita junto com uma troca (VENDA | TROCA): amarra uma na outra
@@ -1891,6 +1900,7 @@ const PDVCrosby = () => {
         pagamentos,
         cb,
         vc: totals.voucherAplicado,
+        vcCampanha: totals.campanhaAplicado,
         baseVenda: totals.subtotal - totals.discounts,
         trocaVendaId: troca?.venda?.id || null,
       });
@@ -2188,7 +2198,7 @@ const PDVCrosby = () => {
                     { label: 'Cashback', valor: cashback?.balance, carregando: !cashback, cor: 'text-emerald-700' },
                     { label: 'Credev', valor: saldos?.credev, carregando: !saldos, cor: 'text-blue-700' },
                     { label: 'Adiantamento', valor: saldos?.adiantamento, carregando: !saldos, cor: 'text-purple-700' },
-    { label: 'Voucher', valor: voucher?.total, carregando: !voucher, cor: 'text-amber-700', nota: voucher?.erro ? 'indisponível' : null },
+    { label: 'Voucher', valor: voucher?.total, carregando: !voucher, cor: 'text-amber-700', nota: voucher?.erro ? 'indisponível' : voucher?.campanha ? `+ ${voucher.campanha.pct}% de desconto` : null },
                     // crediário BlueCard: quanto o cliente ainda pode comprar (não aparece para quem não tem CPF)
                     ...(limiteBluecard
                       ? [{ label: 'Limite BlueCard', valor: limiteBluecard.disponivel, carregando: !!limiteBluecard.carregando, cor: 'text-sky-700', nota: limiteBluecard.erro ? 'indisponível' : limiteBluecard.pode === false && limiteBluecard.motivo ? limiteBluecard.motivo : null }]
@@ -2203,7 +2213,7 @@ const PDVCrosby = () => {
                     </div>
                   ))}
                 </div>
-                {voucher?.total > 0 && (
+                {(voucher?.total > 0 || voucher?.campanha) && (
                   <label className="mt-2 flex items-start gap-1.5 text-[11px] text-amber-800 select-none cursor-pointer" data-voucher-usar>
                     <input
                       type="checkbox"
@@ -2212,8 +2222,9 @@ const PDVCrosby = () => {
                       className="accent-amber-600 w-4 h-4 p-0 mb-0 shrink-0"
                     />
                     <span>
-                      <b>Usar voucher</b>
-                      {totals.voucherAplicado > 0 ? ` (−${fmtBRL(totals.voucherAplicado)})` : ''}
+                      <b>Usar voucher{voucher?.campanha ? ` de ${voucher.campanha.pct}% de desconto` : ''}</b>
+                      {totals.voucherAplicado + totals.campanhaAplicado > 0 ? ` (−${fmtBRL(totals.voucherAplicado + totals.campanhaAplicado)})` : ''}
+                      {voucher?.campanha && voucherUsar ? ` — vale uma vez; com ele o cashback é de no máximo ${voucher.campanha.cashbackMaxPct}% da compra` : ''}
                       {voucherUsar && totals.voucherAplicado > 0 && totals.voucherAplicado < voucher.total - 0.004
                         ? ` — sobram ${fmtBRL(voucher.total - totals.voucherAplicado)} no voucher para a próxima compra`
                         : ''}
@@ -2920,6 +2931,12 @@ const PDVCrosby = () => {
                     <span className="tabular-nums">− {fmtBRL(totals.voucherAplicado)}</span>
                   </div>
                 )}
+                {totals.campanhaAplicado > 0 && (
+                  <div className="flex justify-between text-amber-700 font-medium" data-voucher-campanha-resumo>
+                    <span>Voucher {voucher?.campanha?.pct}%</span>
+                    <span className="tabular-nums">− {fmtBRL(totals.campanhaAplicado)}</span>
+                  </div>
+                )}
                 {totals.frete > 0 && (
                   <div className="flex justify-between text-sky-700 font-medium" data-frete-resumo>
                     <span>Frete ({nomeDaTransportadora(frete?.transportadora)})</span>
@@ -3047,15 +3064,19 @@ const PDVCrosby = () => {
         )}
 
         {/* Cliente com voucher: pergunta ao identificar o cliente */}
-        {perguntaVoucher && voucher?.total > 0 && (
+        {perguntaVoucher && (voucher?.total > 0 || voucher?.campanha) && (
           <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" data-pergunta-voucher>
             <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 text-center">
               <Ticket size={44} weight="fill" className="mx-auto mb-2 text-amber-500" />
               <h3 className="text-lg font-bold text-[#000638] uppercase">
-                Cliente contém um voucher de {fmtBRL(voucher.total)}. Deseja usar?
+                {voucher.campanha
+                  ? `Cliente contém um voucher de ${voucher.campanha.pct}% de desconto${voucher.total > 0 ? ` e um voucher de ${fmtBRL(voucher.total)}` : ''}. Deseja usar?`
+                  : `Cliente contém um voucher de ${fmtBRL(voucher.total)}. Deseja usar?`}
               </h3>
               <p className="mt-2 text-sm text-gray-600">
-                O valor entra como desconto na venda. Se a compra for menor, o que sobrar continua no voucher.
+                {voucher.campanha
+                  ? `Vale uma vez só, até ${new Date(voucher.campanha.validoAte).toLocaleString('pt-BR', { timeZone: 'America/Recife', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}. Com ele, o cashback usado é de no máximo ${voucher.campanha.cashbackMaxPct}% da compra.`
+                  : 'O valor entra como desconto na venda. Se a compra for menor, o que sobrar continua no voucher.'}
               </p>
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <button
