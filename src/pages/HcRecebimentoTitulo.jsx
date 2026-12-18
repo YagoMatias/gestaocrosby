@@ -336,7 +336,14 @@ export default function HcRecebimentoTitulo() {
     return null;
   };
   const textoEntrada = () => (entrada.ativa && vEntrada > 0 ? `\nEntrada: ${NOME_ENTRADA[entrada.tipo]} ${brl(vEntrada)} pago em ${dataBR(entrada.data)}` : '');
+  // parcela digitada à mão no reparcelar: o valor do reparcelamento passa a ser a soma das
+  // parcelas (a diferença vira juros ou desconto) e as parcelas não são redivididas (João, 18/12/2026)
+  const somaManual = useRef(false);
   useEffect(() => {
+    if (somaManual.current) {
+      somaManual.current = false;
+      return;
+    }
     const v = num(valorAcordo);
     setParcelas(v > 0 && nParcelas > 0 && primeiroVenc ? dividir(v, nParcelas, primeiroVenc) : []);
   }, [valorAcordo, nParcelas, primeiroVenc]);
@@ -350,7 +357,18 @@ export default function HcRecebimentoTitulo() {
   const difAcordo = r2(vAcordo - baseParcelar);
   const somaParcelas = r2(parcelas.reduce((s, p) => s + num(p.valor), 0));
   const parcelasOk = parcelas.length > 0 && Math.abs(somaParcelas - vAcordo) < 0.01 && parcelas.every((p) => p.vencimento >= hojeISO() && num(p.valor) > 0);
-  const setParcela = (i, campo, v) => setParcelas((ps) => ps.map((p, j) => (j === i ? { ...p, [campo]: v } : p)));
+  const setParcela = (i, campo, v) => {
+    const novas = parcelas.map((p, j) => (j === i ? { ...p, [campo]: v } : p));
+    setParcelas(novas);
+    if (campo === 'valor' && modo === 'reparcelar') {
+      const soma = r2(novas.reduce((s, p) => s + num(p.valor), 0));
+      if (Math.abs(soma - vAcordo) > 0.009) {
+        somaManual.current = true;
+        setValorAcordo(txt(soma));
+        setAcordoEditado(true);
+      }
+    }
+  };
 
   const reparcelar = async () => {
     if (!dados || !marcados.length) return setErro('Marque os títulos a reparcelar.');
