@@ -13,7 +13,7 @@
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { autorExibicao } from '../utils/autorExibicao';
-import { Receipt, MagnifyingGlass, Spinner, X, CheckCircle, Plus, Trash, Copy, FilePdf, PencilSimple, Prohibit, PaperPlaneTilt, FileXls } from '@phosphor-icons/react';
+import { Receipt, MagnifyingGlass, Spinner, X, CheckCircle, Plus, Trash, Copy, FilePdf, PencilSimple, Prohibit, PaperPlaneTilt, FileXls, Paperclip, FileZip } from '@phosphor-icons/react';
 import * as XLSX from 'xlsx';
 import { Link } from 'react-router-dom';
 import PageTitle from '../components/ui/PageTitle';
@@ -22,6 +22,7 @@ import FiltroMultiplo from '../components/FiltroMultiplo';
 import useLojasPrincipais, { propsPrincipais } from '../hooks/useLojasPrincipais';
 import { useAuth } from '../components/AuthContext';
 import { apiJson } from '../utils/apiAuth';
+import { baixarAnexosEmPasta } from '../utils/baixarAnexosEmPasta';
 
 // competência = mês/ano da emissão ("2026-11-15" → "11/2026") — Yago, 10/12/2026
 const competenciaDe = (iso) => (/^\d{4}-\d{2}/.test(String(iso || '')) ? `${String(iso).slice(5, 7)}/${String(iso).slice(0, 4)}` : '');
@@ -460,6 +461,30 @@ export default function HcContasPagar() {
 
   const tot = dados?.totais || {};
   const todasDuplicatas = dados?.titulos || [];
+  // BAIXAR ANEXOS (Yago, 18/12/2026): um .zip com uma pasta por duplicata da consulta ("FORNECEDOR - dup-parc") e os
+  // anexos dentro — o da duplicata e os da Solicitação Crosby de origem; sem anexo, a pasta vai vazia
+  const [anexosZip, setAnexosZip] = useState(null); // null | { etapa, feitos, total } | { fim: {...} }
+  const baixarAnexos = async () => {
+    const lista = todasDuplicatas; // todas as da consulta, como a tabela mostra
+    if (!lista.length) return;
+    setAnexosZip({ etapa: 'Procurando os anexos…', feitos: 0, total: 0 });
+    try {
+      const porId = new Map();
+      for (let i = 0; i < lista.length; i += 500) {
+        const j = await apiJson(`${API}/titulos/anexos`, { method: 'POST', body: { ids: lista.slice(i, i + 500).map((t) => t.id) } });
+        for (const t of j.data.titulos || []) porId.set(t.id, t.anexos || []);
+      }
+      // pasta = FORNECEDOR - duplicata-parcela; mesmo fornecedor e número em empresas diferentes ganha a empresa no nome
+      const nomeBase = (t) => `${t.fornecedor_nome || `Fornecedor ${t.fornecedor_code}`} - ${t.duplicata}-${t.parcela}`;
+      const vezes = new Map();
+      for (const t of lista) vezes.set(nomeBase(t).toLowerCase(), (vezes.get(nomeBase(t).toLowerCase()) || 0) + 1);
+      const itens = lista.map((t) => ({ pasta: vezes.get(nomeBase(t).toLowerCase()) > 1 ? `${nomeBase(t)} (empresa ${t.empresa})` : nomeBase(t), anexos: porId.get(t.id) || [] }));
+      const r = await baixarAnexosEmPasta(itens, { nome: `anexos-contas-a-pagar_${f.de || ''}_a_${f.ate || ''}`, aoAndar: (feitos, total) => setAnexosZip({ etapa: 'Baixando os anexos…', feitos, total }) });
+      setAnexosZip({ fim: r });
+    } catch (e) {
+      setAnexosZip({ fim: { erro: e.message } });
+    }
+  };
   const totalPaginas = Math.max(1, Math.ceil(todasDuplicatas.length / POR_PAGINA));
   const paginaAtual = Math.min(pagina, totalPaginas);
   const daPagina = todasDuplicatas.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA);
@@ -677,8 +702,37 @@ export default function HcContasPagar() {
               >
                 <FileXls size={15} weight="bold" /> EXPORTAR EXCEL
               </button>
+              <button
+                type="button"
+                onClick={baixarAnexos}
+                disabled={!dados || carregando || !todasDuplicatas.length || (anexosZip && !anexosZip.fim)}
+                title="Baixa uma pasta (.zip) com uma pasta por duplicata desta consulta e os anexos dentro; sem anexo, a pasta vai vazia"
+                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#000638] bg-white px-3 text-sm font-bold text-[#000638] hover:bg-indigo-50 disabled:opacity-40 lg:w-48 lg:flex-none"
+              >
+                {anexosZip && !anexosZip.fim ? <Spinner size={15} className="animate-spin" /> : <FileZip size={15} weight="bold" />} BAIXAR ANEXOS
+              </button>
             </div>
           </form>
+
+          {anexosZip && !anexosZip.fim && (
+            <p className="rounded-xl bg-indigo-50 px-3 py-2 text-sm text-indigo-900 ring-1 ring-indigo-200">
+              <Spinner size={13} className="mr-1.5 inline animate-spin" />
+              {anexosZip.etapa}
+              {anexosZip.total > 0 && ` ${anexosZip.feitos} de ${anexosZip.total} arquivo(s)`} — não feche a página.
+            </p>
+          )}
+          {anexosZip?.fim && (
+            <p className={`flex items-start gap-2 rounded-xl px-3 py-2 text-sm ring-1 ${anexosZip.fim.erro || anexosZip.fim.falhas?.length ? 'bg-amber-50 text-amber-900 ring-amber-200' : 'bg-emerald-50 text-emerald-900 ring-emerald-200'}`}>
+              <span className="flex-1">
+                {anexosZip.fim.erro
+                  ? `Não consegui baixar os anexos: ${anexosZip.fim.erro}`
+                  : `Pasta baixada: ${anexosZip.fim.pastas} duplicata(s), ${anexosZip.fim.arquivos} arquivo(s) · ${anexosZip.fim.vazias} sem anexo (pasta vazia)${anexosZip.fim.falhas.length ? ` · ${anexosZip.fim.falhas.length} arquivo(s) não baixaram (lista dentro da pasta)` : ''}`}
+              </span>
+              <button type="button" onClick={() => setAnexosZip(null)} className="text-xs font-semibold underline">
+                fechar
+              </button>
+            </p>
+          )}
 
           {erro && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-rose-200">{erro}</p>}
 
@@ -1402,7 +1456,7 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou, onNovaParcela }) {
               </table>
             </div>
 
-            {(t.chave_pix || t.codigo_barras || d.anexoUrl) && (
+            {(t.chave_pix || t.codigo_barras || (d.anexoUrl && !(d.anexos || []).length)) && (
               <div className="flex flex-wrap gap-2">
                 {t.chave_pix && (
                   <button onClick={() => copiar('pix', t.chave_pix)} className={btnSec} title={t.chave_pix}>
@@ -1414,11 +1468,26 @@ function Detalhe({ id: idInicial, op, onFechar, onMudou, onNovaParcela }) {
                     <Copy size={13} weight="bold" /> {copiado === 'barras' ? 'Código copiado' : 'Copiar código de barras'}
                   </button>
                 )}
-                {d.anexoUrl && (
+                {d.anexoUrl && !(d.anexos || []).length && (
                   <a href={d.anexoUrl} target="_blank" rel="noreferrer" className={btnSec}>
                     <FilePdf size={13} weight="bold" /> Abrir documento (PDF)
                   </a>
                 )}
+              </div>
+            )}
+
+            {/* todos os anexos: o da duplicata + os da Solicitação Crosby de origem (Yago, 18/12/2026) */}
+            {(d.anexos || []).length > 0 && (
+              <div>
+                <p className="mb-1 text-[10.5px] font-bold uppercase tracking-wide text-gray-500">Anexos ({d.anexos.length})</p>
+                <div className="flex flex-wrap gap-2">
+                  {d.anexos.map((a) => (
+                    <a key={a.url} href={a.url} target="_blank" rel="noreferrer" className={btnSec} title={a.nome}>
+                      {a.origem === 'duplicata' ? <FilePdf size={13} weight="bold" /> : <Paperclip size={13} weight="bold" />} {a.rotulo}
+                    </a>
+                  ))}
+                </div>
+                {d.anexos.some((a) => a.origem === 'solicitacao') && <p className="mt-1 text-[11px] text-gray-500">Os anexos com clipe vêm da Solicitação Crosby que gerou esta duplicata.</p>}
               </div>
             )}
 
