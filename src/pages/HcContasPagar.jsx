@@ -365,12 +365,13 @@ const situacaoTexto = (t) => {
 };
 
 /** Excel com TODAS as duplicatas da consulta (não só a página da tabela). */
-function exportarExcel(titulos, { nomeEmpresa, formas, f }) {
+function exportarExcel(titulos, { nomeEmpresa, grupoEmpresa = {}, formas, f }) {
   const dataBr = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
   const n2 = (v) => Math.round(Number(v || 0) * 100) / 100;
   const linhas = titulos.map((t) => ({
     Empresa: t.empresa,
     'Nome da empresa': nomeEmpresa[t.empresa] || '',
+    Grupo: grupoEmpresa[t.empresa] || '',
     'Cód. fornecedor': t.fornecedor_code,
     Fornecedor: t.fornecedor_nome,
     'CPF/CNPJ': t.fornecedor_cpf_cnpj || '',
@@ -397,7 +398,7 @@ function exportarExcel(titulos, { nomeEmpresa, formas, f }) {
     Observação: t.observacao || '',
   }));
   const ws = XLSX.utils.json_to_sheet(linhas.length ? linhas : [{ Aviso: 'Nenhuma duplicata com esses filtros' }]);
-  ws['!cols'] = Object.keys(linhas[0] || { Aviso: '' }).map((k) => ({ wch: ['Fornecedor', 'Observação', 'Despesa', 'Nome da empresa', 'Centro de custo'].includes(k) ? 36 : 14 }));
+  ws['!cols'] = Object.keys(linhas[0] || { Aviso: '' }).map((k) => ({ wch: ['Fornecedor', 'Observação', 'Despesa', 'Nome da empresa', 'Centro de custo'].includes(k) ? 36 : k === 'Grupo' ? 22 : 14 }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Contas a pagar');
   const filiais = (f.empresa || []).length ? `_filiais-${f.empresa.join('-')}` : '';
@@ -539,6 +540,8 @@ export default function HcContasPagar() {
   }, [op, principais, codigosPermitidos.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const formas = op?.formas || {};
   const nomeEmpresa = useMemo(() => Object.fromEntries(empresas.map((e) => [e.code, e.nome])), [empresas]);
+  // grupo da empresa pela raiz do CNPJ (FERREIRA COMERCIO, FA MODA, AZ VESTUARIO, IRMAOS CROSBY, RECIFE MALL, SERVICOS INTEGRADOS) — vem do servidor
+  const grupoEmpresa = useMemo(() => Object.fromEntries(empresas.map((e) => [e.code, e.grupo || ''])), [empresas]);
 
   if (!podeFinanceiro) {
     return (
@@ -664,7 +667,7 @@ export default function HcContasPagar() {
               </button>
               <button
                 type="button"
-                onClick={() => exportarExcel(todasDuplicatas, { nomeEmpresa, formas, f })}
+                onClick={() => exportarExcel(todasDuplicatas, { nomeEmpresa, grupoEmpresa, formas, f })}
                 disabled={!dados || carregando || !todasDuplicatas.length}
                 title="Baixa em Excel todas as duplicatas desta consulta (não só a página)"
                 className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-3 text-sm font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 lg:w-48 lg:flex-none"
@@ -740,6 +743,7 @@ export default function HcContasPagar() {
                         />
                       </th>
                       <th className="px-2 py-2">Empresa</th>
+                      <th className="px-2 py-2">Grupo</th>
                       <th className="px-2 py-2">Fornecedor</th>
                       <th className="px-2 py-2" title="Número da duplicata / parcela">Dup. / parc.</th>
                       <th className="px-2 py-2">Doc. fiscal</th>
@@ -759,7 +763,7 @@ export default function HcContasPagar() {
                   <tbody className="divide-y divide-gray-100">
                     {dados.titulos.length === 0 && (
                       <tr>
-                        <td colSpan={14} className="px-2 py-10 text-center text-gray-400">
+                        <td colSpan={15} className="px-2 py-10 text-center text-gray-400">
                           Nenhuma duplicata com esses filtros.
                         </td>
                       </tr>
@@ -772,6 +776,7 @@ export default function HcContasPagar() {
                         <td className="px-2 py-1.5" title={nomeEmpresa[t.empresa]}>
                           {t.empresa}
                         </td>
+                        <td className="whitespace-nowrap px-2 py-1.5 text-[11px] font-semibold text-gray-600">{grupoEmpresa[t.empresa] || '—'}</td>
                         <td className="max-w-[240px] truncate px-2 py-1.5" title={t.fornecedor_nome}>
                           {t.fornecedor_code} · {t.fornecedor_nome}
                         </td>
@@ -804,7 +809,7 @@ export default function HcContasPagar() {
                   {dados.titulos.length > 0 && (
                     <tfoot className="bg-gray-50 text-xs font-bold">
                       <tr>
-                        <td className="px-2 py-2" colSpan={9}>
+                        <td className="px-2 py-2" colSpan={10}>
                           {tot.qtd} duplicata(s){totalPaginas > 1 ? ' · totais da consulta inteira' : ''}
                         </td>
                         <td className="px-2 py-2 text-right tabular-nums">{fmtBRL(tot.valor)}</td>
