@@ -244,6 +244,11 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
   const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]); // FiltroEmpresa: { cd_empresa, nm_grupoempresa }
   // empresas que a pessoa pode ver: as lojas + as que só existem no histórico do TOTVS
   const codigosPermitidos = useMemo(() => [...empresas, ...outrasEmpresas].map((e) => String(e.code)), [empresas, outrasEmpresas]);
+  // um botão por grupo no filtro de empresas (Yago, 18/12/2026): vários grupos = todas as empresas deles
+  const gruposFiltro = useMemo(() => {
+    const todas = [...empresas, ...outrasEmpresas];
+    return ['FERREIRA COMERCIO', 'FA MODA', 'AZ VESTUARIO', 'IRMAOS CROSBY', 'RECIFE MALL', 'SERVICOS INTEGRADOS'].map((nome) => ({ nome, codigos: todas.filter((e) => e.grupo === nome).map((e) => e.code) })).filter((g) => g.codigos.length);
+  }, [empresas, outrasEmpresas]);
   const presets = useMemo(() => (empresas.length ? [{ nome: 'Lojas próprias', codigos: empresas.map((e) => e.code), cor: 'bg-indigo-600 hover:bg-indigo-700' }] : []), [empresas]);
   // abre com as 20 lojas principais do HeadCoach marcadas (as do Histórico de Caixa — Yago, 08/12/2026)
   const principais = useLojasPrincipais();
@@ -308,6 +313,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
           'Fatura/parc.': `${t.fatura}/${t.parcela}`,
           Empresa: t.empresa,
           'Nome da empresa': nomeEmpresa[t.empresa] || '',
+          Grupo: grupoEmpresa[t.empresa] || '',
           'Cód. cliente': t.cliente_code || '',
           Cliente: t.cliente_nome || 'Consumidor',
           'CPF/CNPJ': t.cliente_cpf_cnpj || '',
@@ -333,7 +339,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
         };
       });
       const ws = XLSX.utils.json_to_sheet(linhas.length ? linhas : [{ Aviso: 'Nenhum título com esses filtros' }]);
-      ws['!cols'] = Object.keys(linhas[0] || { Aviso: '' }).map((k) => ({ wch: ['Cliente', 'Nome da empresa', 'Observação', 'Vendedor'].includes(k) ? 34 : 13 }));
+      ws['!cols'] = Object.keys(linhas[0] || { Aviso: '' }).map((k) => ({ wch: ['Cliente', 'Nome da empresa', 'Observação', 'Vendedor'].includes(k) ? 34 : k === 'Grupo' ? 22 : 13 }));
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Contas a receber');
       XLSX.writeFile(wb, `contas-a-receber_${consultado.campoData || 'emissao'}_${consultado.de || ''}_a_${consultado.ate || ''}.xlsx`);
@@ -347,6 +353,8 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
   const tot = dados?.totais || {};
   const tv = dados?.totvs || null;
   const nomeEmpresa = useMemo(() => Object.fromEntries([...(empresas || []), ...(outrasEmpresas || [])].map((e) => [e.code, e.nome])), [empresas, outrasEmpresas]);
+  // grupo da empresa pela raiz do CNPJ (FERREIRA COMERCIO, FA MODA, AZ VESTUARIO, IRMAOS CROSBY, RECIFE MALL, SERVICOS INTEGRADOS) — vem do servidor
+  const grupoEmpresa = useMemo(() => Object.fromEntries([...(empresas || []), ...(outrasEmpresas || [])].map((e) => [e.code, e.grupo || ''])), [empresas, outrasEmpresas]);
   const valorInvalido = (v) => String(v || '').trim() !== '' && !/^\s*(R\$\s*)?\d{1,3}(\.\d{3})*(,\d{1,2})?\s*$|^\s*(R\$\s*)?\d+([.,]\d{1,2})?\s*$/.test(String(v));
   return (
     <div className="space-y-3">
@@ -359,7 +367,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
       >
         <div className="col-span-2" data-filtro-empresa>
           {codigosPermitidos.length > 0 && principais !== null ? (
-            <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} {...propsPrincipais(principais, presets)} />
+            <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={setEmpresasSelecionadas} restrictCodes={codigosPermitidos} {...propsPrincipais(principais, presets)} grupos={gruposFiltro} />
           ) : (
             <>
               <label className={labelCls}>Empresas</label>
@@ -511,6 +519,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
                 <tr>
                   <th className="px-2 py-2">Fatura / parc.</th>
                   <th className="px-2 py-2">Empresa</th>
+                  <th className="px-2 py-2">Grupo</th>
                   <th className="px-2 py-2">Cliente</th>
                   <th className="px-2 py-2">Forma</th>
                   <th className="px-2 py-2">Emissão</th>
@@ -527,7 +536,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
               <tbody className="divide-y divide-gray-100">
                 {dados.titulos.length === 0 && (
                   <tr>
-                    <td colSpan={13} className="px-2 py-10 text-center text-gray-400">
+                    <td colSpan={14} className="px-2 py-10 text-center text-gray-400">
                       Nenhum título com esses filtros.
                     </td>
                   </tr>
@@ -544,6 +553,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
                       <td className="px-2 py-1.5" title={nomeEmpresa[t.empresa]}>
                         {t.empresa}
                       </td>
+                      <td className="whitespace-nowrap px-2 py-1.5 text-[11px] font-semibold text-gray-600">{grupoEmpresa[t.empresa] || '—'}</td>
                       <td className="max-w-[220px] truncate px-2 py-1.5" title={t.cliente_nome || ''}>
                         {t.cliente_code ? `${t.cliente_code} · ` : ''}
                         {t.cliente_nome || 'Consumidor'}
@@ -574,7 +584,7 @@ function Titulos({ empresas, outrasEmpresas = [], podeFinanceiro, avisar }) {
               {dados.titulos.length > 0 && (
                 <tfoot className="bg-gray-50 text-xs font-bold">
                   <tr>
-                    <td className="px-2 py-2" colSpan={6}>
+                    <td className="px-2 py-2" colSpan={7}>
                       {Number(tot.qtd || 0).toLocaleString('pt-BR')} título(s) — totais de todas as páginas
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums">{fmtBRL(tot.valor)}</td>
