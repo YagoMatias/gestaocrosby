@@ -12,6 +12,7 @@ const FiltroEmpresa = ({
   presetInicial = null, // nome de um preset para pré-selecionar UMA vez após carregar a lista
   semAtalhos = false, // esconde os atalhos coloridos (Filial/Franquias/presets); fica só Selecionar Todas/Limpar neutros
   titulo = 'Empresas', // rótulo acima do filtro (ex.: dois filtros na mesma tela: origem e destino)
+  grupos = null, // botões por grupo no lugar de Selecionar Todas/Filial/Franquias: [{ nome, codigos }]; clicar liga/desliga, vários = todas as empresas deles
 }) => {
   const autoSelecionadoRef = useRef(false);
   const presetInicialRef = useRef(false);
@@ -249,6 +250,42 @@ const FiltroEmpresa = ({
           </div>
 
           {/* Botões de ação */}
+          {Array.isArray(grupos) && grupos.length > 0 ? (
+          <div className="p-3 border-b border-gray-200 bg-gray-50 flex flex-wrap gap-2">
+            {grupos.map((g) => {
+              const alvo = new Set((g.codigos || []).map((c) => String(c)));
+              const doGrupo = restritas.filter((emp) => alvo.has(String(emp.cd_empresa)));
+              const marcadas = new Set(empresasSelecionadas.map((emp) => String(emp.cd_empresa)));
+              const ativo = doGrupo.length > 0 && doGrupo.every((emp) => marcadas.has(String(emp.cd_empresa)));
+              return (
+                <button
+                  key={g.nome}
+                  type="button"
+                  disabled={!doGrupo.length}
+                  title={`Empresas ${doGrupo.map((emp) => emp.cd_empresa).join(', ')}`}
+                  onClick={() => {
+                    if (!onSelectEmpresas) return;
+                    // liga: soma as empresas do grupo às já marcadas; desliga: tira só as dele
+                    if (ativo) onSelectEmpresas(empresasSelecionadas.filter((emp) => !alvo.has(String(emp.cd_empresa))));
+                    else onSelectEmpresas([...empresasSelecionadas.filter((emp) => !alvo.has(String(emp.cd_empresa))), ...doGrupo]);
+                  }}
+                  className={`text-xs px-2 py-1 rounded border transition-colors disabled:opacity-40 ${ativo ? 'bg-[#000638] border-[#000638] text-white hover:bg-[#000638]/80' : 'bg-white border-gray-300 text-[#000638] hover:bg-indigo-50'}`}
+                >
+                  {g.nome}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                if (onSelectEmpresas) onSelectEmpresas([]);
+              }}
+              className="text-xs px-2 py-1 bg-gray-500 text-white rounded hover:bg-gray-600 transition-colors"
+            >
+              Limpar
+            </button>
+          </div>
+          ) : (
           <div className="p-3 border-b border-gray-200 bg-gray-50 flex flex-wrap gap-2">
             <button
               type="button"
@@ -320,6 +357,7 @@ const FiltroEmpresa = ({
               Limpar
             </button>
           </div>
+          )}
 
           {/* Lista de empresas */}
           <div className="w-full max-h-48 overflow-y-auto">

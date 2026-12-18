@@ -516,6 +516,9 @@ export default function HcContasPagar() {
   const principais = useLojasPrincipais();
   const [empresasSelecionadas, setEmpresasSelecionadas] = useState([]); // FiltroEmpresa: { cd_empresa, nm_grupoempresa }
   const codigosPermitidos = useMemo(() => empresas.map((e) => String(e.code)), [empresas]);
+  // um botão por grupo no filtro de empresas (Yago, 18/12/2026): vários grupos = todas as empresas deles
+  const ORDEM_GRUPOS = ['FERREIRA COMERCIO', 'FA MODA', 'AZ VESTUARIO', 'IRMAOS CROSBY', 'RECIFE MALL', 'SERVICOS INTEGRADOS'];
+  const gruposFiltro = useMemo(() => ORDEM_GRUPOS.map((nome) => ({ nome, codigos: empresas.filter((e) => e.grupo === nome).map((e) => e.code) })).filter((g) => g.codigos.length), [empresas]); // eslint-disable-line react-hooks/exhaustive-deps
   const presetsEmpresa = useMemo(() => (empresas.length ? [{ nome: 'Lojas próprias', codigos: empresas.map((e) => e.code), cor: 'bg-indigo-600 hover:bg-indigo-700' }] : []), [empresas]);
   const escolherEmpresas = (sel) => {
     setEmpresasSelecionadas(sel);
@@ -570,7 +573,7 @@ export default function HcContasPagar() {
           >
             <div className="col-span-2" data-filtro-empresa>
               {codigosPermitidos.length > 0 && principais !== null ? (
-                <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={escolherEmpresas} restrictCodes={codigosPermitidos} {...propsPrincipais(principais, presetsEmpresa)} />
+                <FiltroEmpresa empresasSelecionadas={empresasSelecionadas} onSelectEmpresas={escolherEmpresas} restrictCodes={codigosPermitidos} {...propsPrincipais(principais, presetsEmpresa)} grupos={gruposFiltro} />
               ) : (
                 <>
                   <label className={labelCls}>Empresas</label>
