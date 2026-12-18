@@ -10,9 +10,15 @@
 //
 // O destino é sempre uma conta do grupo com a chave guardada (aba "Chaves" desta
 // janela). Rotas: /api/stone-bot/transferencias e /api/stone-bot/contas/:id/chave.
+//
+// SUGESTÃO (Yago, 18/12/2026): no topo, quanto cada conta precisa receber para
+// pagar as liberações que saem dela até o dia escolhido — descontado o saldo e o
+// que já está a caminho (conta que já tem o dinheiro não recebe) — e de qual conta
+// tirar. TRANSFERIR AS SUGERIDAS pede uma transferência por linha.
+// Rota: /api/stone-bot/transferencias/sugestao?ate=AAAA-MM-DD.
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowsLeftRight, Spinner, X, Key, CheckCircle, Warning, Clock, ArrowsClockwise } from '@phosphor-icons/react';
+import { ArrowsLeftRight, Spinner, X, Key, CheckCircle, Warning, Clock, ArrowsClockwise, MagicWand } from '@phosphor-icons/react';
 import { apiJson } from '../utils/apiAuth';
 
 const API = '/api/stone-bot';
@@ -34,6 +40,165 @@ const COR = {
 
 // a conta Inter entra como mais uma conta: saindo dela o Pix vai pela API do Inter (Fábio aprova no app do Inter)
 const nomeConta = (c) => (c?.banco === 'INTER' ? `Inter ${c.conta || ''}`.trim() : `Stone ${c?.final || ''}`);
+const hojeRecife = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Recife' }).format(new Date());
+
+/** Quanto mandar para cada conta pagar a Liberação de Pagamento (conta que já tem o dinheiro não recebe). */
+function SugestaoEntreContas({ contas, ativo, onPreencher, onFeito }) {
+  const [ate, setAte] = useState(hojeRecife);
+  const [sug, setSug] = useState(null);
+  const [erro, setErro] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [senha, setSenha] = useState('');
+  const [resultado, setResultado] = useState(null);
+  const carregar = useCallback(async () => {
+    setBusy(true);
+    try {
+      const j = await apiJson(`${API}/transferencias/sugestao?ate=${ate}`);
+      setSug(j.data);
+      setErro('');
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }, [ate]);
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+  const porId = useMemo(() => new Map(contas.map((c) => [c.id, c])), [contas]);
+  const nome = (id) => (porId.get(id) ? nomeConta(porId.get(id)) : id);
+  const linhas = sug?.transferencias || [];
+  const total = linhas.reduce((t, l) => t + Number(l.valor || 0), 0);
+  const transferirTodas = async () => {
+    setBusy(true);
+    const feitos = [];
+    for (const l of linhas) {
+      try {
+        await apiJson(`${API}/transferencias`, { method: 'POST', body: { origens: [l.origem], destino: l.destino, tudo: false, valor: l.valor, senha } });
+        feitos.push({ ...l, ok: true });
+      } catch (e) {
+        feitos.push({ ...l, ok: false, erro: e.message });
+        if (/senha/i.test(e.message)) break; // senha errada: não adianta tentar as outras
+      }
+    }
+    setResultado(feitos);
+    setSenha('');
+    setBusy(false);
+    await carregar();
+    onFeito?.();
+  };
+
+  return (
+    <div className="mb-4 rounded-xl bg-indigo-50/50 p-3 ring-1 ring-indigo-200">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <MagicWand size={16} weight="bold" className="text-[#000638]" />
+        <span className="flex-1 text-sm font-bold text-[#000638]">Sugestão para pagar a Liberação</span>
+        <label className="inline-flex items-center gap-1.5 text-[11px] text-gray-600">
+          liberações previstas até
+          <input type="date" value={ate} onChange={(e) => e.target.value && setAte(e.target.value)} className="h-7 rounded border border-gray-300 px-1.5 text-xs" />
+        </label>
+        <button type="button" onClick={carregar} className="rounded p-1 text-gray-500 hover:bg-white" title="Recalcular">
+          {busy ? <Spinner size={14} className="animate-spin" /> : <ArrowsClockwise size={14} />}
+        </button>
+      </div>
+      {erro && <p className="mb-2 rounded-lg bg-rose-50 px-2 py-1.5 text-xs text-rose-700 ring-1 ring-rose-200">{erro}</p>}
+      {!sug ? (
+        <div className="py-4 text-center text-xs text-gray-400">Calculando…</div>
+      ) : (
+        <>
+          <div className="max-h-52 overflow-auto rounded-lg bg-white ring-1 ring-gray-200">
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-gray-50 text-[10px] uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-2 py-1.5">Conta</th>
+                  <th className="px-2 py-1.5 text-right">A pagar</th>
+                  <th className="px-2 py-1.5 text-right">Saldo</th>
+                  <th className="px-2 py-1.5 text-right" title="Transferências já pedidas que ainda não aparecem no saldo">A caminho</th>
+                  <th className="px-2 py-1.5 text-right">Falta</th>
+                  <th className="px-2 py-1.5 text-right">Sobra</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sug.contas.map((c) => {
+                  const caminho = Number(c.entrando || 0) - Number(c.saindo || 0);
+                  return (
+                    <tr key={c.id} className="border-t border-gray-100">
+                      <td className="whitespace-nowrap px-2 py-1">
+                        <b>{nomeConta(porId.get(c.id) || c)}</b> <span className="text-gray-500">{c.titular}</span>
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums">
+                        {c.aPagar > 0 ? (
+                          <>
+                            {fmtBRL(c.aPagar)} <span className="text-[10px] text-gray-400">({c.liberacoes})</span>
+                          </>
+                        ) : (
+                          <span className="text-gray-300">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums">{c.saldo == null ? <span className="text-amber-700">sem leitura</span> : fmtBRL(c.saldo)}</td>
+                      <td className={`whitespace-nowrap px-2 py-1 text-right tabular-nums ${caminho ? (caminho > 0 ? 'text-emerald-700' : 'text-rose-700') : 'text-gray-300'}`}>{caminho ? `${caminho > 0 ? '+' : '−'}${fmtBRL(Math.abs(caminho))}` : '—'}</td>
+                      <td className={`whitespace-nowrap px-2 py-1 text-right font-bold tabular-nums ${c.falta > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{c.falta > 0 ? fmtBRL(c.falta) : c.aPagar > 0 ? 'coberto' : '—'}</td>
+                      <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums text-gray-600">{c.sobra > 0 ? fmtBRL(c.sobra) : '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {sug.fora?.length > 0 && <p className="mt-1 text-[11px] text-gray-500">Fora desta conta (outro banco ou sem banco): {sug.fora.map((f) => `${f.banco} ${fmtBRL(f.valor)} (${f.quantidade})`).join(' · ')}</p>}
+          {sug.semCobertura?.length > 0 && (
+            <p className="mt-1 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 ring-1 ring-amber-200">
+              <Warning size={12} weight="bold" className="mr-1 inline" />
+              {sug.semCobertura.map((s) => `${nome(s.destino)}: faltam ${fmtBRL(s.valor)} (${s.motivo})`).join(' · ')}
+            </p>
+          )}
+
+          <p className="mb-1 mt-3 text-[10px] font-bold uppercase tracking-wide text-gray-500">Transferências sugeridas</p>
+          {linhas.length === 0 ? (
+            <p className="rounded-lg bg-white px-2 py-2 text-xs text-emerald-800 ring-1 ring-emerald-200">
+              <CheckCircle size={13} weight="fill" className="mr-1 inline" />
+              Nenhuma: as contas já têm o dinheiro das liberações (ou não há de onde tirar).
+            </p>
+          ) : (
+            <div className="rounded-lg bg-white ring-1 ring-gray-200">
+              {linhas.map((l) => (
+                <div key={`${l.origem}-${l.destino}`} className="flex items-center gap-2 border-b border-gray-100 px-2 py-1.5 text-xs last:border-0">
+                  <span className="flex-1">
+                    <b>{nome(l.origem)}</b> → <b>{nome(l.destino)}</b>
+                  </span>
+                  <b className="tabular-nums">{fmtBRL(l.valor)}</b>
+                  <button type="button" onClick={() => onPreencher(l)} className="text-[11px] font-semibold text-indigo-700 underline" title="Leva para o formulário abaixo, para ajustar antes de transferir">
+                    ajustar
+                  </button>
+                </div>
+              ))}
+              <div className="flex flex-wrap items-center gap-2 bg-gray-50 px-2 py-2">
+                <span className="flex-1 text-xs">
+                  {linhas.length} transferência(s) · <b>{fmtBRL(total)}</b>
+                </span>
+                <input type="password" autoComplete="off" value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="Sua senha do HeadCoach" className="h-8 w-48 rounded border border-gray-300 px-2 text-xs" />
+                <button type="button" disabled={busy || !senha || ativo === false} onClick={transferirTodas} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#000638] px-3 text-xs font-bold text-white hover:bg-indigo-900 disabled:opacity-40">
+                  {busy ? <Spinner size={14} className="animate-spin" /> : <ArrowsLeftRight size={14} weight="bold" />} TRANSFERIR AS SUGERIDAS
+                </button>
+              </div>
+            </div>
+          )}
+          {resultado && (
+            <div className="mt-2 space-y-0.5 text-[11px]">
+              {resultado.map((r) => (
+                <p key={`r-${r.origem}-${r.destino}`} className={r.ok ? 'text-emerald-800' : 'text-rose-700'}>
+                  {r.ok ? '✓' : '✗'} {nome(r.origem)} → {nome(r.destino)} {fmtBRL(r.valor)}
+                  {r.ok ? ' na fila' : `: ${r.erro}`}
+                </p>
+              ))}
+            </div>
+          )}
+          <p className="mt-1.5 text-[11px] text-gray-500">Conta pela liberação: o banco de cada uma é o da empresa da duplicata. Saldo da última leitura do bot; as transferências já pedidas e ainda não aprovadas contam como a caminho. O Fábio aprova cada uma no app.</p>
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function StoneEntreContasModal({ onFechar }) {
   const [dados, setDados] = useState(null);
@@ -199,6 +364,17 @@ export default function StoneEntreContasModal({ onFechar }) {
           </div>
         ) : (
           <div>
+            <SugestaoEntreContas
+              contas={contas}
+              ativo={dados.ativo}
+              onFeito={carregar}
+              onPreencher={(l) => {
+                setDestino(l.destino);
+                setOrigens(new Set([l.origem]));
+                setTudo(false);
+                setValor(Number(l.valor).toFixed(2).replace('.', ','));
+              }}
+            />
             <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_auto_1fr]">
               {/* origem */}
               <div>
