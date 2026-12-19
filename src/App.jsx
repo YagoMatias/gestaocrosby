@@ -13,6 +13,7 @@ import ErrorBoundary from './components/ui/ErrorBoundary';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import AvisoAutorizacoes from './components/autorizacoes/AvisoAutorizacoes';
+import NotificacoesPush from './components/autorizacoes/NotificacoesPush';
 import AvisoSangrias from './components/caixa/AvisoSangrias';
 import {
   TabProvider,
@@ -426,6 +427,8 @@ const ProtectedLayoutInner = () => {
         />
         {/* Pedidos de autorização das lojas (owner/admin/financeiro) — balão no canto */}
         <AvisoAutorizacoes />
+        {/* Notificação push no celular (HeadCoach na tela de início) — owner/admin/financeiro */}
+        <NotificacoesPush />
         {/* Sangria pedida pelo financeiro (vendedores das lojas) — balão no canto */}
         <AvisoSangrias />
         <div
