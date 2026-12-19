@@ -7,10 +7,18 @@
 //   • CPF/CNPJ completo é conferido na hora: se já é cliente, mostra quem é e não deixa repetir
 //   • CNPJ completo preenche razão social, fantasia, fundação, contato e endereço (consulta pública)
 //   • CEP completo preenche rua, bairro e cidade
-// API: /api/hc/clientes (POST /, GET /cadastro/opcoes, GET /cadastro/documento/:doc)
+//
+// EDITAR CLIENTE (Yago, 19/12/2026): com a prop `editar` (código do cliente) o
+// mesmo formulário abre a ficha lida na hora do TOTVS para alterar. Código,
+// CPF/CNPJ, tipo de pessoa e empresa do cadastro ficam travados; telefone,
+// e-mail e endereço que já existem podem ser trocados mas não apagados (o TOTVS
+// não apaga). Contatos, referências, observações e tipo de cliente ficam fora.
+// Cada campo alterado fica registrado com quem alterou (hc_clientes_alteracoes).
+// API: /api/hc/clientes (POST /, GET /cadastro/opcoes, GET /cadastro/documento/:doc,
+//      GET /:codigo/edicao, PUT /:codigo)
 // ============================================================================
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Spinner, UserPlus, Warning, Plus, Trash, IdentificationCard, Buildings, Phone, EnvelopeSimple, MapPin, Users, Star, NotePencil, Info } from '@phosphor-icons/react';
+import { X, Spinner, UserPlus, Warning, Plus, Trash, IdentificationCard, Buildings, Phone, EnvelopeSimple, MapPin, Users, Star, NotePencil, Info, CheckCircle } from '@phosphor-icons/react';
 import { apiJson } from '../../utils/apiAuth';
 import { API_BASE_URL } from '../../config/constants';
 
@@ -129,8 +137,12 @@ const Lista = ({ lista, k = 'k', v = 'nome', vazio = null }) => (
  * @param {function} onClose        fecha sem cadastrar
  * @param {function} onCriado       ({ codigo, nome, tipo }) depois de cadastrar
  * @param {function} onAbrirFicha   (codigo) abre a ficha de quem já tem o documento
+ * @param {number}   editar         código do cliente: abre em modo EDITAR
+ * @param {function} onEditado      ({ codigo, alterados, mudancas }) depois de salvar a edição
  */
-export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
+export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha, editar = null, onEditado }) {
+  const ed = editar != null;
+  const [dadosEd, setDadosEd] = useState(null); // ficha carregada para editar
   const [opcoes, setOpcoes] = useState(null);
   const [erroOpcoes, setErroOpcoes] = useState('');
   const [tipo, setTipo] = useState('PF');
@@ -171,16 +183,44 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
       .then((j) => {
         if (!vivo) return;
         setOpcoes(j.data);
-        if (j.data.empresas.length === 1) setF((a) => ({ ...a, empresa: String(j.data.empresas[0].codigo) }));
+        if (!ed && j.data.empresas.length === 1) setF((a) => ({ ...a, empresa: String(j.data.empresas[0].codigo) }));
       })
       .catch((e) => vivo && setErroOpcoes(e.message || 'Não consegui abrir o cadastro'));
+    if (ed)
+      apiJson(`${API}/${editar}/edicao`)
+        .then((j) => vivo && preencherEdicao(j.data))
+        .catch((e) => vivo && setErroOpcoes(e.message || 'Não consegui abrir a ficha para editar'));
     return () => {
       vivo = false;
     };
   }, []);
 
+  // ficha do servidor → formulário (dinheiro e máscaras do jeito da tela)
+  const preencherEdicao = (d) => {
+    const din = (v) => (v === '' || v == null ? '' : mascDinheiro(Math.round(Number(v) * 100)));
+    const ficha = { ...FICHA_VAZIA };
+    for (const k of Object.keys(FICHA_VAZIA)) if (d[k] != null) ficha[k] = String(d[k]);
+    Object.assign(ficha, {
+      documento: d.tipo === 'PJ' ? mascCnpj(d.documento) : mascCpf(d.documento),
+      empresa: d.empresa != null ? String(d.empresa) : '',
+      rendaMensal: din(d.rendaMensal),
+      capitalSocial: din(d.capitalSocial),
+      faturamentoMensal: din(d.faturamentoMensal),
+    });
+    setTipo(d.tipo);
+    setF(ficha);
+    setTelefones((d.telefones || []).map((t) => ({ ...t, numero: mascFone(t.numero), ramal: t.ramal == null ? '' : String(t.ramal) })));
+    setEmails(d.emails || []);
+    setEnderecos((d.enderecos || []).map((e) => ({ ...e, cep: mascCep(e.cep) })));
+    setDadosEd(d);
+  };
+  // próximo tipo ainda não usado (no editar é um telefone/e-mail de cada tipo)
+  const tipoLivre = (lista, usados, padrao) => (ed ? (lista.find((o) => !usados.some((x) => Number(x.tipo) === o.codigo))?.codigo ?? padrao) : padrao);
+  const comTipoAntigo = (lista, item, chave = 'codigo') =>
+    item.existente && !lista.some((o) => String(o[chave]) === String(item.tipo)) ? [...lista, { [chave]: item.tipo, nome: item.tipoNome || String(item.tipo) }] : lista;
+
   const trocarTipo = (t) => {
-    if (t === tipo) return;
+    if (ed || t === tipo) return;
     setTipo(t);
     setDoc(null);
     setErro(null);
@@ -266,21 +306,26 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
 
   const fechar = () => {
     if (salvando) return;
-    if (mexeu.current && !window.confirm('Sair sem cadastrar? O que foi digitado será perdido.')) return;
+    if (mexeu.current && !window.confirm(ed ? 'Sair sem salvar? As alterações serão perdidas.' : 'Sair sem cadastrar? O que foi digitado será perdido.')) return;
     onClose();
   };
 
   const jaCliente = !!doc?.cliente?.ehCliente;
   const salvar = async (e) => {
     e.preventDefault();
-    if (salvando || jaCliente) return;
+    if (salvando || (!ed && jaCliente)) return;
     setErro(null);
     setSalvando(true);
     try {
-      const j = await apiJson(API, { method: 'POST', body: { tipo, ...f, telefones, emails, enderecos, contatos, referencias } });
-      onCriado(j.data);
+      if (ed) {
+        const j = await apiJson(`${API}/${editar}`, { method: 'PUT', body: { ...f, telefones, emails, enderecos } });
+        onEditado?.(j.data);
+      } else {
+        const j = await apiJson(API, { method: 'POST', body: { tipo, ...f, telefones, emails, enderecos, contatos, referencias } });
+        onCriado(j.data);
+      }
     } catch (er) {
-      setErro({ msg: er.message || 'Não consegui cadastrar o cliente', codigo: er.body?.codigo || null });
+      setErro({ msg: er.message || (ed ? 'Não consegui salvar a alteração' : 'Não consegui cadastrar o cliente'), codigo: er.body?.codigo || null });
     } finally {
       setSalvando(false);
     }
@@ -291,16 +336,20 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
   const nomeEmpresa = (e) => `${e.codigo} — ${e.nome}${e.uf ? ` (${e.uf})` : ''}`;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/40 p-2 sm:p-4">
+    <div className={`fixed inset-0 ${ed ? 'z-[80]' : 'z-[60]'} flex items-start justify-center bg-black/40 p-2 sm:p-4`}>
       <form data-cadastro-cliente onSubmit={salvar} noValidate className="flex max-h-full w-full max-w-5xl flex-col rounded-2xl bg-gray-50 p-0 shadow-2xl">
         <div className="flex items-center justify-between gap-3 rounded-t-2xl border-b border-gray-200 bg-white px-4 py-3">
           <div>
             <h2 className="flex items-center gap-2 text-lg font-bold text-[#000638]">
-              <UserPlus size={20} weight="bold" className="text-indigo-600" /> Cadastrar cliente
+              {ed ? <NotePencil size={20} weight="bold" className="text-indigo-600" /> : <UserPlus size={20} weight="bold" className="text-indigo-600" />} {ed ? `Editar cliente ${editar}` : 'Cadastrar cliente'}
             </h2>
-            <p className="text-xs text-gray-500">
-              Campos com <span className="text-rose-500">*</span> são obrigatórios. O resto pode ser completado depois.
-            </p>
+            {ed ? (
+              <p className="text-xs text-gray-500">Código e {tipo === 'PJ' ? 'CNPJ' : 'CPF'} não mudam. A alteração vai para o TOTVS e fica registrada com o seu nome.</p>
+            ) : (
+              <p className="text-xs text-gray-500">
+                Campos com <span className="text-rose-500">*</span> são obrigatórios. O resto pode ser completado depois.
+              </p>
+            )}
           </div>
           <button type="button" onClick={fechar} className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600" title="Fechar">
             <X size={18} />
@@ -309,18 +358,18 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
           {erroOpcoes && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erroOpcoes}</div>}
-          {!opcoes && !erroOpcoes && (
+          {(!opcoes || (ed && !dadosEd)) && !erroOpcoes && (
             <p className="flex items-center gap-2 p-4 text-sm text-gray-500">
               <Spinner size={16} className="animate-spin" /> Abrindo o cadastro…
             </p>
           )}
-          {opcoes && opcoes.empresas.length === 0 && (
+          {opcoes && !ed && opcoes.empresas.length === 0 && (
             <div data-sem-empresa className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               Você não tem nenhuma loja vinculada ao seu usuário, então não dá para cadastrar cliente. Peça para vincularem a sua loja no Painel Admin.
             </div>
           )}
 
-          {opcoes && opcoes.empresas.length > 0 && (
+          {opcoes && (ed ? !!dadosEd : opcoes.empresas.length > 0) && (
             <>
               <Secao titulo="Identificação" icone={pj ? Buildings : IdentificationCard} data-secao="identificacao">
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
@@ -330,13 +379,16 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                         ['PF', 'Física'],
                         ['PJ', 'Jurídica'],
                       ].map(([k, nome]) => (
-                        <button key={k} type="button" data-tipo={k} onClick={() => trocarTipo(k)} className={`flex-1 ${tipo === k ? 'bg-[#000638] text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
+                        <button key={k} type="button" data-tipo={k} onClick={() => trocarTipo(k)} disabled={ed} className={`flex-1 disabled:cursor-not-allowed ${tipo === k ? 'bg-[#000638] text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
                           {nome}
                         </button>
                       ))}
                     </div>
                   </Campo>
                   <Campo rotulo="Empresa do cadastro" obrigatorio className="md:col-span-5">
+                    {ed ? (
+                      <input data-f="empresa" className={inputCls} disabled value={f.empresa ? `Empresa ${f.empresa}` : '—'} />
+                    ) : (
                     <select data-f="empresa" className={inputCls} value={f.empresa} onChange={(e) => set('empresa', e.target.value)}>
                       <option value="">Escolha a loja…</option>
                       {proprias.length > 0 && outras.length > 0 ? (
@@ -364,12 +416,15 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                         ))
                       )}
                     </select>
+                    )}
                   </Campo>
-                  <Campo rotulo="Tipo de cliente" className="md:col-span-4">
-                    <select data-f="tipoCliente" className={inputCls} value={f.tipoCliente} onChange={(e) => set('tipoCliente', e.target.value)}>
-                      <Lista lista={opcoes.tiposCliente} vazio="Não informar" />
-                    </select>
-                  </Campo>
+                  {!ed && (
+                    <Campo rotulo="Tipo de cliente" className="md:col-span-4">
+                      <select data-f="tipoCliente" className={inputCls} value={f.tipoCliente} onChange={(e) => set('tipoCliente', e.target.value)}>
+                        <Lista lista={opcoes.tiposCliente} vazio="Não informar" />
+                      </select>
+                    </Campo>
+                  )}
 
                   <Campo rotulo={pj ? 'CNPJ' : 'CPF'} obrigatorio className="md:col-span-3">
                     <div className="relative">
@@ -377,7 +432,8 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                         data-f="documento"
                         className={inputCls}
                         inputMode="numeric"
-                        autoFocus
+                        autoFocus={!ed}
+                        disabled={ed}
                         placeholder={pj ? '00.000.000/0000-00' : '000.000.000-00'}
                         value={f.documento}
                         onChange={(e) => {
@@ -532,7 +588,7 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                   icone={Phone}
                   data-secao="telefones"
                   acao={
-                    <Adicionar data-add="telefones" onClick={() => setTelefones((a) => [...a, novoTelefone(a.length === 0)])}>
+                    <Adicionar data-add="telefones" onClick={() => setTelefones((a) => (ed && a.length >= opcoes.tiposTelefone.length ? a : [...a, { ...novoTelefone(a.length === 0), tipo: tipoLivre(opcoes.tiposTelefone, a, 3) }]))}>
                       Telefone
                     </Adicionar>
                   }
@@ -541,8 +597,8 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                     {telefones.map((t, i) => (
                       <div key={i} data-telefone className="flex items-end gap-2">
                         <Campo rotulo={i === 0 ? 'Tipo' : ''} className="w-32 shrink-0">
-                          <select className={inputCls} value={t.tipo} onChange={(e) => setTel(i, 'tipo', Number(e.target.value))}>
-                            <Lista lista={opcoes.tiposTelefone} k="codigo" />
+                          <select className={inputCls} value={t.tipo} disabled={!!t.existente} onChange={(e) => setTel(i, 'tipo', Number(e.target.value))}>
+                            <Lista lista={comTipoAntigo(opcoes.tiposTelefone, t)} k="codigo" />
                           </select>
                         </Campo>
                         <Campo rotulo={i === 0 ? 'Número com DDD' : ''} obrigatorio={i === 0} className="min-w-0 flex-1">
@@ -554,7 +610,7 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                         <label className="flex h-9 shrink-0 cursor-pointer items-center gap-1 text-xs text-gray-600" title="Telefone principal">
                           <input type="radio" className="mb-0" name="tel-principal" checked={!!t.principal} onChange={() => principal(setTelefones)(i)} /> Principal
                         </label>
-                        {telefones.length > 1 && <Remover onClick={() => tirar(setTelefones)(i)} />}
+                        {telefones.length > 1 && !t.existente && <Remover onClick={() => tirar(setTelefones)(i)} />}
                       </div>
                     ))}
                   </div>
@@ -565,7 +621,7 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                   icone={EnvelopeSimple}
                   data-secao="emails"
                   acao={
-                    <Adicionar data-add="emails" onClick={() => setEmails((a) => [...a, novoEmail(a.length === 0)])}>
+                    <Adicionar data-add="emails" onClick={() => setEmails((a) => (ed && a.length >= opcoes.tiposEmail.length ? a : [...a, { ...novoEmail(a.length === 0), tipo: tipoLivre(opcoes.tiposEmail, a, 1) }]))}>
                       E-mail
                     </Adicionar>
                   }
@@ -575,8 +631,8 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                     {emails.map((m, i) => (
                       <div key={i} data-email className="flex items-end gap-2">
                         <Campo rotulo={i === 0 ? 'Tipo' : ''} className="w-32 shrink-0">
-                          <select className={inputCls} value={m.tipo} onChange={(e) => setEmail(i, 'tipo', Number(e.target.value))}>
-                            <Lista lista={opcoes.tiposEmail} k="codigo" />
+                          <select className={inputCls} value={m.tipo} disabled={!!m.existente} onChange={(e) => setEmail(i, 'tipo', Number(e.target.value))}>
+                            <Lista lista={comTipoAntigo(opcoes.tiposEmail, m)} k="codigo" />
                           </select>
                         </Campo>
                         <Campo rotulo={i === 0 ? 'E-mail' : ''} className="min-w-0 flex-1">
@@ -585,7 +641,7 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                         <label className="flex h-9 shrink-0 cursor-pointer items-center gap-1 text-xs text-gray-600" title="E-mail principal">
                           <input type="radio" className="mb-0" name="email-principal" checked={!!m.principal} onChange={() => principal(setEmails)(i)} /> Principal
                         </label>
-                        <Remover onClick={() => tirar(setEmails)(i)} />
+                        {!m.existente && <Remover onClick={() => tirar(setEmails)(i)} />}
                       </div>
                     ))}
                   </div>
@@ -608,7 +664,7 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
                         <Campo rotulo="Tipo" className="md:col-span-2">
                           <select className={inputCls} value={en.tipo} onChange={(e) => setEnd(i, 'tipo', e.target.value)}>
-                            <Lista lista={opcoes.tiposEndereco} />
+                            <Lista lista={comTipoAntigo(opcoes.tiposEndereco, en, 'k')} />
                           </select>
                         </Campo>
                         <Campo rotulo="CEP" obrigatorio className="md:col-span-2">
@@ -646,7 +702,7 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                         <Campo rotulo="Ponto de referência" className={enderecos.length > 1 ? 'md:col-span-2' : 'md:col-span-3'}>
                           <input data-f={`referencia-${i}`} className={`${inputCls} uppercase`} maxLength={80} value={en.referencia} onChange={(e) => setEnd(i, 'referencia', e.target.value)} />
                         </Campo>
-                        {enderecos.length > 1 && (
+                        {enderecos.length > 1 && !en.existente && (
                           <div className="flex items-end md:col-span-1">
                             <Remover onClick={() => tirar(setEnderecos)(i)} />
                           </div>
@@ -657,6 +713,7 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                 </div>
               </Secao>
 
+              {!ed && (
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                 <Secao
                   titulo="Contatos"
@@ -735,17 +792,20 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
                   </div>
                 </Secao>
               </div>
+              )}
 
-              <Secao titulo="Observações" icone={NotePencil} data-secao="observacoes">
-                <textarea data-f="observacoes" className="mb-0 min-h-[72px] w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30" maxLength={2000} value={f.observacoes} onChange={(e) => set('observacoes', e.target.value)} />
+              {(!ed || !pj) && (
+              <Secao titulo={ed ? 'Site / rede social' : 'Observações'} icone={NotePencil} data-secao="observacoes">
+                {!ed && <textarea data-f="observacoes" className="mb-0 min-h-[72px] w-full rounded-lg border border-gray-300 bg-white px-2.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#000638]/30" maxLength={2000} value={f.observacoes} onChange={(e) => set('observacoes', e.target.value)} />}
                 {!pj && (
-                  <div className="mt-2 max-w-md">
+                  <div className={ed ? 'max-w-md' : 'mt-2 max-w-md'}>
                     <Campo rotulo="Site / rede social">
                       <input data-f="site" className={inputCls} maxLength={120} value={f.site} onChange={(e) => set('site', e.target.value)} />
                     </Campo>
                   </div>
                 )}
               </Secao>
+              )}
             </>
           )}
         </div>
@@ -767,8 +827,8 @@ export default function CadastroClienteHc({ onClose, onCriado, onAbrirFicha }) {
             <button type="button" onClick={fechar} disabled={salvando} className="h-9 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
               Cancelar
             </button>
-            <button type="submit" data-salvar disabled={salvando || jaCliente || !opcoes || opcoes.empresas.length === 0} className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#000638] px-4 text-sm font-semibold text-white hover:bg-[#000638]/90 disabled:opacity-50">
-              {salvando ? <Spinner size={15} className="animate-spin" /> : <UserPlus size={15} weight="bold" />} {salvando ? 'Cadastrando…' : 'Cadastrar cliente'}
+            <button type="submit" data-salvar disabled={salvando || !opcoes || (ed ? !dadosEd : jaCliente || opcoes.empresas.length === 0)} className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#000638] px-4 text-sm font-semibold text-white hover:bg-[#000638]/90 disabled:opacity-50">
+              {salvando ? <Spinner size={15} className="animate-spin" /> : ed ? <CheckCircle size={15} weight="bold" /> : <UserPlus size={15} weight="bold" />} {ed ? (salvando ? 'Salvando…' : 'Salvar alterações') : salvando ? 'Cadastrando…' : 'Cadastrar cliente'}
             </button>
           </div>
         </div>

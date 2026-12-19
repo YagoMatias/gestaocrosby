@@ -9,10 +9,13 @@
 // SPC (Yago, 07/12/2026): a ficha mostra se o cliente foi enviado ao SPC, as faturas
 // enviadas (situação, quem e quando) e as consultas feitas. Só owner, admin, financeiro e
 // Multimarcas veem (/api/hc/spc/cliente/:code responde 403 para os demais e o bloco não aparece).
+// EDITAR (Yago, 19/12/2026): botão Editar na ficha abre o formulário com tudo aberto
+// menos código e CPF/CNPJ; grava no TOTVS e o bloco Histórico de alterações mostra
+// quem alterou, quando, o campo, antes e depois.
 // API: /api/hc/clientes (exige login) — services/hcClientes.js
 // ============================================================================
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AddressBook, UserPlus, MagnifyingGlass, Spinner, X, CaretLeft, CaretRight, MapPin, Phone, EnvelopeSimple, Copy, CheckCircle, WhatsappLogo, IdentificationCard, Buildings, Tag, NotePencil, Prohibit } from '@phosphor-icons/react';
+import { AddressBook, UserPlus, MagnifyingGlass, Spinner, X, CaretLeft, CaretRight, MapPin, Phone, EnvelopeSimple, Copy, CheckCircle, WhatsappLogo, IdentificationCard, Buildings, Tag, NotePencil, Prohibit, ClockCounterClockwise, PencilSimple } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import { apiJson } from '../utils/apiAuth';
 import CadastroClienteHc from '../components/hc/CadastroClienteHc';
@@ -398,6 +401,20 @@ function FichaCliente({ codigo, onClose }) {
   const [f, setF] = useState(null);
   const [erro, setErro] = useState('');
   const [spc, setSpc] = useState(null);
+  const [editando, setEditando] = useState(false);
+  const [recarga, setRecarga] = useState(0); // +1 depois de salvar a edição: relê a ficha e o histórico
+  const [aviso, setAviso] = useState('');
+  const [historico, setHistorico] = useState(null);
+
+  useEffect(() => {
+    let vivo = true;
+    apiJson(`${API}/${codigo}/historico`)
+      .then((j) => vivo && setHistorico(j.data))
+      .catch(() => vivo && setHistorico([]));
+    return () => {
+      vivo = false;
+    };
+  }, [codigo, recarga]);
 
   // situação no SPC: só o financeiro tem acesso; para os demais o bloco não aparece
   useEffect(() => {
@@ -413,7 +430,7 @@ function FichaCliente({ codigo, onClose }) {
 
   useEffect(() => {
     let vivo = true;
-    setF(null);
+    if (!recarga) setF(null);
     setErro('');
     apiJson(`${API}/${codigo}`)
       .then((j) => vivo && setF(j.data))
@@ -421,13 +438,26 @@ function FichaCliente({ codigo, onClose }) {
     return () => {
       vivo = false;
     };
-  }, [codigo]);
+  }, [codigo, recarga]);
 
   useEffect(() => {
-    const esc = (e) => e.key === 'Escape' && onClose();
+    const esc = (e) => e.key === 'Escape' && !editando && onClose();
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+  }, [onClose, editando]);
+
+  const aoEditar = (r) => {
+    setEditando(false);
+    setAviso(r?.alterados ? `Alteração salva: ${r.mudancas.map((m) => m.campo).join(', ')}.` : 'Nada mudou: nenhum campo foi alterado.');
+    setRecarga((n) => n + 1);
+  };
+  // lotes do histórico (cada gravação junta os campos alterados)
+  const lotes = [];
+  for (const h of historico || []) {
+    const l = lotes.find((x) => x.lote === h.lote);
+    if (l) l.campos.push(h);
+    else lotes.push({ lote: h.lote, quem: h.quem, quando: h.quando, campos: [h] });
+  }
 
   const pf = f?.pessoaFisica;
   const pj = f?.pessoaJuridica;
@@ -455,12 +485,33 @@ function FichaCliente({ codigo, onClose }) {
               </div>
             )}
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600" title="Fechar">
-            <X size={18} />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {f && (
+              <button
+                type="button"
+                data-editar
+                onClick={() => (f.cpfCnpj ? (setAviso(''), setEditando(true)) : setAviso('Este cadastro não tem CPF/CNPJ: a alteração tem que ser feita direto no TOTVS.'))}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                title="Editar os dados do cliente (menos código e CPF/CNPJ)"
+              >
+                <PencilSimple size={14} weight="bold" /> Editar
+              </button>
+            )}
+            <button type="button" onClick={onClose} className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600" title="Fechar">
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-3">
+          {aviso && (
+            <div data-aviso-edicao className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+              <CheckCircle size={16} weight="bold" className="mt-0.5 shrink-0" /> <span className="flex-1">{aviso}</span>
+              <button type="button" onClick={() => setAviso('')} className="text-emerald-600 hover:text-emerald-800" title="Fechar aviso">
+                <X size={14} />
+              </button>
+            </div>
+          )}
           {erro && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</div>}
           {!f && !erro && (
             <p className="flex items-center gap-2 p-4 text-sm text-gray-500">
@@ -596,10 +647,32 @@ function FichaCliente({ codigo, onClose }) {
                 </Bloco>
               )}
 
+              {lotes.length > 0 && (
+                <Bloco titulo={`Histórico de alterações (${lotes.length})`} icone={ClockCounterClockwise} data-bloco="historico">
+                  <ul className="space-y-2.5">
+                    {lotes.map((l) => (
+                      <li key={l.lote} data-alteracao className="rounded-lg border border-gray-100 bg-gray-50 p-2.5">
+                        <p className="mb-1 text-xs text-gray-500">
+                          <b className="text-gray-800">{l.quem}</b> em {fmtDataHora(l.quando)}
+                        </p>
+                        <ul className="space-y-0.5 text-sm">
+                          {l.campos.map((c, i) => (
+                            <li key={i} className="text-gray-900">
+                              <span className="font-semibold">{c.campo}:</span> <span className="text-gray-500 line-through decoration-gray-300">{c.antes || 'vazio'}</span> → <span>{c.depois || 'vazio'}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </li>
+                    ))}
+                  </ul>
+                </Bloco>
+              )}
+
               {f.atualizadoEm && <p className="px-1 pb-2 text-[11px] text-gray-400">Cadastro conferido em {fmtDataHora(f.atualizadoEm)}.</p>}
             </>
           )}
         </div>
+        {editando && <CadastroClienteHc editar={codigo} onClose={() => setEditando(false)} onEditado={aoEditar} />}
       </div>
     </div>
   );
