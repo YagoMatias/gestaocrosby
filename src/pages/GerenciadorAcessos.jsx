@@ -471,6 +471,7 @@ const PAGINAS_CADASTRADAS = [
   { path: '/headcoach/registro-fiscal', name: 'Registro Fiscal — notas fiscais por loja (autorizadas, canceladas e com erro), XML em .zip e autorizar nota com erro (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/inutilizacao', name: 'Inutilização — inutiliza na SEFAZ a numeração de NF-e/NFC-e que não vai ser usada (HeadCoach; a API só libera owner e liberados)', category: 'HeadCoach' },
   { path: '/headcoach/carta-correcao', name: 'Carta de Correção — envia à SEFAZ a CC-e de NF-e do HeadCoach e do TOTVS e imprime (HeadCoach; a API só libera owner e liberados)', category: 'HeadCoach' },
+  { path: '/headcoach/sped-fiscal', name: 'SPED Fiscal — gera o arquivo da EFD ICMS/IPI do mês com as notas do HeadCoach para validar no PVA (HeadCoach; a API só libera owner e liberados)', category: 'HeadCoach' },
   { path: '/headcoach/estoque', name: 'Estoque da loja (HeadCoach)', category: 'HeadCoach' },
   { path: '/headcoach/kardex', name: 'Kardex (movimentação de mercadoria)', category: 'HeadCoach' },
   { path: '/headcoach/auditoria-transferencias', name: 'Auditoria de Transferência (origem, destino, nota e recebimento)', category: 'HeadCoach' },

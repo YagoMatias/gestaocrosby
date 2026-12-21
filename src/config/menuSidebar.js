@@ -29,6 +29,7 @@ import {
   LockKey,
   HandCoins,
   Prohibit,
+  FileTxt,
   NotePencil,
   Percent,
   FileText,
@@ -659,6 +660,8 @@ export const headcoach = [
           { name: 'Inutilização', href: '/headcoach/inutilizacao', icon: Prohibit, color: 'text-indigo-600' },
           // Carta de Correção (CC-e) de NF-e na SEFAZ (Nizi, 07/12/2026 — FISFP067): só owner e liberados (a API confere)
           { name: 'Carta de Correção', href: '/headcoach/carta-correcao', icon: NotePencil, color: 'text-indigo-600' },
+          // SPED Fiscal — EFD ICMS/IPI do mês com as notas do HeadCoach (Nizi, 15/12/2026 — FISFP017): só owner e liberados (a API confere)
+          { name: 'SPED Fiscal', href: '/headcoach/sped-fiscal', icon: FileTxt, color: 'text-indigo-600' },
           // vieram do menu Financeiro antigo (Yago, 03/12/2026): Manifestação do Destinatário e Impostos
           {
             name: 'Manifestação do Destinatário',

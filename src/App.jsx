@@ -183,6 +183,7 @@ const HcSaldosClientes = lazy(() => import('./pages/HcSaldosClientes'));
 const HcClientes = lazy(() => import('./pages/HcClientes'));
 const HcRegistroFiscal = lazy(() => import('./pages/HcRegistroFiscal'));
 const HcInutilizacao = lazy(() => import('./pages/HcInutilizacao'));
+const HcSpedFiscal = lazy(() => import('./pages/HcSpedFiscal'));
 const HcCartaCorrecao = lazy(() => import('./pages/HcCartaCorrecao'));
 const HcLimiteClientes = lazy(() => import('./pages/HcLimiteClientes'));
 const HcRecebimentoTitulo = lazy(() => import('./pages/HcRecebimentoTitulo'));
@@ -376,6 +377,7 @@ const protectedRoutes = [
   { path: '/headcoach/liberacao-desconto', component: LiberacaoDesconto },
   { path: '/headcoach/registro-fiscal', component: HcRegistroFiscal },
   { path: '/headcoach/inutilizacao', component: HcInutilizacao },
+  { path: '/headcoach/sped-fiscal', component: HcSpedFiscal },
   { path: '/headcoach/carta-correcao', component: HcCartaCorrecao },
   { path: '/headcoach/limite-clientes', component: HcLimiteClientes },
   { path: '/headcoach/recebimento-titulo', component: HcRecebimentoTitulo },
