@@ -593,6 +593,9 @@ const PDVCrosby = () => {
   // com a liberação de outro usuário, vale o limite DELE nesta venda (owner/admin: tudo)
   const liberadoAte = descontoLiberado ? (descontoLiberado.semLimite || descontoLiberado.pct == null ? 100 : Math.max(limiteDescPct, Number(descontoLiberado.pct) || 0)) : null;
   const maxDescPct = descontoSemLimite ? 100 : liberadoAte ?? limiteDescPct;
+  // O % liberado é guardado com 2 casas (33,3333% vira 33,33%): na conta entra meio centésimo de
+  // folga, senão o desconto que acabou de ser liberado continua bloqueado (R$ 62 em R$ 186, 22/12/2026)
+  const maxDescPctConta = maxDescPct < 100 ? maxDescPct + 0.005 : maxDescPct;
   // Cashback não usado: pergunta ao finalizar (uma vez por cliente/venda)
   const [perguntaCashback, setPerguntaCashback] = useState(false);
   const [cashbackRecusado, setCashbackRecusado] = useState(false);
@@ -1132,15 +1135,15 @@ const PDVCrosby = () => {
         }
         return next;
       });
-    if (pct > maxDescPct + 0.0001) setSenhaDesconto({ pct, aplicar });
+    if (pct > maxDescPctConta) setSenhaDesconto({ pct, aplicar });
     else aplicar();
-  }, [globalDiscount, descModo, maxDescPct, showToast, items]);
+  }, [globalDiscount, descModo, maxDescPctConta, showToast, items]);
 
   // Desconto por peça (R$ no unitário): acima do limite pede a senha
   const mudarDescontoItem = useCallback(
     (item, valor) => {
       const v = Math.min(Math.max(parseFloat(valor) || 0, 0), item.unit);
-      const limite = limiteDescontoItem(item, maxDescPct);
+      const limite = limiteDescontoItem(item, maxDescPctConta);
       if (v <= limite) {
         updateItem(item.key, { discount: v });
         return;
@@ -1152,7 +1155,7 @@ const PDVCrosby = () => {
         aplicar: () => updateItem(item.key, { discount: v }),
       });
     },
-    [maxDescPct, updateItem],
+    [maxDescPctConta, updateItem],
   );
 
   // TROCA: confere as peças nas compras do cliente sempre que muda o cliente,
@@ -1294,7 +1297,7 @@ const PDVCrosby = () => {
 
   // Alguma peça da venda com desconto acima do limite sem liberação (segurança extra)
   const descontoForaDoLimite =
-    maxDescPct < 100 && itensVenda.some((i) => (i.discount || 0) > limiteDescontoItem(i, maxDescPct) + 0.005);
+    maxDescPct < 100 && itensVenda.some((i) => (i.discount || 0) > limiteDescontoItem(i, maxDescPctConta) + 0.005);
 
   // Carrinho na tela: primeiro as peças da TROCA, depois as da VENDA, cada parte
   // agrupada pela referência
