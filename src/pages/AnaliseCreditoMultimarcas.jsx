@@ -721,8 +721,9 @@ export default function AnaliseCreditoMultimarcas() {
         vistos.add(Number(c.code));
         lista.push({ code: Number(c.code), nome: c.nm_pessoa, fantasia: c.fantasy_name, doc: c.cpf, telefone: c.telefone });
       }
-      // clientes cadastrados só no HeadCoach (Novo cliente, códigos 950.000.000+) não estão na base antiga
-      let qh = supabase.from('erp_pessoas').select('code, nome, fantasia, cpf_cnpj, telefone').gte('code', 950000000).limit(50);
+      // clientes cadastrados só no HeadCoach (Novo cliente) não estão na base antiga; desde
+      // 22/12/2026 usam a sequência de códigos do TOTVS, então a busca é pela origem
+      let qh = supabase.from('erp_pessoas').select('code, nome, fantasia, cpf_cnpj, telefone').eq('origem', 'headcoach').eq('is_cliente', true).limit(50);
       const t = termo.replace(/[%,()]/g, ' ');
       if (tipo === 'nome') qh = qh.or(`nome.ilike.%${t}%,fantasia.ilike.%${t}%`);
       else if (tipo === 'fantasia') qh = qh.ilike('fantasia', `%${t}%`);

@@ -331,9 +331,20 @@ const ClientePerfilModal = ({
       setLoading(true);
       try {
         const personCode = parseInt(clienteCode);
-        // Cliente só do HeadCoach (código 950.000.000+) não existe no TOTVS: sem
-        // estatísticas, mas o resto do perfil (informações e documentos) abre.
-        const soHeadcoach = personCode >= 950000000;
+        // Cliente só do HeadCoach não existe no TOTVS: sem estatísticas, mas o resto
+        // do perfil (informações e documentos) abre. Desde 22/12/2026 ele usa a
+        // sequência de códigos do TOTVS, então vale a origem do cadastro (os antigos
+        // ficaram na faixa 950.000.000+).
+        let soHeadcoach = personCode >= 950000000;
+        if (!soHeadcoach && personCode > 0) {
+          const { data: origemHc } = await supabase
+            .from("erp_pessoas")
+            .select("code")
+            .eq("code", personCode)
+            .eq("origem", "headcoach")
+            .maybeSingle();
+          soHeadcoach = !!origemHc;
+        }
         const json = soHeadcoach
           ? { success: true, data: {} }
           : await fetch(`${TotvsURL}person-statistics`, {
