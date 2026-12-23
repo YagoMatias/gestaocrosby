@@ -20,15 +20,14 @@ const FILIAIS = [
   'MIDWAY', 'JOÃO PESSOA', 'NOVA CRUZ', 'CANGUARETAMA', 'PATOS', 'TERESINA',
   'PARNAMIRIM', 'IMPERATRIZ', 'GUARARAPES', 'AYRTON SENNA', 'CIDADE JARDIM', 'BREJINHO',
 ];
-// Lojas que fecharam: só viram coluna no mês em que tiveram faturamento
-const FILIAIS_FECHADAS = ['TACARUNA', 'MACEIÓ', 'CASCAVEL', 'PATTEO OLINDA', 'NATAL'];
+// Só as lojas que faturaram em novembro/2026 (Yago, 23/12/2026): as que já
+// fecharam (Cascavel, Maceió, Patteo Olinda, Tacaruna, Natal) ficam de fora.
 // Código da filial no TOTVS → coluna da DRE (códigos de teste/temporários
-// somam na loja: 990 Brejinho novo, 100/550/551 Parnamirim temporária, 891 Tacaruna)
+// somam na loja: 990 Brejinho novo, 100/550/551 Parnamirim temporária)
 const FILIAL_POR_CODIGO = {
   95: 'MIDWAY', 2: 'JOÃO PESSOA', 5: 'NOVA CRUZ', 65: 'CANGUARETAMA', 94: 'PATOS', 97: 'TERESINA',
   55: 'PARNAMIRIM', 100: 'PARNAMIRIM', 550: 'PARNAMIRIM', 551: 'PARNAMIRIM', 93: 'IMPERATRIZ', 88: 'GUARARAPES',
   90: 'AYRTON SENNA', 87: 'CIDADE JARDIM', 99: 'BREJINHO', 990: 'BREJINHO',
-  89: 'TACARUNA', 891: 'TACARUNA', 91: 'MACEIÓ', 92: 'CASCAVEL', 96: 'PATTEO OLINDA', 11: 'NATAL',
 };
 // Receita: faturamento do canal Varejo por loja, coluna Realizado do New
 // Forecast (Yago, 23/12/2026) — mesma rota do New Forecast, um bloco com o mês
@@ -195,15 +194,12 @@ export default function DreFiliais() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mes]);
-  // Lojas fechadas entram depois das abertas, só no mês em que faturaram
-  const fechadasNoMes = FILIAIS_FECHADAS.filter((f) => dados[mes]?.[f]);
-  const todasDoMes = [...FILIAIS, ...fechadasNoMes];
-  const filiaisTela = filial === 'TODAS' ? todasDoMes : [filial];
+  const filiaisTela = filial === 'TODAS' ? FILIAIS : [filial];
   const colunas = useMemo(() => {
     const doMes = dados[mes] || {};
     const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(doMes[f]) }));
     if (filial === 'TODAS') {
-      cols.push({ nome: 'TOTAL', total: true, valores: calcular(somar(todasDoMes.map((f) => doMes[f]))) });
+      cols.push({ nome: 'TOTAL', total: true, valores: calcular(somar(FILIAIS.map((f) => doMes[f]))) });
     }
     return cols;
   }, [dados, mes, filial]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -254,7 +250,7 @@ export default function DreFiliais() {
               Filial
               <select value={filial} onChange={(e) => setFilial(e.target.value)} className={seletor}>
                 <option value="TODAS">Todas as filiais</option>
-                {[...FILIAIS, ...FILIAIS_FECHADAS].map((f) => (
+                {FILIAIS.map((f) => (
                   <option key={f} value={f}>
                     {f}
                   </option>
