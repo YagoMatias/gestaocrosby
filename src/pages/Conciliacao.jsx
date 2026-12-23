@@ -3144,7 +3144,7 @@ const CelulaConciliacao = ({ l, podeConciliar = l.valor < 0, ocupado, onConcilia
 };
 
 // ─── painel Pró-labore: transferências aos sócios, com justificativa por linha ─
-const PainelProLabore = ({ linhas, salvar, justificar, desfazer, setErro, onDetalhe, semCards = false, filtroExterno = null, renderValor = null }) => {
+const PainelProLabore = ({ linhas, salvar, justificar, desfazer, setErro, onDetalhe, semCards = false, filtroExterno = null, renderValor = null, classeLinha = null, renderAcoes = null }) => {
   const [textos, setTextos] = useState({});
   const [salvando, setSalvando] = useState(null);
   const [filtroLocal, setFiltroLocal] = useState(null); // 'fabio' | 'felipe' | null
@@ -3227,7 +3227,7 @@ const PainelProLabore = ({ linhas, salvar, justificar, desfazer, setErro, onDeta
                 const ocfg = c.origem ? origemCfg(c.origem) : null;
                 const atual = textos[l.id] ?? '';
                 return (
-                  <tr key={l.id} className="border-t border-gray-100 align-top">
+                  <tr key={l.id} className={`border-t border-gray-100 align-top ${classeLinha ? classeLinha(l) : ''}`}>
                     <td className="px-3 py-2 whitespace-nowrap">{fmtData(l.data)}</td>
                     <td className="px-3 py-2">
                       <span className="font-medium text-gray-800">{pessoaObj?.curto || c.referencia?.pessoa || '—'}</span>
@@ -3288,6 +3288,7 @@ const PainelProLabore = ({ linhas, salvar, justificar, desfazer, setErro, onDeta
                       )}
                     </td>
                     <td className="px-2 py-2 text-right whitespace-nowrap">
+                      {renderAcoes && renderAcoes(l)}
                       {c.origem && (
                         <button onClick={abrir} title="Detalhes" className="text-gray-300 hover:text-blue-700 mr-1">
                           <Eye size={13} />

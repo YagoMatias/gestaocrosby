@@ -5,13 +5,14 @@
 // Liberação, pró-labore automático ou marcado), justificativa e comprovante.
 // OFICIAL = saídas dos extratos: não se inclui linha, mas dá para dizer quanto
 // ficou com cada sócio quando um repassa ao outro. TESTE = valores recebidos de
-// contas que não são da empresa, lançados à mão (Yago, 23/12/2026).
+// contas que não são da empresa, lançados à mão (Yago, 23/12/2026). Linha CORTADA
+// (oficial ou teste) continua na lista, riscada, e não soma para ninguém.
 // Os dados vêm de GET /api/pro-labore?de&ate; as ações do extrato (justificar,
 // anexar, desfazer) usam as mesmas rotas da Conciliação.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowsClockwise, Bank, CalendarBlank, MagnifyingGlass, PencilSimple, Plus, Trash, Warning, X } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, ArrowsClockwise, Bank, CalendarBlank, MagnifyingGlass, PencilSimple, Plus, Scissors, Trash, Warning, X } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
-import { ModalTeste, ModalDivisao } from '../components/ProLaboreModais';
+import { ModalTeste, ModalDivisao, ModalCorte } from '../components/ProLaboreModais';
 import { apiJson } from '../utils/apiAuth';
 import { PainelProLabore, DetalheConciliacao, uploadAnexo, headersUsuario, API, fmt, fmtData, fmtDoc, bancoCfg, PESSOAS_PRO_LABORE, MESES, iso, ultimoDia } from './Conciliacao';
 
@@ -28,10 +29,11 @@ const partesDe = (l) => {
   const id = pessoaDe(l);
   return { fabio: 0, felipe: 0, ...(id ? { [id]: Math.abs(l.valor) } : {}) };
 };
-// valor que conta: do sócio filtrado, ou dos dois
+// valor da linha: do sócio filtrado, ou dos dois. Linha cortada não entra nas somas.
 const valorOficial = (l, pessoa) => (pessoa ? partesDe(l)[pessoa] : partesDe(l).fabio + partesDe(l).felipe);
-const somaOficial = (lista, pessoa) => lista.reduce((s, l) => s + valorOficial(l, pessoa), 0);
-const somaTeste = (lista, pessoa) => lista.reduce((s, t) => s + (!pessoa || t.pessoaId === pessoa ? t.valor : 0), 0);
+const somaOficial = (lista, pessoa, cortadas = false) => lista.reduce((s, l) => s + (!!l.corte === cortadas ? valorOficial(l, pessoa) : 0), 0);
+const somaTeste = (lista, pessoa, cortadas = false) => lista.reduce((s, t) => s + (!!t.corte === cortadas && (!pessoa || t.pessoaId === pessoa) ? t.valor : 0), 0);
+const CLASSE_CORTADA = 'bg-gray-100 opacity-60 line-through';
 
 const ProLabore = () => {
   const hoje = new Date();
@@ -48,6 +50,7 @@ const ProLabore = () => {
   const [visao, setVisao] = useState('TUDO'); // TUDO | OFICIAL | TESTE
   const [modalTeste, setModalTeste] = useState(null); // linha em edição ou os valores iniciais de uma nova
   const [modalDivisao, setModalDivisao] = useState(null); // saída oficial
+  const [modalCorte, setModalCorte] = useState(null); // { tipo: 'oficial' | 'teste', linha }
 
   const escolherMes = (m) => {
     setMes(m);
@@ -189,6 +192,18 @@ const ProLabore = () => {
     setDados((d) => ({ ...d, lancamentos: d.lancamentos.map((l) => (l.id === id ? { ...l, divisao: campos ? j.data : null } : l)) }));
     setModalDivisao(null);
   };
+  // campos = cortar; null = voltar a contar
+  const gravarCorte = async (tipo, id, campos) => {
+    const j = await apiJson(`/api/pro-labore/${tipo}/${id}/corte`, campos ? { method: 'PUT', body: campos } : { method: 'DELETE' });
+    const lista = tipo === 'oficial' ? 'lancamentos' : 'teste';
+    setDados((d) => ({ ...d, [lista]: d[lista].map((x) => (x.id === id ? { ...x, corte: j.data.corte } : x)) }));
+    setModalCorte(null);
+  };
+  const botaoCorte = (tipo, linha) => (linha.corte ? (
+    <button onClick={() => gravarCorte(tipo, linha.id, null).catch((e) => setErro(e.message))} title="Voltar a contar como pró-labore" className="mr-2 inline-flex items-center gap-1 text-[11px] text-blue-700 hover:underline"><ArrowCounterClockwise size={12} /> voltar</button>
+  ) : (
+    <button onClick={() => setModalCorte({ tipo, linha })} title="Cortar: não conta como pró-labore" className="mr-2 inline-flex items-center gap-1 text-[11px] text-gray-500 hover:text-red-600"><Scissors size={12} /> cortar</button>
+  ));
   const novoTeste = (ym) => {
     const hojeIso = iso(hoje.getFullYear(), hoje.getMonth() + 1, hoje.getDate());
     setModalTeste({ data: !ym || hojeIso.startsWith(ym) ? hojeIso : `${ym}-01`, pessoaId: filtroPessoa || '' });
@@ -215,6 +230,7 @@ const ProLabore = () => {
         const k = `${l.banco}|${l.conta_apelido || l.conta_id}`;
         if (!bancos.has(k)) bancos.set(k, { banco: l.banco, apelido: l.conta_apelido || '', titular: l.conta_titular || '', total: 0, porPessoa: {} });
         const b = bancos.get(k);
+        if (l.corte) continue;
         b.total += valorOficial(l, filtroPessoa);
         for (const p of PESSOAS_PRO_LABORE) if (!filtroPessoa || filtroPessoa === p.id) b.porPessoa[p.id] = (b.porPessoa[p.id] || 0) + partesDe(l)[p.id];
       }
@@ -223,11 +239,13 @@ const ProLabore = () => {
   }, [linhas, linhasTeste, filtroPessoa]);
 
   // coluna Valor do oficial: a parte de cada um e o lápis para mudar
+  const avisoCorte = (x) => <span className="block text-[10px] font-normal text-gray-700">cortado{x.corte.motivo ? `: ${x.corte.motivo}` : ''}</span>;
   const renderValor = (l) => (
     <span className="inline-block">
-      <button onClick={() => setModalDivisao(l)} title="Mudar quanto ficou com cada um" className="inline-flex items-center gap-1 hover:underline decoration-dotted">
-        {fmt(valorOficial(l, filtroPessoa))} <PencilSimple size={12} className="text-gray-400" />
+      <button onClick={() => setModalDivisao(l)} disabled={!!l.corte} title="Mudar quanto ficou com cada um" className="inline-flex items-center gap-1 hover:underline decoration-dotted">
+        {fmt(valorOficial(l, filtroPessoa))} {!l.corte && <PencilSimple size={12} className="text-gray-400" />}
       </button>
+      {l.corte && avisoCorte(l)}
       {l.divisao && (
         <span className="block text-[10px] font-normal text-gray-600" title={l.divisao.motivo || undefined}>
           {PESSOAS_PRO_LABORE.map((p) => <span key={p.id} className="block">{p.curto} {fmt(l.divisao[p.id])}</span>)}
@@ -241,6 +259,7 @@ const ProLabore = () => {
       <p className="text-[10px] uppercase tracking-wide text-gray-500">{titulo}</p>
       <p className="text-2xl font-bold text-gray-900">{fmt(somaOficial(todas, id) + somaTeste(testes, id))}</p>
       <p className="text-[11px] text-gray-600">Oficial <b>{fmt(somaOficial(todas, id))}</b> · Teste <b>{fmt(somaTeste(testes, id))}</b></p>
+      {somaOficial(todas, id, true) + somaTeste(testes, id, true) > 0 && <p className="text-[11px] text-gray-500">Cortado, fora da conta: {fmt(somaOficial(todas, id, true) + somaTeste(testes, id, true))}</p>}
       <p className="text-[11px] text-gray-400">{rodape}</p>
     </button>
   );
@@ -345,7 +364,7 @@ const ProLabore = () => {
                 ))}
               </div>
               <div className="p-4">
-                {m.linhas.length === 0 ? <p className="text-xs text-gray-400">Nenhuma saída aos sócios nos extratos deste mês.</p> : <PainelProLabore linhas={m.linhas} salvar={salvar} justificar={justificar} desfazer={desfazer} setErro={setErro} onDetalhe={abrirDetalhe} semCards renderValor={renderValor} />}
+                {m.linhas.length === 0 ? <p className="text-xs text-gray-400">Nenhuma saída aos sócios nos extratos deste mês.</p> : <PainelProLabore linhas={m.linhas} salvar={salvar} justificar={justificar} desfazer={desfazer} setErro={setErro} onDetalhe={abrirDetalhe} semCards renderValor={renderValor} classeLinha={(l) => (l.corte ? CLASSE_CORTADA : '')} renderAcoes={(l) => botaoCorte('oficial', l)} />}
               </div>
               </>)}
               {visao !== 'OFICIAL' && (
@@ -362,14 +381,15 @@ const ProLabore = () => {
                         </thead>
                         <tbody>
                           {m.teste.map((t) => (
-                            <tr key={t.id} className="border-t border-gray-100">
+                            <tr key={t.id} className={`border-t border-gray-100 ${t.corte ? CLASSE_CORTADA : ''}`}>
                               <td className="px-3 py-2 whitespace-nowrap">{fmtData(t.data)}</td>
                               <td className="px-3 py-2 font-medium text-gray-800">{PESSOAS_PRO_LABORE.find((p) => p.id === t.pessoaId)?.curto}</td>
                               <td className="px-3 py-2">{t.formaPagamento}</td>
-                              <td className="px-3 py-2 text-right font-semibold text-red-600 whitespace-nowrap">{fmt(t.valor)}</td>
+                              <td className="px-3 py-2 text-right font-semibold text-red-600 whitespace-nowrap">{fmt(t.valor)}{t.corte && avisoCorte(t)}</td>
                               <td className="px-3 py-2 text-gray-800">{t.motivo}</td>
                               <td className="px-3 py-2 text-gray-500">{t.por}</td>
                               <td className="px-2 py-2 text-right whitespace-nowrap">
+                                {botaoCorte('teste', t)}
                                 <button onClick={() => setModalTeste(t)} title="Editar" aria-label="Editar" className="p-1 text-gray-400 hover:text-blue-700"><PencilSimple size={14} /></button>
                                 <button onClick={() => excluirTeste(t)} title="Remover" aria-label="Remover" className="p-1 text-gray-400 hover:text-red-600"><Trash size={14} /></button>
                               </td>
@@ -388,6 +408,7 @@ const ProLabore = () => {
 
       {modalTeste && <ModalTeste inicial={modalTeste} onSalvar={salvarTeste} onClose={() => setModalTeste(null)} />}
       {modalDivisao && <ModalDivisao lancamento={modalDivisao} partes={partesDe(modalDivisao)} onSalvar={gravarDivisao} onRemover={() => gravarDivisao(null)} onClose={() => setModalDivisao(null)} />}
+      {modalCorte && <ModalCorte valor={modalCorte.tipo === 'oficial' ? Math.abs(modalCorte.linha.valor) : modalCorte.linha.valor} data={modalCorte.linha.data} nome={PESSOAS_PRO_LABORE.find((p) => p.id === (modalCorte.linha.pessoaId || pessoaDe(modalCorte.linha)))?.curto || 'o sócio'} onSalvar={(c) => gravarCorte(modalCorte.tipo, modalCorte.linha.id, c)} onClose={() => setModalCorte(null)} />}
       {detalhe && (
         <div className="fixed inset-0 z-50">
           <DetalheConciliacao detalhe={detalhe} onClose={() => setDetalhe(null)} onAnexar={anexar} onRemoverAnexo={removerAnexo} />

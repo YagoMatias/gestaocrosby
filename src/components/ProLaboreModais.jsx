@@ -1,4 +1,4 @@
-// Janelas da página Pró-labore: lançamento do teste e divisão de uma saída oficial.
+// Janelas da página Pró-labore: lançamento do teste, divisão de uma saída oficial e corte de linha.
 import React, { useState } from 'react';
 import { ArrowsClockwise, X } from '@phosphor-icons/react';
 import { PESSOAS_PRO_LABORE, fmt, fmtData } from '../pages/Conciliacao';
@@ -20,7 +20,7 @@ const CampoValor = ({ id, valor, onChange, autoFocus }) => (
   />
 );
 
-const Janela = ({ titulo, onClose, onSubmit, salvando, erro, children, extra = null, podeSalvar = true }) => (
+const Janela = ({ titulo, onClose, onSubmit, salvando, erro, children, extra = null, podeSalvar = true, acao = 'Salvar' }) => (
   <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label={titulo} onKeyDown={(e) => e.key === 'Escape' && !salvando && onClose()}>
     <form
       onSubmit={(e) => {
@@ -41,7 +41,7 @@ const Janela = ({ titulo, onClose, onSubmit, salvando, erro, children, extra = n
         {extra}
         <button type="button" onClick={onClose} disabled={salvando} className="ml-auto h-9 px-4 text-xs rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">Cancelar</button>
         <button type="submit" disabled={!podeSalvar || salvando} className="h-9 px-4 text-xs font-semibold rounded-lg bg-[#000638] text-white hover:bg-[#000638]/90 disabled:opacity-40 inline-flex items-center gap-1">
-          {salvando && <ArrowsClockwise size={13} className="animate-spin" />} Salvar
+          {salvando && <ArrowsClockwise size={13} className="animate-spin" />} {acao}
         </button>
       </div>
     </form>
@@ -134,6 +134,18 @@ export const ModalDivisao = ({ lancamento, partes, onSalvar, onRemover, onClose 
       {sobra > 0 && <p className="text-xs text-amber-800">Faltam {fmt(sobra / 100)} para fechar o valor do banco. Se salvar assim, essa parte fica fora do pró-labore.</p>}
       {sobra < 0 && <p className="text-xs text-red-700">A soma passa {fmt(-sobra / 100)} do valor que saiu do banco.</p>}
       <div><label htmlFor="pld-motivo" className={lbl}>Motivo (opcional)</label><input id="pld-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} className={inp} /></div>
+    </Janela>
+  );
+};
+
+/** Corta uma linha: ela continua na tela, riscada, e deixa de somar para o sócio. */
+export const ModalCorte = ({ valor, data, nome, onSalvar, onClose }) => {
+  const [motivo, setMotivo] = useState('');
+  const { salvando, erro, gravar } = useGravar();
+  return (
+    <Janela titulo="Cortar do pró-labore" acao="Cortar" onClose={onClose} salvando={salvando} erro={erro} onSubmit={() => gravar(() => onSalvar({ motivo }))}>
+      <p className="text-xs text-gray-600"><b className="text-gray-900">{fmt(valor)}</b> de {fmtData(data)}, para {nome}. A linha continua na lista, riscada, e o valor deixa de contar como pró-labore.</p>
+      <div><label htmlFor="plc-motivo" className={lbl}>Motivo (opcional)</label><input id="plc-motivo" autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="ex.: repassou para fornecedor" className={inp} /></div>
     </Janela>
   );
 };
