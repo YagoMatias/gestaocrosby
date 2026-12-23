@@ -3144,7 +3144,7 @@ const CelulaConciliacao = ({ l, podeConciliar = l.valor < 0, ocupado, onConcilia
 };
 
 // ─── painel Pró-labore: transferências aos sócios, com justificativa por linha ─
-const PainelProLabore = ({ linhas, salvar, justificar, desfazer, setErro, onDetalhe, semCards = false, filtroExterno = null }) => {
+const PainelProLabore = ({ linhas, salvar, justificar, desfazer, setErro, onDetalhe, semCards = false, filtroExterno = null, renderValor = null }) => {
   const [textos, setTextos] = useState({});
   const [salvando, setSalvando] = useState(null);
   const [filtroLocal, setFiltroLocal] = useState(null); // 'fabio' | 'felipe' | null
@@ -3239,7 +3239,7 @@ const PainelProLabore = ({ linhas, salvar, justificar, desfazer, setErro, onDeta
                       {!semCards ? null : <span className="block text-[10px] text-gray-400">{bancoCfg(l.banco).label} {l.conta_apelido || ''}</span>}
                     </td>
                     <td className="px-3 py-2 text-gray-500 max-w-[150px] truncate" title={l.contraparte_banco || ''}>{l.contraparte_banco || '—'}</td>
-                    <td className="px-3 py-2 text-right font-semibold text-red-600 whitespace-nowrap">{fmt(Math.abs(l.valor))}</td>
+                    <td className="px-3 py-2 text-right font-semibold text-red-600 whitespace-nowrap">{renderValor ? renderValor(l) : fmt(Math.abs(l.valor))}</td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       {!c.origem ? (
                         <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-100 text-amber-800">pendente</span>

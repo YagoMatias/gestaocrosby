@@ -3,13 +3,17 @@
 // grupo, somadas por mês: quanto cada um recebeu, em que banco, com a
 // conciliação de cada lançamento (duplicata PROLABORE do Contas a Pagar,
 // Liberação, pró-labore automático ou marcado), justificativa e comprovante.
-// Os dados vêm de GET /api/fluxo-caixa-ext/pro-labore?de&ate (mesma leitura
-// do Extrato Bancário + conciliação); as ações (justificar, anexar, desfazer)
-// usam as mesmas rotas da Conciliação.
+// OFICIAL = saídas dos extratos: não se inclui linha, mas dá para dizer quanto
+// ficou com cada sócio quando um repassa ao outro. TESTE = valores recebidos de
+// contas que não são da empresa, lançados à mão (Yago, 23/12/2026).
+// Os dados vêm de GET /api/pro-labore?de&ate; as ações do extrato (justificar,
+// anexar, desfazer) usam as mesmas rotas da Conciliação.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowsClockwise, Bank, CalendarBlank, MagnifyingGlass, Warning, X } from '@phosphor-icons/react';
+import { ArrowsClockwise, Bank, CalendarBlank, MagnifyingGlass, PencilSimple, Plus, Trash, Warning, X } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
-import { PainelProLabore, DetalheConciliacao, uploadAnexo, headersUsuario, API, fmt, fmtDoc, bancoCfg, PESSOAS_PRO_LABORE, MESES, iso, ultimoDia } from './Conciliacao';
+import { ModalTeste, ModalDivisao } from '../components/ProLaboreModais';
+import { apiJson } from '../utils/apiAuth';
+import { PainelProLabore, DetalheConciliacao, uploadAnexo, headersUsuario, API, fmt, fmtData, fmtDoc, bancoCfg, PESSOAS_PRO_LABORE, MESES, iso, ultimoDia } from './Conciliacao';
 
 const NOMES_MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const rotuloMes = (ym) => {
@@ -17,23 +21,43 @@ const rotuloMes = (ym) => {
   return `${NOMES_MES[m - 1]} ${y}`;
 };
 
+// quanto de uma saída oficial ficou com cada sócio (sem divisão, tudo de quem recebeu)
+const pessoaDe = (l) => l.proLabore?.pessoaId || l.conciliacao?.referencia?.pessoaId || PESSOAS_PRO_LABORE.find((p) => p.cpf === l.conciliacao?.referencia?.cpf)?.id || null;
+const partesDe = (l) => {
+  if (l.divisao) return { fabio: l.divisao.fabio, felipe: l.divisao.felipe };
+  const id = pessoaDe(l);
+  return { fabio: 0, felipe: 0, ...(id ? { [id]: Math.abs(l.valor) } : {}) };
+};
+// valor que conta: do sócio filtrado, ou dos dois
+const valorOficial = (l, pessoa) => (pessoa ? partesDe(l)[pessoa] : partesDe(l).fabio + partesDe(l).felipe);
+const somaOficial = (lista, pessoa) => lista.reduce((s, l) => s + valorOficial(l, pessoa), 0);
+const somaTeste = (lista, pessoa) => lista.reduce((s, t) => s + (!pessoa || t.pessoaId === pessoa ? t.valor : 0), 0);
+
 const ProLabore = () => {
   const hoje = new Date();
   const [ano] = useState(hoje.getFullYear());
-  const [mes, setMes] = useState(MESES[hoje.getMonth()]);
-  const [deForm, setDeForm] = useState(iso(hoje.getFullYear(), hoje.getMonth() + 1, 1));
-  const [ateForm, setAteForm] = useState(iso(hoje.getFullYear(), hoje.getMonth() + 1, ultimoDia(hoje.getFullYear(), hoje.getMonth() + 1)));
+  const [mes, setMes] = useState('OUT-DEZ');
+  const [deForm, setDeForm] = useState(iso(ano, 10, 1));
+  const [ateForm, setAteForm] = useState(iso(ano, 12, 31));
   const [periodo, setPeriodo] = useState(null); // { de, ate } aplicado
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState(null);
   const [filtroPessoa, setFiltroPessoa] = useState(null);
   const [detalhe, setDetalhe] = useState(null);
+  const [visao, setVisao] = useState('TUDO'); // TUDO | OFICIAL | TESTE
+  const [modalTeste, setModalTeste] = useState(null); // linha em edição ou os valores iniciais de uma nova
+  const [modalDivisao, setModalDivisao] = useState(null); // saída oficial
 
   const escolherMes = (m) => {
     setMes(m);
     if (m === 'ANO') {
       setDeForm(iso(ano, 1, 1));
+      setAteForm(iso(ano, 12, 31));
+      return;
+    }
+    if (m === 'OUT-DEZ') {
+      setDeForm(iso(ano, 10, 1));
       setAteForm(iso(ano, 12, 31));
       return;
     }
@@ -55,9 +79,7 @@ const ProLabore = () => {
     if (!periodo) return;
     setCarregando(true);
     try {
-      const r = await fetch(`${API}/pro-labore?${new URLSearchParams(periodo)}`);
-      const j = await r.json();
-      if (!j?.success) throw new Error(j?.message || 'Falha ao buscar o pró-labore.');
+      const j = await apiJson(`/api/pro-labore?${new URLSearchParams(periodo)}`);
       setDados(j.data);
     } catch (e) {
       setErro(e.message);
@@ -142,31 +164,86 @@ const ProLabore = () => {
     carregar();
   };
 
+  // ── teste e divisão do oficial: grava e atualiza só a linha, sem reler os extratos ──
+  const salvarTeste = async (campos) => {
+    const id = modalTeste?.id;
+    const j = await apiJson(id ? `/api/pro-labore/teste/${id}` : '/api/pro-labore/teste', { method: id ? 'PUT' : 'POST', body: campos });
+    const t = j.data;
+    const noPeriodo = periodo && t.data >= periodo.de && t.data <= periodo.ate;
+    setDados((d) => (d ? { ...d, teste: [...d.teste.filter((x) => x.id !== t.id), ...(noPeriodo ? [t] : [])] } : d));
+    setModalTeste(null);
+    setErro(noPeriodo ? null : `Salvo com data de ${fmtData(t.data)}, fora do período da tela. Mude o período para ver a linha.`);
+  };
+  const excluirTeste = async (t) => {
+    if (!window.confirm(`Remover ${fmt(t.valor)} de ${fmtData(t.data)} do pró-labore teste?`)) return;
+    try {
+      await apiJson(`/api/pro-labore/teste/${t.id}`, { method: 'DELETE' });
+      setDados((d) => ({ ...d, teste: d.teste.filter((x) => x.id !== t.id) }));
+    } catch (e) {
+      setErro(e.message);
+    }
+  };
+  const gravarDivisao = async (campos) => {
+    const id = modalDivisao.id;
+    const j = await apiJson(`/api/pro-labore/oficial/${id}/divisao`, campos ? { method: 'PUT', body: campos } : { method: 'DELETE' });
+    setDados((d) => ({ ...d, lancamentos: d.lancamentos.map((l) => (l.id === id ? { ...l, divisao: campos ? j.data : null } : l)) }));
+    setModalDivisao(null);
+  };
+  const novoTeste = (ym) => {
+    const hojeIso = iso(hoje.getFullYear(), hoje.getMonth() + 1, hoje.getDate());
+    setModalTeste({ data: !ym || hojeIso.startsWith(ym) ? hojeIso : `${ym}-01`, pessoaId: filtroPessoa || '' });
+  };
+
   // ── agregações ──
-  const pessoaDe = (l) => l.proLabore?.pessoaId || l.conciliacao?.referencia?.pessoaId || PESSOAS_PRO_LABORE.find((p) => p.cpf === l.conciliacao?.referencia?.cpf)?.id || null;
-  const linhas = useMemo(() => (dados?.lancamentos || []).filter((l) => !filtroPessoa || pessoaDe(l) === filtroPessoa), [dados, filtroPessoa]);
-  const todas = dados?.lancamentos || [];
-  const totalPessoa = (lista, id) => lista.filter((l) => pessoaDe(l) === id).reduce((s, l) => s + Math.abs(l.valor), 0);
+  const todas = useMemo(() => (visao === 'TESTE' ? [] : dados?.lancamentos || []), [dados, visao]);
+  const testes = useMemo(() => (visao === 'OFICIAL' ? [] : dados?.teste || []), [dados, visao]);
+  const linhas = useMemo(() => todas.filter((l) => !filtroPessoa || partesDe(l)[filtroPessoa] > 0), [todas, filtroPessoa]);
+  const linhasTeste = useMemo(() => testes.filter((t) => !filtroPessoa || t.pessoaId === filtroPessoa), [testes, filtroPessoa]);
   const meses = useMemo(() => {
     const m = new Map();
-    for (const l of linhas) {
-      const ym = String(l.data).slice(0, 7);
-      if (!m.has(ym)) m.set(ym, []);
-      m.get(ym).push(l);
-    }
-    return [...m.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([ym, ls]) => {
+    const doMes = (data) => {
+      const ym = String(data).slice(0, 7);
+      if (!m.has(ym)) m.set(ym, { ls: [], ts: [] });
+      return m.get(ym);
+    };
+    for (const l of linhas) doMes(l.data).ls.push(l);
+    for (const t of linhasTeste) doMes(t.data).ts.push(t);
+    const porData = (a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : a.id - b.id);
+    return [...m.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([ym, { ls, ts }]) => {
       const bancos = new Map();
       for (const l of ls) {
         const k = `${l.banco}|${l.conta_apelido || l.conta_id}`;
         if (!bancos.has(k)) bancos.set(k, { banco: l.banco, apelido: l.conta_apelido || '', titular: l.conta_titular || '', total: 0, porPessoa: {} });
         const b = bancos.get(k);
-        b.total += Math.abs(l.valor);
-        const pid = pessoaDe(l) || 'outros';
-        b.porPessoa[pid] = (b.porPessoa[pid] || 0) + Math.abs(l.valor);
+        b.total += valorOficial(l, filtroPessoa);
+        for (const p of PESSOAS_PRO_LABORE) if (!filtroPessoa || filtroPessoa === p.id) b.porPessoa[p.id] = (b.porPessoa[p.id] || 0) + partesDe(l)[p.id];
       }
-      return { ym, linhas: ls.sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0)), total: ls.reduce((s, l) => s + Math.abs(l.valor), 0), bancos: [...bancos.values()].sort((a, b) => b.total - a.total) };
+      return { ym, linhas: ls.sort(porData), teste: ts.sort(porData), oficial: somaOficial(ls, filtroPessoa), totalTeste: somaTeste(ts, filtroPessoa), bancos: [...bancos.values()].sort((a, b) => b.total - a.total) };
     });
-  }, [linhas]);
+  }, [linhas, linhasTeste, filtroPessoa]);
+
+  // coluna Valor do oficial: a parte de cada um e o lápis para mudar
+  const renderValor = (l) => (
+    <span className="inline-block">
+      <button onClick={() => setModalDivisao(l)} title="Mudar quanto ficou com cada um" className="inline-flex items-center gap-1 hover:underline decoration-dotted">
+        {fmt(valorOficial(l, filtroPessoa))} <PencilSimple size={12} className="text-gray-400" />
+      </button>
+      {l.divisao && (
+        <span className="block text-[10px] font-normal text-gray-600" title={l.divisao.motivo || undefined}>
+          {PESSOAS_PRO_LABORE.map((p) => <span key={p.id} className="block">{p.curto} {fmt(l.divisao[p.id])}</span>)}
+          <span className="block text-gray-400">extrato {fmt(Math.abs(l.valor))}</span>
+        </span>
+      )}
+    </span>
+  );
+  const CardTotal = ({ id, titulo, rodape }) => (
+    <button onClick={() => setFiltroPessoa(filtroPessoa === id ? null : id)} className={`text-left rounded-xl border px-4 py-3 ${filtroPessoa === id ? 'border-purple-400 bg-purple-50 ring-2 ring-purple-300' : 'border-gray-200 bg-white hover:bg-gray-50'}`} title={id ? 'Clique para ver só este sócio' : 'Clique para ver os dois'}>
+      <p className="text-[10px] uppercase tracking-wide text-gray-500">{titulo}</p>
+      <p className="text-2xl font-bold text-gray-900">{fmt(somaOficial(todas, id) + somaTeste(testes, id))}</p>
+      <p className="text-[11px] text-gray-600">Oficial <b>{fmt(somaOficial(todas, id))}</b> · Teste <b>{fmt(somaTeste(testes, id))}</b></p>
+      <p className="text-[11px] text-gray-400">{rodape}</p>
+    </button>
+  );
 
   const chip = (ativo, cor = 'bg-[#000638] text-white') => `px-2.5 py-1.5 text-[0.7rem] font-medium rounded-md transition-colors border ${ativo ? `${cor} border-transparent` : 'bg-white text-gray-600 hover:bg-gray-100 border-gray-300'}`;
   const inp = 'w-full h-9 px-2 text-xs border border-[#000638]/30 rounded-lg bg-[#f8f9fb] text-[#000638] focus:outline-none focus:ring-2 focus:ring-[#000638]';
@@ -174,7 +251,7 @@ const ProLabore = () => {
 
   return (
     <div className="min-h-screen bg-gray-50 px-3 py-4 md:p-6 pb-24 md:pb-6 relative">
-      <PageTitle title="Pró-labore" subtitle="Transferências aos sócios em todas as contas do grupo, somadas por mês, com conciliação, justificativa e comprovante" icon={Bank} />
+      <PageTitle title="Pró-labore" subtitle="Oficial (extratos das contas da empresa) e teste (recebido de outras contas), por mês e por sócio" icon={Bank} />
 
       <div className="bg-white rounded-lg shadow-lg border border-[#000638]/10 p-3 md:p-4 mb-4">
         <div className="grid grid-cols-2 lg:grid-cols-12 gap-x-3 gap-y-2.5 items-center">
@@ -192,6 +269,7 @@ const ProLabore = () => {
             <label className={lbl}>Período ({ano})</label>
             <div className="flex flex-wrap gap-1 min-h-9 items-center">
               <button onClick={() => escolherMes('ANO')} className={`${chip(mes === 'ANO')} px-3`}>ANO</button>
+              <button onClick={() => escolherMes('OUT-DEZ')} className={`${chip(mes === 'OUT-DEZ')} px-3`}>OUT–DEZ</button>
               {MESES.map((m) => (
                 <button key={m} onClick={() => escolherMes(m)} className={chip(mes === m)}>{m}</button>
               ))}
@@ -221,21 +299,16 @@ const ProLabore = () => {
         <>
           {/* totais do período: clique filtra o sócio */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
-            <button onClick={() => setFiltroPessoa(null)} className={`text-left rounded-xl border px-4 py-3 ${!filtroPessoa ? 'border-purple-400 bg-purple-50 ring-2 ring-purple-300' : 'border-purple-200 bg-purple-50/60 hover:bg-purple-50'}`}>
-              <p className="text-[10px] uppercase tracking-wide text-purple-700">Pró-labore no período · todos os bancos</p>
-              <p className="text-2xl font-bold text-purple-900">{fmt(todas.reduce((s, l) => s + Math.abs(l.valor), 0))}</p>
-              <p className="text-[11px] text-purple-700">{todas.length} transferência(s) · {meses.length} mês(es)</p>
-            </button>
-            {PESSOAS_PRO_LABORE.map((p) => (
-              <button key={p.id} onClick={() => setFiltroPessoa(filtroPessoa === p.id ? null : p.id)} className={`text-left rounded-xl border px-4 py-3 ${filtroPessoa === p.id ? 'border-purple-400 bg-purple-50 ring-2 ring-purple-300' : 'border-gray-200 bg-white hover:bg-gray-50'}`} title="Clique para ver só este sócio">
-                <p className="text-[10px] uppercase tracking-wide text-gray-400">{p.pessoa}</p>
-                <p className="text-2xl font-bold text-gray-800">{fmt(totalPessoa(todas, p.id))}</p>
-                <p className="text-[11px] text-gray-500">{fmtDoc(p.cpf)} · {todas.filter((l) => pessoaDe(l) === p.id).length} transferência(s)</p>
-              </button>
-            ))}
+            {CardTotal({ id: null, titulo: 'Pró-labore no período · os dois', rodape: `${todas.length} saída(s) do extrato · ${testes.length} do teste` })}
+            {PESSOAS_PRO_LABORE.map((p) => <React.Fragment key={p.id}>{CardTotal({ id: p.id, titulo: p.pessoa, rodape: fmtDoc(p.cpf) })}</React.Fragment>)}
           </div>
 
-          {meses.length === 0 && <p className="text-sm text-gray-400 text-center py-10">Nenhuma transferência aos sócios no período.</p>}
+          <div className="flex flex-wrap items-center gap-1 mb-4">
+            {[['TUDO', 'Oficial e teste'], ['OFICIAL', 'Só oficial'], ['TESTE', 'Só teste']].map(([k, t]) => <button key={k} onClick={() => setVisao(k)} className={chip(visao === k)}>{t}</button>)}
+            <button onClick={() => novoTeste()} className="ml-auto h-9 px-3 text-xs font-semibold rounded-lg bg-[#000638] text-white hover:bg-[#000638]/90 inline-flex items-center gap-1"><Plus size={13} weight="bold" /> Adicionar no teste</button>
+          </div>
+
+          {meses.length === 0 && <p className="text-sm text-gray-400 text-center py-10">Nada no período com esses filtros.</p>}
 
           {meses.map((m) => (
             <div key={m.ym} className="bg-white rounded-xl shadow-sm border border-gray-200 mb-4 overflow-hidden">
@@ -246,15 +319,17 @@ const ProLabore = () => {
                 </div>
                 <div>
                   <p className="text-[10px] uppercase tracking-wide text-gray-400">Total no mês</p>
-                  <p className="text-base font-bold text-purple-900">{fmt(m.total)}</p>
+                  <p className="text-base font-bold text-purple-900">{fmt(m.oficial + m.totalTeste)}</p>
                 </div>
                 {PESSOAS_PRO_LABORE.filter((p) => !filtroPessoa || filtroPessoa === p.id).map((p) => (
                   <div key={p.id}>
                     <p className="text-[10px] uppercase tracking-wide text-gray-400">{p.curto}</p>
-                    <p className="text-base font-semibold text-gray-800">{fmt(totalPessoa(m.linhas, p.id))}</p>
+                    <p className="text-base font-semibold text-gray-800">{fmt(somaOficial(m.linhas, p.id) + somaTeste(m.teste, p.id))}</p>
                   </div>
                 ))}
               </div>
+              {visao !== 'TESTE' && (<>
+              <h3 className="px-4 pt-3 text-xs font-bold text-[#000638]">Pró-labore oficial · {fmt(m.oficial)}</h3>
               {/* por banco */}
               <div className="px-4 py-2 border-b border-gray-100 flex flex-wrap gap-2">
                 {m.bancos.map((b) => (
@@ -270,13 +345,49 @@ const ProLabore = () => {
                 ))}
               </div>
               <div className="p-4">
-                <PainelProLabore linhas={m.linhas} salvar={salvar} justificar={justificar} desfazer={desfazer} setErro={setErro} onDetalhe={abrirDetalhe} semCards filtroExterno={filtroPessoa} />
+                {m.linhas.length === 0 ? <p className="text-xs text-gray-400">Nenhuma saída aos sócios nos extratos deste mês.</p> : <PainelProLabore linhas={m.linhas} salvar={salvar} justificar={justificar} desfazer={desfazer} setErro={setErro} onDetalhe={abrirDetalhe} semCards renderValor={renderValor} />}
               </div>
+              </>)}
+              {visao !== 'OFICIAL' && (
+                <div className="p-4 border-t border-gray-200">
+                  <div className="flex items-center mb-2">
+                    <h3 className="text-xs font-bold text-[#000638]">Pró-labore teste · {fmt(m.totalTeste)}</h3>
+                    <button onClick={() => novoTeste(m.ym)} className="ml-auto text-xs text-blue-700 hover:underline inline-flex items-center gap-1"><Plus size={12} /> Adicionar linha</button>
+                  </div>
+                  {m.teste.length === 0 ? <p className="text-xs text-gray-400">Nenhum valor lançado neste mês.</p> : (
+                    <div className="border border-gray-200 rounded-lg overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-gray-50 text-gray-600">
+                          <tr>{['Data', 'Quem recebeu', 'Forma de pagamento', 'Valor', 'Motivo', 'Lançado por', ''].map((t, i) => <th key={i} className={`px-3 py-2 font-semibold whitespace-nowrap ${t === 'Valor' ? 'text-right' : 'text-left'}`}>{t}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                          {m.teste.map((t) => (
+                            <tr key={t.id} className="border-t border-gray-100">
+                              <td className="px-3 py-2 whitespace-nowrap">{fmtData(t.data)}</td>
+                              <td className="px-3 py-2 font-medium text-gray-800">{PESSOAS_PRO_LABORE.find((p) => p.id === t.pessoaId)?.curto}</td>
+                              <td className="px-3 py-2">{t.formaPagamento}</td>
+                              <td className="px-3 py-2 text-right font-semibold text-red-600 whitespace-nowrap">{fmt(t.valor)}</td>
+                              <td className="px-3 py-2 text-gray-800">{t.motivo}</td>
+                              <td className="px-3 py-2 text-gray-500">{t.por}</td>
+                              <td className="px-2 py-2 text-right whitespace-nowrap">
+                                <button onClick={() => setModalTeste(t)} title="Editar" aria-label="Editar" className="p-1 text-gray-400 hover:text-blue-700"><PencilSimple size={14} /></button>
+                                <button onClick={() => excluirTeste(t)} title="Remover" aria-label="Remover" className="p-1 text-gray-400 hover:text-red-600"><Trash size={14} /></button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </>
       )}
 
+      {modalTeste && <ModalTeste inicial={modalTeste} onSalvar={salvarTeste} onClose={() => setModalTeste(null)} />}
+      {modalDivisao && <ModalDivisao lancamento={modalDivisao} partes={partesDe(modalDivisao)} onSalvar={gravarDivisao} onRemover={() => gravarDivisao(null)} onClose={() => setModalDivisao(null)} />}
       {detalhe && (
         <div className="fixed inset-0 z-50">
           <DetalheConciliacao detalhe={detalhe} onClose={() => setDetalhe(null)} onAnexar={anexar} onRemoverAnexo={removerAnexo} />
