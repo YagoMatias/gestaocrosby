@@ -89,21 +89,26 @@ const filialDaFolha = (s, comEmpresa) => {
 const limparNome = (s) =>
   String(s || '').replace(/^\s*\d+\s*-\s*/, '').replace(/\s*\(.*\)\s*$/, '').trim().toUpperCase();
 function pessoalPorLoja(pf) {
-  const pessoas = {}; // nome → { filial, empresa }
+  const pessoas = {}; // nome → { filial, empresa, funcao }
   for (const r of pf.rubricas || []) {
     for (const f of r.funcionarios || []) {
       const k = limparNome(f.nome);
-      if (f.chapa && !pessoas[k]) pessoas[k] = { filial: filialDaFolha(f.loja, true), empresa: String(f.empresa || '').toUpperCase() };
+      if (f.chapa && !pessoas[k]) pessoas[k] = { filial: filialDaFolha(f.loja, true), empresa: String(f.empresa || '').toUpperCase(), funcao: f.funcao || '' };
     }
   }
   const porFilial = {};
   const custoPessoa = {};
   let fora = 0;
-  const add = (fil, desc, v) => {
+  // Cada valor guarda também o funcionário (para abrir a rubrica por pessoa)
+  const add = (fil, desc, v, nome, funcao) => {
     if (!fil) { fora += v; return; }
-    const o = porFilial[fil] || (porFilial[fil] = { total: 0, rubricas: {} });
+    const o = porFilial[fil] || (porFilial[fil] = { total: 0, rubricas: {}, func: {} });
     o.total += v;
     o.rubricas[desc] = (o.rubricas[desc] || 0) + v;
+    const lista = o.func[desc] || (o.func[desc] = {});
+    const quem = nome || 'SEM NOME';
+    const it = lista[quem] || (lista[quem] = { nome: quem, funcao: funcao || '', valor: 0 });
+    it.valor += v;
   };
   const daEmpresa = [];
   const semDetalhe = [];
@@ -118,9 +123,9 @@ function pessoalPorLoja(pf) {
       const v = Number(f.valor) || 0;
       const k = limparNome(f.nome);
       if (pessoas[k]) {
-        add(pessoas[k].filial, r.desc, v);
+        add(pessoas[k].filial, r.desc, v, k, pessoas[k].funcao);
         custoPessoa[k] = (custoPessoa[k] || 0) + v;
-      } else if (filialDaFolha(f.loja, false)) add(filialDaFolha(f.loja, false), r.desc, v);
+      } else if (filialDaFolha(f.loja, false)) add(filialDaFolha(f.loja, false), r.desc, v, k, f.funcao);
       else daEmpresa.push({ empresa: String(f.empresa || f.nome).toUpperCase().replace(/^\s*\d+\s*-\s*/, ''), v, desc: r.desc });
     }
   }
@@ -128,18 +133,23 @@ function pessoalPorLoja(pf) {
     const da = Object.entries(pessoas).filter(([, x]) => x.empresa === e.empresa);
     const base = da.reduce((a, [k]) => a + (custoPessoa[k] || 0), 0);
     if (!base) { fora += e.v; continue; }
-    for (const [k, x] of da) add(x.filial, e.desc, (e.v * (custoPessoa[k] || 0)) / base);
+    for (const [k, x] of da) add(x.filial, e.desc, (e.v * (custoPessoa[k] || 0)) / base, k, x.funcao);
   }
-  const todas = Object.values(pessoas);
+  const todas = Object.entries(pessoas);
   for (const r of semDetalhe) {
     const v = Number(r.valor) || 0;
     if (!todas.length) { fora += v; continue; }
-    for (const x of todas) add(x.filial, r.desc, v / todas.length);
+    for (const [k, x] of todas) add(x.filial, r.desc, v / todas.length, k, x.funcao);
   }
   const r2 = (v) => Math.round(v * 100) / 100;
   for (const o of Object.values(porFilial)) {
     o.total = r2(o.total);
     for (const k of Object.keys(o.rubricas)) o.rubricas[k] = r2(o.rubricas[k]);
+    for (const k of Object.keys(o.func)) {
+      o.func[k] = Object.values(o.func[k])
+        .map((x) => ({ ...x, valor: r2(x.valor) }))
+        .sort((a, b) => b.valor - a.valor);
+    }
   }
   return { porFilial, fora: r2(fora) };
 }
@@ -272,6 +282,14 @@ export default function DreFiliais() {
   // Folha do Forecast separada por loja, por mês, e a linha PESSOAL aberta
   const [pessoal, setPessoal] = useState({});
   const [pessoalAberto, setPessoalAberto] = useState(false);
+  const [rubricasAbertas, setRubricasAbertas] = useState(() => new Set());
+  const alternarRubrica = (desc) =>
+    setRubricasAbertas((prev) => {
+      const n = new Set(prev);
+      if (n.has(desc)) n.delete(desc);
+      else n.add(desc);
+      return n;
+    });
 
   const mes = `${ano}-${String(mesNum).padStart(2, '0')}`;
 
@@ -334,6 +352,18 @@ export default function DreFiliais() {
     }
     return Object.entries(tot).sort((a, b) => b[1] - a[1]).map(([k]) => k);
   }, [pessoalMes]);
+  // Funcionários de cada rubrica, com a loja (só das colunas na tela)
+  const funcPorRubrica = useMemo(() => {
+    const out = {};
+    const lojas = filial === 'TODAS' ? FILIAIS : [filial];
+    for (const f of lojas) {
+      for (const [desc, lista] of Object.entries(pessoalMes?.porFilial?.[f]?.func || {})) {
+        for (const x of lista) (out[desc] || (out[desc] = [])).push({ ...x, filial: f });
+      }
+    }
+    for (const k of Object.keys(out)) out[k].sort((a, b) => b.valor - a.valor);
+    return out;
+  }, [pessoalMes, filial]);
 
   const filiaisTela = filial === 'TODAS' ? FILIAIS : [filial];
   const colunas = useMemo(() => {
@@ -544,8 +574,14 @@ export default function DreFiliais() {
                   {ehPessoal &&
                     pessoalAberto &&
                     rubricasPessoal.map((desc) => (
-                      <tr key={'pes-' + desc} className="bg-white">
-                        <td className="sticky left-0 z-10 bg-white border border-gray-200 pl-12 pr-3 py-1 whitespace-nowrap text-[10px] text-gray-500">
+                      <React.Fragment key={'pes-' + desc}>
+                      <tr className="bg-white">
+                        <td
+                          onClick={() => alternarRubrica(desc)}
+                          title="Clique para abrir por funcionário"
+                          className="sticky left-0 z-10 bg-white border border-gray-200 pl-8 pr-3 py-1 whitespace-nowrap text-[10px] text-gray-500 cursor-pointer hover:text-blue-700"
+                        >
+                          <span className="inline-block w-3 text-gray-400">{rubricasAbertas.has(desc) ? '▾' : '▸'}</span>
                           {desc}
                         </td>
                         {colunas.map((c) => {
@@ -565,6 +601,27 @@ export default function DreFiliais() {
                           );
                         })}
                       </tr>
+                      {rubricasAbertas.has(desc) &&
+                        (funcPorRubrica[desc] || []).map((x) => (
+                          <tr key={'pes-' + desc + '-' + x.filial + '-' + x.nome} className="bg-gray-50/60">
+                            <td className="sticky left-0 z-10 bg-gray-50 border border-gray-200 pl-16 pr-3 py-0.5 whitespace-nowrap text-[10px] text-gray-500">
+                              {x.nome}
+                              {x.funcao ? <span className="text-gray-400"> · {x.funcao}</span> : null}
+                            </td>
+                            {colunas.map((c) => (
+                              <td
+                                key={c.nome}
+                                className={
+                                  'border border-gray-200 px-3 py-0.5 text-right tabular-nums whitespace-nowrap text-[10px] text-gray-500' +
+                                  (c.total ? ' bg-blue-50/60' : '')
+                                }
+                              >
+                                {c.total || c.nome === x.filial ? fmtMoeda(x.valor) : '-'}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </React.Fragment>
                     ))}
                   </React.Fragment>
                 );
