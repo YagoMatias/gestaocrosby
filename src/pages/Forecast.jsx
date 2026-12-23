@@ -143,8 +143,9 @@ const PCT_RAZAO = {
   '% LUCRO LÍQUIDO': ['LUCRO LÍQUIDO', 'RECEITA OPERACIONAL LÍQUIDA'],
 };
 // Colunas anuais da previsão (Niziany 30/10). 2026: soma de janeiro a dezembro.
-// 2027: receita soma os meses de 2026, impostos e CMV seguem o % do último
-// realizado, o resto é esse mês × 12.
+// 2027: receita e despesas iguais à soma dos meses de 2026 (Yago, 23/12/2026;
+// antes as despesas eram o último realizado × 12); impostos e CMV seguem o %
+// do último realizado.
 const COLUNAS_ANO = [
   { key: 'ANO2026', label: '2026', tipo: 'forecast', grupo: 'ano', ano: 2026 },
   { key: 'ANO2027', label: '2027', tipo: 'forecast', grupo: 'ano', ano: 2027 },
@@ -972,7 +973,7 @@ export default function Forecast({ modoCorte = false }) {
     );
   };
   const herdadoAdd = (add, c) => {
-    if (c.key === 'ANO2026') {
+    if (c.key === 'ANO2026' || c.key === 'ANO2027') {
       return colunas
         .filter((k) => k.grupo === 'mensal')
         .reduce((a, k) => a + valorAdd(add, k), 0);
@@ -1059,11 +1060,11 @@ export default function Forecast({ modoCorte = false }) {
     const mesesAno = colunas.filter((x) => x.grupo === 'mensal');
     const somaMeses = (label) =>
       mesesAno.reduce((a, k) => a + num(valorCelula(porLabel[label], k).v), 0);
-    const ehReceita = (label) => LINHAS_CANAIS_DRE.includes(label) || label === 'CREDEV';
     const base = (label) => {
       if (soma2026) return somaMeses(label);
       if (!anual) return direto(label);
-      return ehReceita(label) ? somaMeses(label) : num(direto(label)) * 12;
+      // 2027 = 2026: receita e despesas pela soma dos meses de 2026
+      return somaMeses(label);
     };
     const fracao = (a, b) => (num(direto(b)) ? num(direto(a)) / num(direto(b)) : 0);
     const proprio =
