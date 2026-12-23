@@ -1,191 +1,140 @@
-// DRE filiais — menu Fiscal (Yago, 23/12/2026). Mesma estrutura de linhas e o
-// mesmo visual do Forecast (src/pages/Forecast.jsx), uma DRE por filial, mês a
-// mês. As fontes de cada linha ainda vão ser ligadas: por enquanto a tela
-// mostra a estrutura e calcula os totais e percentuais a partir do que vier
-// em `dados` ({ [AAAA-MM]: { [LINHA]: valor } }).
+// DRE filiais — menu Fiscal (Yago, 23/12/2026). Padrão da planilha do Yago:
+// filiais nas colunas e a DRE nas linhas (receita, impostos, CMV, despesas
+// operacionais, não operacionais e lucro líquido), um mês por vez, com filtro
+// de mês, ano e filial. As fontes ainda vão ser ligadas: `dados` recebe
+// { [AAAA-MM]: { [FILIAL]: { [LINHA]: valor } } } com os valores positivos
+// (despesa como número positivo); totais e % são calculados aqui.
 import React, { useMemo, useState } from 'react';
-import { Buildings, CaretRight, CaretDown, CornersOut, CornersIn } from '@phosphor-icons/react';
+import { Buildings, CornersOut, CornersIn } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
-import base from '../data/forecastBase.json';
 
-const NOMES_MES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-const ANOS = [2026];
-
-// Filiais da DRE (a lista definitiva vem com as fontes de dados).
-const FILIAIS = [{ id: 'todas', nome: 'Todas as filiais' }];
-
-const LINHAS_CANAIS = ['VAREJO', 'MULTIMARCAS', 'FRANQUIA', 'REVENDA', 'BAZAR', 'FARDAMENTO', 'IMOBILIZADO', 'BLUECRED'];
-const LINHAS_SGA = [
-  'PESSOAL FIXO', 'PESSOAL VARIÁVEL', 'PJ', 'OCUPAÇÃO', 'SERVIÇOS DE TERCEIROS FIXOS',
-  'SERVIÇOS DE TERCEIROS VARIÁVEIS', 'MARKETING', 'FRETES', 'PERDAS COM INADIMPLÊNCIA',
+const NOMES_MES = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ];
-// Subtotais que somam os filhos quando os filhos têm valor
-const FILHOS = {
-  'SERVIÇOS DE TERCEIROS VARIÁVEIS': ['TAXA DE CARTÃO'],
-  MARKETING: ['PROPAGANDA E ANÚNCIO', 'TRÁFEGO', 'BONIFICAÇÕES MARKETING'],
-  'RECEITA FINANCEIRA': ['RECEITA FINANCEIRA COM JUROS'],
-  'DESPESA FINANCEIRA': ['ANTECIPAÇÃO DE RECEBÍVEIS', 'JUROS E MULTA POR ATRASO'],
-};
+const ANOS = [2026, 2027];
 
-const TOTAIS_FORTES = new Set([
-  'RECEITA BRUTA', 'RECEITA LÍQUIDA', 'RECEITA OPERACIONAL LÍQUIDA', 'LUCRO BRUTO', 'LUCRO OPERACIONAL',
-  'EBITDA', 'LUCRO ANTES DO IR E CS', 'LUCRO LÍQUIDO', 'RESULTADO FINAL',
-]);
-const INICIO_SECAO = new Set([
-  'RECEITA LÍQUIDA', 'CUSTO DAS MERCADORIAS VENDIDAS', 'RECEITAS (DESPESAS) OPERACIONAIS',
-  'LUCRO OPERACIONAL', 'RECEITA (DESPESA) NÃO OPERACIONAL', 'INVESTIMENTOS',
-]);
+// Filiais na ordem da planilha (a lista definitiva vem com as fontes).
+const FILIAIS = [
+  'MIDWAY', 'JOÃO PESSOA', 'NOVA CRUZ', 'CANGUARETAMA', 'PATOS', 'TERESINA',
+  'PARNAMIRIM', 'IMPERATRIZ', 'GUARARAPES', 'AYRTON SENNA', 'CIDADE JARDIM',
+];
 
-const fmtMoeda = (v) => (v == null ? '–' : new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(v));
-const fmtPct = (v) =>
-  v == null ? '–' : (v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+const DESPESAS_OPER = [
+  'PESSOAL', 'PJ', 'OCUPAÇÃO', 'SERVIÇOS DE TERCEIROS FIXOS',
+  'SERVIÇOS DE TERCEIROS VARIÁVEIS', 'MARKETING', 'FRETES',
+];
+const DESPESAS_NAO_OPER = ['ANTECIPAÇÃO'];
 
-const tipoLinha = (l) => {
-  if (l.fmt === 'pct') return 'pct';
-  if (TOTAIS_FORTES.has(l.label)) return 'forte';
-  if (l.nivel === 1) return 'sub';
-  if (l.nivel === 2) return 'sub2';
-  return 'normal';
-};
+// estilo: banda = cinza claro em negrito; escura = faixa escura com texto
+// branco; item = recuado; pct = percentual
+const LINHAS = [
+  { label: 'RECEITA', estilo: 'banda' },
+  { label: 'IMPOSTOS DIRETOS', estilo: 'negrito' },
+  { label: 'TAX %', estilo: 'pct' },
+  { label: 'RECEITA OPERACIONAL LÍQUIDA', estilo: 'escura' },
+  { label: 'CUSTO DAS MERCADORIAS VENDIDAS', estilo: 'negrito' },
+  { label: 'LUCRO BRUTO', estilo: 'escura' },
+  { label: 'MARGEM %', estilo: 'pct' },
+  { label: 'DESPESAS OPERACIONAIS', estilo: 'banda' },
+  ...DESPESAS_OPER.map((label) => ({ label, estilo: 'item' })),
+  { label: 'LUCRO OPERACIONAL', estilo: 'escura' },
+  { label: 'EBITDA %', estilo: 'pct' },
+  { label: 'DESPESAS NÃO OPERACIONAIS', estilo: 'escura' },
+  ...DESPESAS_NAO_OPER.map((label) => ({ label, estilo: 'negrito' })),
+  { label: 'LUCRO LÍQUIDO', estilo: 'escura' },
+  { label: '% LUCRO LÍQUIDO', estilo: 'pct' },
+];
 
-// Cadeia da DRE (mesma ordem do Forecast). Valor informado vale; o que faltar
-// é calculado. Sem nenhum valor no mês, tudo fica vazio (–).
-function calcularMes(d) {
-  if (!d || !Object.keys(d).length) return {};
+// Mesmas contas da planilha: ROL = receita − impostos; lucro bruto = ROL − CMV;
+// lucro operacional = lucro bruto − despesas operacionais; lucro líquido =
+// lucro operacional − não operacionais. TAX % sobre a receita, margem e
+// % lucro líquido sobre a ROL, EBITDA % sobre o lucro bruto.
+function calcular(d) {
+  if (!d || !Object.keys(d).length) return null;
+  const n = (label) => Number(d[label]) || 0;
+  const r = (v) => Math.round(v * 100) / 100;
   const m = {};
-  const num = (v) => Number(v) || 0;
-  const tem = (label) => d[label] !== undefined && d[label] !== null;
-  const item = (label) => {
-    m[label] = tem(label) ? num(d[label]) : null;
-    return num(m[label]);
-  };
-  const tot = (label, calculado) => {
-    m[label] = tem(label) ? num(d[label]) : Math.round(calculado * 100) / 100;
-    return m[label];
-  };
-  const filho = (pai) => {
-    const filhos = FILHOS[pai];
-    const soma = filhos.reduce((a, f) => a + item(f), 0);
-    return filhos.some(tem) ? tot(pai, soma) : tem(pai) ? tot(pai, 0) : item(pai);
-  };
-  const canais = LINHAS_CANAIS.reduce((a, label) => a + item(label), 0);
-  const credev = item('CREDEV');
-  const rb = tot('RECEITA BRUTA', canais);
-  const rl = tot('RECEITA LÍQUIDA', rb + credev);
-  const imp = item('IMPOSTOS DIRETOS');
-  m['TAX %'] = rl ? imp / rl : null;
-  const rol = tot('RECEITA OPERACIONAL LÍQUIDA', rl + imp);
-  const cmv = item('CUSTO DAS MERCADORIAS VENDIDAS');
-  m['CMV %'] = rol ? cmv / rol : null;
-  const lb = tot('LUCRO BRUTO', rol + cmv);
-  m['MARGEM %'] = rol ? lb / rol : null;
-  ['PESSOAL FIXO', 'PESSOAL VARIÁVEL', 'PJ', 'OCUPAÇÃO', 'SERVIÇOS DE TERCEIROS FIXOS', 'FRETES', 'PERDAS COM INADIMPLÊNCIA'].forEach(item);
-  filho('SERVIÇOS DE TERCEIROS VARIÁVEIS');
-  filho('MARKETING');
-  const sga = tot('COMERCIAIS, GERAIS E ADMINISTRATIVAS', LINHAS_SGA.reduce((a, label) => a + num(m[label]), 0));
-  const oper = tot('RECEITAS (DESPESAS) OPERACIONAIS', sga);
-  const lo = tot('LUCRO OPERACIONAL', lb + oper + item('OUTRAS (DESPESAS) RECEITAS'));
-  const ebitda = tot('EBITDA', lo);
-  m['EBITDA %'] = rol ? ebitda / rol : null;
-  const recFin = filho('RECEITA FINANCEIRA');
-  const despFin = filho('DESPESA FINANCEIRA');
-  const naoOp = tot('RECEITA (DESPESA) NÃO OPERACIONAL', num(recFin) + num(despFin));
-  const resFin = tot('RESULTADO FINANCEIRO', naoOp);
-  const lair = tot('LUCRO ANTES DO IR E CS', lo + resFin);
-  const ll = tot('LUCRO LÍQUIDO', lair + item('IMPOSTO DE RENDA E CONTRIBUIÇÃO SOCIAL'));
-  m['% LUCRO LÍQUIDO'] = rol ? ll / rol : null;
-  tot('RESULTADO FINAL', ll + item('INVESTIMENTOS') + item('DISTRIBUIÇÃO LUCROS'));
+  for (const l of LINHAS) if (d[l.label] !== undefined && d[l.label] !== null) m[l.label] = Number(d[l.label]) || 0;
+  const receita = n('RECEITA');
+  const imp = n('IMPOSTOS DIRETOS');
+  const rol = r(receita - imp);
+  const cmv = n('CUSTO DAS MERCADORIAS VENDIDAS');
+  const lb = r(rol - cmv);
+  const despOper = r(DESPESAS_OPER.reduce((a, l) => a + n(l), 0));
+  const lo = r(lb - despOper);
+  const naoOper = r(DESPESAS_NAO_OPER.reduce((a, l) => a + n(l), 0));
+  const ll = r(lo - naoOper);
+  Object.assign(m, {
+    RECEITA: receita,
+    'IMPOSTOS DIRETOS': imp,
+    'TAX %': receita ? imp / receita : null,
+    'RECEITA OPERACIONAL LÍQUIDA': rol,
+    'CUSTO DAS MERCADORIAS VENDIDAS': cmv,
+    'LUCRO BRUTO': lb,
+    'MARGEM %': rol ? lb / rol : null,
+    'DESPESAS OPERACIONAIS': despOper,
+    'LUCRO OPERACIONAL': lo,
+    'EBITDA %': lb ? lo / lb : null,
+    'DESPESAS NÃO OPERACIONAIS': naoOper,
+    'LUCRO LÍQUIDO': ll,
+    '% LUCRO LÍQUIDO': rol ? ll / rol : null,
+  });
   return m;
 }
 
-// % da coluna do ano: conta sobre as somas, não soma de percentuais
-const PCT_RAZAO = {
-  'TAX %': ['IMPOSTOS DIRETOS', 'RECEITA LÍQUIDA'],
-  'CMV %': ['CUSTO DAS MERCADORIAS VENDIDAS', 'RECEITA OPERACIONAL LÍQUIDA'],
-  'MARGEM %': ['LUCRO BRUTO', 'RECEITA OPERACIONAL LÍQUIDA'],
-  'EBITDA %': ['EBITDA', 'RECEITA OPERACIONAL LÍQUIDA'],
-  '% LUCRO LÍQUIDO': ['LUCRO LÍQUIDO', 'RECEITA OPERACIONAL LÍQUIDA'],
+// Soma as filiais (para a coluna TOTAL) antes de calcular
+function somar(lista) {
+  const out = {};
+  for (const d of lista) {
+    if (!d) continue;
+    for (const [k, v] of Object.entries(d)) out[k] = (out[k] || 0) + (Number(v) || 0);
+  }
+  return out;
+}
+
+const fmtMoeda = (v) =>
+  v == null || v === 0
+    ? '-'
+    : new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+const fmtPct = (v) => (v == null ? '-' : `${Math.round(v * 100)}%`);
+
+const ESTILO_LINHA = {
+  banda: { tr: 'bg-gray-200', td: 'font-bold text-gray-900', label: 'font-bold text-gray-900' },
+  escura: { tr: 'bg-[#3a3a3a]', td: 'font-bold text-white', label: 'font-bold text-white' },
+  negrito: { tr: 'bg-white', td: 'text-gray-800', label: 'font-bold text-gray-900 pl-4' },
+  item: { tr: 'bg-white', td: 'text-gray-700', label: 'text-gray-700 pl-10' },
+  pct: { tr: 'bg-white', td: 'text-gray-600', label: 'font-semibold text-gray-700 pl-6' },
 };
 
 export default function DreFiliais() {
-  const [filial, setFilial] = useState('todas');
-  const [ano, setAno] = useState(ANOS[0]);
+  const hoje = new Date();
+  const [ano, setAno] = useState(ANOS.includes(hoje.getFullYear()) ? hoje.getFullYear() : ANOS[0]);
+  const [mesNum, setMesNum] = useState(hoje.getMonth() + 1);
+  const [filial, setFilial] = useState('TODAS');
   const [telaCheia, setTelaCheia] = useState(false);
-  const [recolhidos, setRecolhidos] = useState(() => new Set());
-  // { [AAAA-MM]: { [LINHA]: valor } } — preenchido quando as fontes forem ligadas
+  // { [AAAA-MM]: { [FILIAL]: { [LINHA]: valor } } } — preenchido quando as fontes forem ligadas
   const [dados] = useState({});
 
-  const linhas = useMemo(() => (base.blocos.dre || []).map((l, i) => ({ ...l, id: 'l' + i })), []);
-  // Pai de cada linha (nível 1 sob o nível 0 anterior; nível 2 sob o nível 1)
-  const estrutura = useMemo(() => {
-    let pai0 = null;
-    let pai1 = null;
-    return linhas.map((l, i) => {
-      const prox = linhas[i + 1];
-      const isPai = !!prox && prox.nivel > l.nivel && l.fmt !== 'pct';
-      if (l.nivel === 0) {
-        pai0 = l.id;
-        pai1 = null;
-        return { isPai, paiId: null, avoId: null };
-      }
-      if (l.nivel === 1) {
-        pai1 = l.id;
-        return { isPai, paiId: pai0, avoId: null };
-      }
-      return { isPai, paiId: pai1, avoId: pai0 };
-    });
-  }, [linhas]);
-
-  const colunas = useMemo(
-    () => [
-      ...NOMES_MES.map((nome, i) => ({
-        key: `${ano}-${String(i + 1).padStart(2, '0')}`,
-        label: `${nome}/${String(ano).slice(2)}`,
-        grupo: 'mensal',
-      })),
-      { key: 'ANO', label: String(ano), grupo: 'ano' },
-    ],
-    [ano],
-  );
-  const porMes = useMemo(() => {
-    const out = {};
-    for (const c of colunas) if (c.grupo === 'mensal') out[c.key] = calcularMes(dados[c.key]);
-    return out;
-  }, [colunas, dados]);
-
-  const valor = (l, c) => {
-    if (c.grupo === 'mensal') {
-      const v = porMes[c.key]?.[l.label];
-      return v === undefined ? null : v;
+  const mes = `${ano}-${String(mesNum).padStart(2, '0')}`;
+  const filiaisTela = filial === 'TODAS' ? FILIAIS : [filial];
+  const colunas = useMemo(() => {
+    const doMes = dados[mes] || {};
+    const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(doMes[f]) }));
+    if (filial === 'TODAS') {
+      cols.push({ nome: 'TOTAL', total: true, valores: calcular(somar(FILIAIS.map((f) => doMes[f]))) });
     }
-    const meses = colunas.filter((x) => x.grupo === 'mensal');
-    const somaLinha = (label) => {
-      const vs = meses.map((k) => porMes[k.key]?.[label]).filter((v) => typeof v === 'number');
-      return vs.length ? vs.reduce((a, b) => a + b, 0) : null;
-    };
-    const razao = PCT_RAZAO[l.label];
-    if (razao) {
-      const [a, b] = razao.map(somaLinha);
-      return a != null && b ? a / b : null;
-    }
-    return somaLinha(l.label);
-  };
+    return cols;
+  }, [dados, mes, filial]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const alternar = (id) =>
-    setRecolhidos((p) => {
-      const n = new Set(p);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-
-  const nomeFilial = FILIAIS.find((f) => f.id === filial)?.nome || '';
+  const seletor =
+    'rounded-md border border-gray-300 bg-white px-2 py-1 text-[11px] font-normal text-gray-700';
 
   return (
     <div className="w-full max-w-[1800px] mx-auto px-2 sm:px-4 py-4">
       <PageTitle
         title="DRE filiais"
-        subtitle={`DRE de ${ano} por filial, mês a mês, na mesma estrutura do Forecast · ${nomeFilial}`}
+        subtitle={`DRE por filial · ${NOMES_MES[mesNum - 1]} de ${ano}`}
         icon={Buildings}
         iconColor="text-[#000638]"
       />
@@ -197,30 +146,22 @@ export default function DreFiliais() {
             : 'bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden'
         }
       >
-        {/* Barra de topo: filial, ano e tela cheia */}
+        {/* Filtros: mês, ano e filial */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-gray-100 bg-gray-50">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-600">
-              Filial
-              <select
-                value={filial}
-                onChange={(e) => setFilial(e.target.value)}
-                className="rounded-md border border-gray-300 bg-white px-2 py-1 text-[11px] font-normal text-gray-700"
-              >
-                {FILIAIS.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.nome}
+              Mês
+              <select value={mesNum} onChange={(e) => setMesNum(Number(e.target.value))} className={seletor}>
+                {NOMES_MES.map((nome, i) => (
+                  <option key={nome} value={i + 1}>
+                    {nome}
                   </option>
                 ))}
               </select>
             </label>
             <label className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-600">
               Ano
-              <select
-                value={ano}
-                onChange={(e) => setAno(Number(e.target.value))}
-                className="rounded-md border border-gray-300 bg-white px-2 py-1 text-[11px] font-normal text-gray-700"
-              >
+              <select value={ano} onChange={(e) => setAno(Number(e.target.value))} className={seletor}>
                 {ANOS.map((a) => (
                   <option key={a} value={a}>
                     {a}
@@ -228,7 +169,17 @@ export default function DreFiliais() {
                 ))}
               </select>
             </label>
-            <span className="text-[10px] text-gray-400 hidden sm:inline">Clique na seção para expandir</span>
+            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-600">
+              Filial
+              <select value={filial} onChange={(e) => setFilial(e.target.value)} className={seletor}>
+                <option value="TODAS">Todas as filiais</option>
+                {FILIAIS.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           <button
             type="button"
@@ -240,110 +191,53 @@ export default function DreFiliais() {
           </button>
         </div>
 
-        {/* Tabela */}
+        {/* Tabela: filiais nas colunas, DRE nas linhas */}
         <div className={telaCheia ? 'overflow-auto flex-1 min-h-0' : 'overflow-auto max-h-[calc(100vh-250px)]'}>
-          <table className="min-w-full text-[11px] border-separate border-spacing-0">
+          <table className="min-w-full text-[11px] border-collapse">
             <thead className="sticky top-0 z-20">
-              <tr>
-                <th className="sticky left-0 z-30 bg-gray-100 border-b border-r border-gray-200 px-3 py-2 text-left text-[11px] font-bold uppercase text-gray-600 min-w-[240px]">
-                  DRE Filiais
-                </th>
-                <th
-                  colSpan={12}
-                  className="border-b border-l border-white/20 px-2 py-1.5 text-center text-[11px] font-bold uppercase bg-[#000638] text-white"
-                >
-                  Realizado
-                </th>
-                <th className="border-b border-l border-white/20 px-2 py-1.5 text-center text-[11px] font-bold uppercase bg-blue-600 text-white">
-                  Ano
-                </th>
-              </tr>
-              <tr>
-                <th className="sticky left-0 z-30 bg-gray-100 border-b border-r border-gray-200 px-3 py-1.5 text-left text-[10px] text-gray-400 font-normal">
-                  em R$
+              <tr className="bg-[#1f4e8c] text-white">
+                <th className="sticky left-0 z-30 bg-[#1f4e8c] border border-white/30 px-3 py-2 text-center font-bold uppercase min-w-[240px]">
+                  Loja
                 </th>
                 {colunas.map((c) => (
                   <th
-                    key={c.key}
+                    key={c.nome}
                     className={
-                      'border-b border-gray-200 px-3 py-1.5 text-right font-semibold text-gray-600 whitespace-nowrap bg-gray-100 ' +
-                      (c.grupo === 'ano' ? 'bg-blue-50/70' : '')
+                      'border border-white/30 px-3 py-2 text-center font-bold uppercase whitespace-nowrap min-w-[110px] ' +
+                      (c.total ? 'bg-[#000638]' : '')
                     }
                   >
-                    {c.label}
+                    {c.nome}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {linhas.map((l, idx) => {
-                const info = estrutura[idx];
-                if ((info.paiId && recolhidos.has(info.paiId)) || (info.avoId && recolhidos.has(info.avoId))) return null;
-                const tipo = tipoLinha(l);
-                const forte = tipo === 'forte';
-                const pct = tipo === 'pct';
-                const sub = tipo === 'sub';
-                const sub2 = tipo === 'sub2';
-                const ehPai = info.isPai;
-                const recolhido = recolhidos.has(l.id);
-                const zebra = sub && idx % 2 === 1;
-                const trBg = forte ? 'bg-[#000638]/[0.04]' : zebra ? 'bg-gray-50/50' : 'hover:bg-blue-50/40';
-                const bordaTopo = INICIO_SECAO.has(l.label) ? 'border-t-2 border-[#000638]/15' : '';
-                const labelCls = forte
-                  ? 'font-bold text-[#000638]'
-                  : pct
-                    ? 'pl-8 text-gray-400 italic font-normal text-[10px]'
-                    : sub2
-                      ? 'pl-14 text-gray-500 font-normal text-[10px]'
-                      : sub
-                        ? ehPai
-                          ? 'pl-8 text-gray-700 font-semibold'
-                          : 'pl-8 text-gray-500 font-normal'
-                        : 'font-semibold text-gray-700';
-                const labelBg = forte ? 'bg-[#eef0f6]' : zebra ? 'bg-gray-50' : 'bg-white';
+              {LINHAS.map((l) => {
+                const est = ESTILO_LINHA[l.estilo];
+                const pct = l.estilo === 'pct';
                 return (
-                  <tr key={l.id} className={trBg}>
+                  <tr key={l.label} className={est.tr}>
                     <td
-                      onClick={ehPai ? () => alternar(l.id) : undefined}
                       className={
-                        'sticky left-0 z-10 border-b border-r border-gray-100 px-3 py-2 whitespace-nowrap ' +
-                        bordaTopo + ' ' + labelBg + ' ' + labelCls +
-                        (ehPai ? ' cursor-pointer hover:text-blue-700' : '')
+                        'sticky left-0 z-10 border border-gray-300 px-3 py-1.5 whitespace-nowrap ' +
+                        est.tr + ' ' + est.label
                       }
                     >
-                      <span className="inline-flex items-center gap-1">
-                        {ehPai &&
-                          (recolhido ? (
-                            <CaretRight size={11} weight="bold" className="text-gray-400 shrink-0" />
-                          ) : (
-                            <CaretDown size={11} weight="bold" className="text-gray-400 shrink-0" />
-                          ))}
-                        {l.label}
-                      </span>
+                      {l.label}
                     </td>
                     {colunas.map((c) => {
-                      const v = valor(l, c);
+                      const v = c.valores ? c.valores[l.label] : null;
                       const negativo = typeof v === 'number' && v < 0;
-                      const cor = negativo
-                        ? 'text-red-600'
-                        : v == null
-                          ? 'text-gray-300'
-                          : forte
-                            ? 'text-[#000638]'
-                            : pct
-                              ? 'text-gray-400 italic'
-                              : sub || sub2
-                                ? 'text-gray-600'
-                                : 'text-gray-800';
                       return (
                         <td
-                          key={c.key}
+                          key={c.nome}
                           className={
-                            'border-b border-gray-100 px-3 py-2 text-right tabular-nums whitespace-nowrap ' +
-                            bordaTopo + ' ' + cor + ' ' +
-                            (forte ? 'font-bold ' : '') +
-                            (pct ? 'text-[10px] ' : '') +
-                            (c.grupo === 'ano' ? 'bg-blue-50/70 font-semibold' : '')
+                            'border border-gray-300 px-3 py-1.5 tabular-nums whitespace-nowrap ' +
+                            (pct ? 'text-right ' : 'text-right ') +
+                            est.td +
+                            (negativo && l.estilo !== 'escura' ? ' text-red-600' : '') +
+                            (c.total && l.estilo !== 'escura' ? ' bg-blue-50/60 font-semibold' : '')
                           }
                         >
                           {pct ? fmtPct(v) : fmtMoeda(v)}
@@ -356,6 +250,11 @@ export default function DreFiliais() {
             </tbody>
           </table>
         </div>
+        {!Object.keys(dados[mes] || {}).length && (
+          <div className="px-4 py-2 text-[10px] text-gray-400 border-t border-gray-100">
+            Sem dados para {NOMES_MES[mesNum - 1].toLowerCase()} de {ano} ainda.
+          </div>
+        )}
       </div>
     </div>
   );
