@@ -36,6 +36,12 @@ const FILIAL_POR_CODIGO = {
 // inteiro. Vale de janeiro/2026 até o último mês fechado.
 const RECEITA_DESDE = '2026-01';
 const CACHE_PREFIX = 'dreFiliais:receita:v1:';
+// Mês em andamento também abre (Yago, 23/12/2026: dezembro com as mesmas
+// fontes); só não fica guardado no navegador, porque ainda muda.
+const mesAtual = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
 const mesFechado = () => {
   const d = new Date();
   d.setDate(1);
@@ -343,7 +349,7 @@ export default function DreFiliais() {
 
   // Receita do mês: Varejo por loja do painel de vendas (mesma fonte do New Forecast)
   useEffect(() => {
-    if (mes < RECEITA_DESDE || mes > mesFechado() || dados[mes]) return undefined;
+    if (mes < RECEITA_DESDE || mes > mesAtual() || dados[mes]) return undefined;
     let vivo = true;
     setCarregando(true);
     setErro('');
@@ -364,7 +370,7 @@ export default function DreFiliais() {
         }
         setDados((p) => ({ ...p, [mes]: doMes }));
         try {
-          localStorage.setItem(CACHE_PREFIX + mes, JSON.stringify(doMes));
+          if (mes <= mesFechado()) localStorage.setItem(CACHE_PREFIX + mes, JSON.stringify(doMes));
         } catch {
           /* navegador sem espaço: só não guarda */
         }
@@ -378,7 +384,7 @@ export default function DreFiliais() {
   }, [mes]);
   // Pessoal do mês: mesma rota da folha do Forecast (rápida: lê o que está salvo)
   useEffect(() => {
-    if (mes < RECEITA_DESDE || mes > mesFechado() || pessoal[mes]) return undefined;
+    if (mes < RECEITA_DESDE || mes > mesAtual() || pessoal[mes]) return undefined;
     let vivo = true;
     const lerJson = (url) =>
       fetch(url)
@@ -416,7 +422,7 @@ export default function DreFiliais() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mes]);
   useEffect(() => {
-    if (mes < RECEITA_DESDE || mes > mesFechado() || ocupacao[mes]) return undefined;
+    if (mes < RECEITA_DESDE || mes > mesAtual() || ocupacao[mes]) return undefined;
     let vivo = true;
     apiJson(`/api/contas-fixas-lojas/planilha?mes=${mes}`)
       .then((j) => {
@@ -791,6 +797,7 @@ export default function DreFiliais() {
             <span className="text-red-600">{erro}</span>
           ) : Object.keys(dados[mes] || {}).length ? (
             <>
+              {mes > mesFechado() && <b className="text-amber-700">Mês em andamento: valores até hoje. </b>}
               Receita: faturamento do canal Varejo por loja (coluna Realizado do New Forecast).
               {pessoalMes && (
                 <>
