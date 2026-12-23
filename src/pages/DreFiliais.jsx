@@ -380,11 +380,34 @@ export default function DreFiliais() {
   useEffect(() => {
     if (mes < RECEITA_DESDE || mes > mesFechado() || pessoal[mes]) return undefined;
     let vivo = true;
-    fetch(`${API_BASE_URL}/api/forecast-dre/pessoal-fixo?mes=${mes}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
+    const lerJson = (url) =>
+      fetch(url)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+    // INSS patronal do pró-labore por empresa, direto da folha (vale também
+    // para mês travado no Forecast): essa parte não é rateada entre as lojas.
+    Promise.all([
+      lerJson(`${API_BASE_URL}/api/forecast-dre/pessoal-fixo?mes=${mes}`),
+      lerJson(`${API_BASE_URL}/api/forecast-dre/inss-pro-labore?mes=${mes}`),
+    ])
+      .then(([j, jp]) => {
         const pf = j?.data ?? j;
-        if (vivo && pf && Array.isArray(pf.rubricas)) setPessoal((p) => ({ ...p, [mes]: pessoalPorLoja(pf) }));
+        if (!vivo || !pf || !Array.isArray(pf.rubricas)) return;
+        const proLab = Object.fromEntries(
+          ((jp?.data ?? jp)?.empresas || []).map((e) => [String(e.empresa || '').toUpperCase(), Number(e.inss_pro_labore) || 0]),
+        );
+        const rubricas = pf.rubricas.map((r) =>
+          /INSS PATRONAL/i.test(r.desc || '')
+            ? {
+                ...r,
+                funcionarios: (r.funcionarios || []).map((f) => {
+                  const v = proLab[String(f.empresa || f.nome || '').toUpperCase()];
+                  return v && f.inss_pro_labore === undefined ? { ...f, inss_pro_labore: v } : f;
+                }),
+              }
+            : r,
+        );
+        setPessoal((p) => ({ ...p, [mes]: pessoalPorLoja({ ...pf, rubricas }) }));
       })
       .catch(() => {});
     return () => {
