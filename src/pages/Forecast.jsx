@@ -161,6 +161,8 @@ const LINHAS_CANAIS_DRE = [
   'VAREJO', 'MULTIMARCAS', 'FRANQUIA', 'REVENDA', 'BAZAR',
   'FARDAMENTO', 'IMOBILIZADO', 'BLUECRED',
 ];
+// Coluna 2026: faturamento sempre pela soma dos meses, sem digitação.
+const FATURAMENTO_SOMA_ANO = new Set(['RECEITA BRUTA', 'RECEITA LÍQUIDA', 'CREDEV', ...LINHAS_CANAIS_DRE]);
 // Percentuais calculados, sem edição direta (TAX % e CMV % são editáveis).
 const PCT_DERIVADOS = new Set(['MARGEM %', 'EBITDA %', '% LUCRO LÍQUIDO']);
 
@@ -976,6 +978,9 @@ export default function Forecast({ modoCorte = false }) {
           ...(edicoesPrev[c.key] || {}),
           ...(modoCorte ? edicoesCorte[c.key] || {} : {}),
         };
+    // 2026 (Financeiro, 23/12/2026): faturamento é sempre a soma de jan a dez;
+    // valor digitado na coluna do ano não vale para bruto, líquido e canais.
+    if (soma2026) for (const label of FATURAMENTO_SOMA_ANO) delete ed[label];
     // Facas (27/11/2026): no mês realizado ficam marcadas, mas não mexem nele;
     // valem nos meses em previsão que repetem esse realizado (ex.: faca em out
     // reduz nov). Faca do próprio mês em previsão também vale.
@@ -2683,13 +2688,15 @@ export default function Forecast({ modoCorte = false }) {
                         (!!espelho[c.key] ||
                           (modoCorte && c.grupo !== 'total2027' && !(c.grupo === 'mensal' && c.tipo === 'realizado'))) &&
                         !cmvEditavel &&
-                        !PCT_DERIVADOS.has(l.label);
+                        !PCT_DERIVADOS.has(l.label) &&
+                        !(c.key === 'ANO2026' && FATURAMENTO_SOMA_ANO.has(l.label));
                       const corteLinha =
                         modoCorte && (facas[c.key] || []).find((f) => f.linha === l.label && !f.chave);
                       const chavePrev = l.label + '|' + c.key;
                       const prevEditando = prevEditavel && editandoPrev === chavePrev;
                       const prevEditado =
-                        (modoCorte ? edicoesCorte : edicoesPrev)[c.key]?.[l.label] !== undefined;
+                        (modoCorte ? edicoesCorte : edicoesPrev)[c.key]?.[l.label] !== undefined &&
+                        !(c.key === 'ANO2026' && FATURAMENTO_SOMA_ANO.has(l.label));
                       const ehPctPrev = l.fmt === 'pct';
                       const celulaMesAberta = celulaMes && colMesAberta === c.key;
                       return (
