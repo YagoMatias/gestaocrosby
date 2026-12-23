@@ -287,12 +287,14 @@ export default function DreFiliais() {
   // Folha do Forecast separada por loja, por mês, e a linha PESSOAL aberta
   const [pessoal, setPessoal] = useState({});
   const [pessoalAberto, setPessoalAberto] = useState(false);
-  const [rubricasAbertas, setRubricasAbertas] = useState(() => new Set());
-  const alternarRubrica = (desc) =>
+  // Rubrica aberta → de qual loja ('TOTAL' = todas). Clicar na célula da loja
+  // abre só os funcionários daquela loja; clicar de novo fecha.
+  const [rubricasAbertas, setRubricasAbertas] = useState({});
+  const alternarRubrica = (desc, loja = 'TOTAL') =>
     setRubricasAbertas((prev) => {
-      const n = new Set(prev);
-      if (n.has(desc)) n.delete(desc);
-      else n.add(desc);
+      const n = { ...prev };
+      if (n[desc] === loja) delete n[desc];
+      else n[desc] = loja;
       return n;
     });
 
@@ -590,19 +592,23 @@ export default function DreFiliais() {
                           title="Clique para abrir por funcionário"
                           className="sticky left-0 z-10 bg-white border border-gray-200 pl-8 pr-3 py-1 whitespace-nowrap text-[10px] text-gray-500 cursor-pointer hover:text-blue-700"
                         >
-                          <span className="inline-block w-3 text-gray-400">{rubricasAbertas.has(desc) ? '▾' : '▸'}</span>
+                          <span className="inline-block w-3 text-gray-400">{rubricasAbertas[desc] ? '▾' : '▸'}</span>
                           {desc}
                         </td>
                         {colunas.map((c) => {
                           const v = c.total
                             ? FILIAIS.reduce((a, f) => a + (pessoalMes?.porFilial?.[f]?.rubricas?.[desc] || 0), 0)
                             : pessoalMes?.porFilial?.[c.nome]?.rubricas?.[desc];
+                          const aberta = rubricasAbertas[desc] === c.nome;
                           return (
                             <td
                               key={c.nome}
+                              onClick={v ? () => alternarRubrica(desc, c.nome) : undefined}
+                              title={v ? `Clique para ver os funcionários de ${c.total ? 'todas as lojas' : c.nome}` : undefined}
                               className={
-                                'border border-gray-200 px-3 py-1 text-right tabular-nums whitespace-nowrap text-[10px] text-gray-500' +
-                                (c.total ? ' bg-blue-50/60' : '')
+                                'border border-gray-200 px-3 py-1 text-right tabular-nums whitespace-nowrap text-[10px] ' +
+                                (aberta ? 'bg-blue-100 text-blue-800 font-semibold' : 'text-gray-500' + (c.total ? ' bg-blue-50/60' : '')) +
+                                (v ? ' cursor-pointer hover:text-blue-700 hover:underline' : '')
                               }
                             >
                               {fmtMoeda(v)}
@@ -610,8 +616,10 @@ export default function DreFiliais() {
                           );
                         })}
                       </tr>
-                      {rubricasAbertas.has(desc) &&
-                        (funcPorRubrica[desc] || []).map((x) => (
+                      {rubricasAbertas[desc] &&
+                        (funcPorRubrica[desc] || [])
+                          .filter((x) => rubricasAbertas[desc] === 'TOTAL' || x.filial === rubricasAbertas[desc])
+                          .map((x) => (
                           <tr key={'pes-' + desc + '-' + x.filial + '-' + x.nome} className="bg-gray-50/60">
                             <td className="sticky left-0 z-10 bg-gray-50 border border-gray-200 pl-16 pr-3 py-0.5 whitespace-nowrap text-[10px] text-gray-500">
                               {x.nome}
