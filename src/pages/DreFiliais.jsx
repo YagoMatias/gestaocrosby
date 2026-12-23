@@ -415,7 +415,7 @@ export default function DreFiliais() {
   // da mesma página. Guarda { [loja]: { ALUGUEL, ENERGIA, AGUA, INTERNET } }.
   const [ocupacao, setOcupacao] = useState({});
   const [stfAberto, setStfAberto] = useState(false);
-  // Inadimplência BlueCard: { [AAAA-MM do vencimento]: { [FILIAL]: valor } }
+  // Inadimplência BlueCard: { [AAAA-MM do vencimento]: { [FILIAL]: { PERDAS } } }
   const [inadBlc, setInadBlc] = useState(null);
   // Rubrica aberta → de qual loja ('TOTAL' = todas). Clicar na célula da loja
   // abre só os funcionários daquela loja; clicar de novo fecha.
@@ -584,7 +584,8 @@ export default function DreFiliais() {
           if (!nome) continue;
           const m = String(t.vencimento).slice(0, 7);
           const o = out[m] || (out[m] = {});
-          o[nome] = Math.round(((o[nome] || 0) + (Number(t.valor) || 0)) * 100) / 100;
+          const l = o[nome] || (o[nome] = { PERDAS: 0 });
+          l.PERDAS = Math.round((l.PERDAS + (Number(t.valor) || 0)) * 100) / 100;
         }
         setInadBlc(out);
       })
@@ -643,7 +644,7 @@ export default function DreFiliais() {
       const pj = pessoalMes?.pj?.[f];
       const ocup = ocupacaoMes?.[f]?.ALUGUEL;
       const stf = stfDaLoja(ocupacaoMes?.[f]);
-      const inad = inadMes?.[f];
+      const inad = Number(inadMes?.[f]?.PERDAS) || 0;
       doMes[f] =
         pes || pj || ocup || stf || inad
           ? {
