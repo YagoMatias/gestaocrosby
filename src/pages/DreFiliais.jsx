@@ -8,6 +8,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Buildings, CornersOut, CornersIn } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import useApiClient from '../hooks/useApiClient';
+import { API_BASE_URL } from '../config/constants';
 
 const NOMES_MES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -63,6 +64,84 @@ function comFixos(filial, d, cmvPct) {
     'IMPOSTOS DIRETOS': Math.round(receita * taxaDaFilial(filial) * 100) / 100,
     'CUSTO DAS MERCADORIAS VENDIDAS': Math.round(receita * pctCmv * 100) / 100,
   };
+}
+
+// PESSOAL (Yago, 23/12/2026): a mesma folha do Forecast (proventos que entram
+// no Pessoal Fixo e Variável), separada por loja. Cada funcionário vai para a
+// loja dele com todas as rubricas; encargos lançados por empresa (INSS
+// patronal, FGTS, rescisão de quem já saiu) são rateados entre as pessoas da
+// empresa pelo que cada uma custou; VA/VT sem detalhe, pelo número de pessoas.
+// Pró-labore e escritório (financeiro, RH, produção, vendas B2B) e lojas
+// fechadas ficam fora das colunas.
+const LOJA_DA_FOLHA = [
+  [/MIDWAY/i, 'MIDWAY'], [/JP VAREJO|JOAO PESSOA|JOÃO PESSOA/i, 'JOÃO PESSOA'], [/NOVA CRUZ/i, 'NOVA CRUZ'],
+  [/CANGUARETAMA/i, 'CANGUARETAMA'], [/PATOS/i, 'PATOS'], [/TERESINA/i, 'TERESINA'], [/PARNAMIRIM/i, 'PARNAMIRIM'],
+  [/IMPERATRIZ/i, 'IMPERATRIZ'], [/GUARARAPES/i, 'GUARARAPES'], [/AYRTON SENNA/i, 'AYRTON SENNA'],
+  [/CIDADE JARDIM/i, 'CIDADE JARDIM'], [/BREJINHO/i, 'BREJINHO'],
+];
+// Pessoa lotada só com o nome da empresa da loja (meses mais antigos)
+const LOJA_DA_EMPRESA = [[/^AZ VESTUARIO/i, 'NOVA CRUZ'], [/^IRMAOS VAREJO/i, 'PARNAMIRIM'], [/^FERREIRA COMERCIO$/i, 'JOÃO PESSOA']];
+const filialDaFolha = (s, comEmpresa) => {
+  for (const [re, n] of LOJA_DA_FOLHA) if (re.test(s || '')) return n;
+  if (comEmpresa) for (const [re, n] of LOJA_DA_EMPRESA) if (re.test(String(s || '').trim())) return n;
+  return null;
+};
+const limparNome = (s) =>
+  String(s || '').replace(/^\s*\d+\s*-\s*/, '').replace(/\s*\(.*\)\s*$/, '').trim().toUpperCase();
+function pessoalPorLoja(pf) {
+  const pessoas = {}; // nome → { filial, empresa }
+  for (const r of pf.rubricas || []) {
+    for (const f of r.funcionarios || []) {
+      const k = limparNome(f.nome);
+      if (f.chapa && !pessoas[k]) pessoas[k] = { filial: filialDaFolha(f.loja, true), empresa: String(f.empresa || '').toUpperCase() };
+    }
+  }
+  const porFilial = {};
+  const custoPessoa = {};
+  let fora = 0;
+  const add = (fil, desc, v) => {
+    if (!fil) { fora += v; return; }
+    const o = porFilial[fil] || (porFilial[fil] = { total: 0, rubricas: {} });
+    o.total += v;
+    o.rubricas[desc] = (o.rubricas[desc] || 0) + v;
+  };
+  const daEmpresa = [];
+  const semDetalhe = [];
+  for (const r of (pf.rubricas || []).filter((x) => x.tipo === 'provento' && x.entra !== false)) {
+    const fs = r.funcionarios || [];
+    if (!fs.length) {
+      if (/VALE/i.test(r.desc)) semDetalhe.push(r);
+      else fora += Number(r.valor) || 0; // pró-labore
+      continue;
+    }
+    for (const f of fs) {
+      const v = Number(f.valor) || 0;
+      const k = limparNome(f.nome);
+      if (pessoas[k]) {
+        add(pessoas[k].filial, r.desc, v);
+        custoPessoa[k] = (custoPessoa[k] || 0) + v;
+      } else if (filialDaFolha(f.loja, false)) add(filialDaFolha(f.loja, false), r.desc, v);
+      else daEmpresa.push({ empresa: String(f.empresa || f.nome).toUpperCase().replace(/^\s*\d+\s*-\s*/, ''), v, desc: r.desc });
+    }
+  }
+  for (const e of daEmpresa) {
+    const da = Object.entries(pessoas).filter(([, x]) => x.empresa === e.empresa);
+    const base = da.reduce((a, [k]) => a + (custoPessoa[k] || 0), 0);
+    if (!base) { fora += e.v; continue; }
+    for (const [k, x] of da) add(x.filial, e.desc, (e.v * (custoPessoa[k] || 0)) / base);
+  }
+  const todas = Object.values(pessoas);
+  for (const r of semDetalhe) {
+    const v = Number(r.valor) || 0;
+    if (!todas.length) { fora += v; continue; }
+    for (const x of todas) add(x.filial, r.desc, v / todas.length);
+  }
+  const r2 = (v) => Math.round(v * 100) / 100;
+  for (const o of Object.values(porFilial)) {
+    o.total = r2(o.total);
+    for (const k of Object.keys(o.rubricas)) o.rubricas[k] = r2(o.rubricas[k]);
+  }
+  return { porFilial, fora: r2(fora) };
 }
 
 const DESPESAS_OPER = [
@@ -190,6 +269,9 @@ export default function DreFiliais() {
     }
   });
   const [editandoCmv, setEditandoCmv] = useState(null);
+  // Folha do Forecast separada por loja, por mês, e a linha PESSOAL aberta
+  const [pessoal, setPessoal] = useState({});
+  const [pessoalAberto, setPessoalAberto] = useState(false);
 
   const mes = `${ano}-${String(mesNum).padStart(2, '0')}`;
 
@@ -228,9 +310,38 @@ export default function DreFiliais() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mes]);
+  // Pessoal do mês: mesma rota da folha do Forecast (rápida: lê o que está salvo)
+  useEffect(() => {
+    if (mes < RECEITA_DESDE || mes > mesFechado() || pessoal[mes]) return undefined;
+    let vivo = true;
+    fetch(`${API_BASE_URL}/api/forecast-dre/pessoal-fixo?mes=${mes}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        const pf = j?.data ?? j;
+        if (vivo && pf && Array.isArray(pf.rubricas)) setPessoal((p) => ({ ...p, [mes]: pessoalPorLoja(pf) }));
+      })
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mes]);
+  const pessoalMes = pessoal[mes];
+  const rubricasPessoal = useMemo(() => {
+    const tot = {};
+    for (const f of FILIAIS) {
+      for (const [k, v] of Object.entries(pessoalMes?.porFilial?.[f]?.rubricas || {})) tot[k] = (tot[k] || 0) + v;
+    }
+    return Object.entries(tot).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  }, [pessoalMes]);
+
   const filiaisTela = filial === 'TODAS' ? FILIAIS : [filial];
   const colunas = useMemo(() => {
-    const doMes = dados[mes] || {};
+    const doMes = {};
+    for (const f of FILIAIS) {
+      const pes = pessoalMes?.porFilial?.[f];
+      doMes[f] = pes ? { ...(dados[mes]?.[f] || {}), PESSOAL: pes.total } : dados[mes]?.[f];
+    }
     const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(comFixos(f, doMes[f], cmvPct)) }));
     if (filial === 'TODAS') {
       cols.push({
@@ -240,7 +351,7 @@ export default function DreFiliais() {
       });
     }
     return cols;
-  }, [dados, mes, filial, cmvPct]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dados, mes, filial, cmvPct, pessoalMes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // CMV % digitado: na loja vale só para ela; no TOTAL vale para todas
   const salvarCmvPct = (nome, texto) => {
@@ -357,14 +468,19 @@ export default function DreFiliais() {
               {LINHAS.map((l) => {
                 const est = ESTILO_LINHA[l.estilo];
                 const pct = l.estilo === 'pct';
+                const ehPessoal = l.label === 'PESSOAL' && rubricasPessoal.length > 0;
                 return (
-                  <tr key={l.label} className={est.tr}>
+                  <React.Fragment key={l.label}>
+                  <tr className={est.tr}>
                     <td
+                      onClick={ehPessoal ? () => setPessoalAberto((a) => !a) : undefined}
+                      title={ehPessoal ? 'Clique para abrir as rubricas da folha' : undefined}
                       className={
                         'sticky left-0 z-10 border border-gray-300 px-3 py-1.5 whitespace-nowrap ' +
-                        est.tr + ' ' + est.label
+                        est.tr + ' ' + est.label + (ehPessoal ? ' cursor-pointer hover:text-blue-700' : '')
                       }
                     >
+                      {ehPessoal && <span className="inline-block w-3 text-gray-500">{pessoalAberto ? '▾' : '▸'}</span>}
                       {l.label}
                     </td>
                     {colunas.map((c) => {
@@ -425,6 +541,32 @@ export default function DreFiliais() {
                       );
                     })}
                   </tr>
+                  {ehPessoal &&
+                    pessoalAberto &&
+                    rubricasPessoal.map((desc) => (
+                      <tr key={'pes-' + desc} className="bg-white">
+                        <td className="sticky left-0 z-10 bg-white border border-gray-200 pl-12 pr-3 py-1 whitespace-nowrap text-[10px] text-gray-500">
+                          {desc}
+                        </td>
+                        {colunas.map((c) => {
+                          const v = c.total
+                            ? FILIAIS.reduce((a, f) => a + (pessoalMes?.porFilial?.[f]?.rubricas?.[desc] || 0), 0)
+                            : pessoalMes?.porFilial?.[c.nome]?.rubricas?.[desc];
+                          return (
+                            <td
+                              key={c.nome}
+                              className={
+                                'border border-gray-200 px-3 py-1 text-right tabular-nums whitespace-nowrap text-[10px] text-gray-500' +
+                                (c.total ? ' bg-blue-50/60' : '')
+                              }
+                            >
+                              {fmtMoeda(v)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </React.Fragment>
                 );
               })}
             </tbody>
@@ -439,7 +581,15 @@ export default function DreFiliais() {
           ) : erro ? (
             <span className="text-red-600">{erro}</span>
           ) : Object.keys(dados[mes] || {}).length ? (
-            'Receita: faturamento do canal Varejo por loja (coluna Realizado do New Forecast).'
+            <>
+              Receita: faturamento do canal Varejo por loja (coluna Realizado do New Forecast).
+              {pessoalMes && (
+                <>
+                  {' '}Pessoal: folha do Forecast por loja; pró-labore, escritório e lojas fechadas (
+                  {fmtMoeda(pessoalMes.fora)}) ficam fora das colunas.
+                </>
+              )}
+            </>
           ) : (
             `Sem dados para ${NOMES_MES[mesNum - 1].toLowerCase()} de ${ano} ainda.`
           )}
