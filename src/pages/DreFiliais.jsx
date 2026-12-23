@@ -37,6 +37,26 @@ const FILIAL_POR_CODIGO = {
 // Forecast (Yago, 23/12/2026) — mesma rota do New Forecast, um bloco com o mês
 // inteiro. Vale de janeiro/2026 até o último mês fechado.
 const RECEITA_DESDE = '2026-01';
+// Previsão do Yago (23/12/2026) para o resto do mês, de 23 a 31/12, somada ao
+// faturamento que já entrou. Shopping Recife, Maceió, Cascavel e Patteo Olinda
+// também tinham previsão, mas não são colunas da DRE.
+const PREVISAO_RECEITA = {
+  '2026-12': {
+    MIDWAY: 96854.68, TERESINA: 37701.27, 'JOÃO PESSOA': 35852.26, 'NOVA CRUZ': 30259.72,
+    PATOS: 27321.08, 'AYRTON SENNA': 26032.74, CANGUARETAMA: 22692.91, IMPERATRIZ: 21996.72,
+    PARNAMIRIM: 20148.58,
+  },
+};
+// Faturamento do mês + previsão (quando o mês já carregou)
+const comPrevisao = (m, d) => {
+  const prev = PREVISAO_RECEITA[m];
+  if (!d || !prev) return d;
+  const out = { ...d };
+  for (const [f, v] of Object.entries(prev)) {
+    out[f] = { ...(out[f] || {}), RECEITA: Math.round(((Number(out[f]?.RECEITA) || 0) + v) * 100) / 100 };
+  }
+  return out;
+};
 // v2 (23/12/2026): receita passou a somar o Bluecred; o que estava guardado
 // na v1 (sem Bluecred) é ignorado e apagado.
 const CACHE_PREFIX = 'dreFiliais:receita:v2:';
@@ -579,7 +599,10 @@ export default function DreFiliais() {
   );
   // Mês escolhido, ou a soma dos meses já carregados no Ano todo
   const receitaSel = useMemo(
-    () => (anoTodo ? somarPorLoja(mesesAlvo.map((m) => dados[m]).filter(Boolean)) : dados[mes]),
+    () =>
+      anoTodo
+        ? somarPorLoja(mesesAlvo.map((m) => comPrevisao(m, dados[m])).filter(Boolean))
+        : comPrevisao(mes, dados[mes]),
     [anoTodo, chaveMeses, dados, mes], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const ocupacaoMes = useMemo(
@@ -949,7 +972,12 @@ export default function DreFiliais() {
                   {NOMES_MES[Number(mesesAlvo[mesesAlvo.length - 1].slice(5)) - 1].toLowerCase()}).{' '}
                 </b>
               )}
-              {emAndamento && <b className="text-amber-700">Mês em andamento: valores até hoje. </b>}
+              {emAndamento && (
+                <b className="text-amber-700">
+                  Mês em andamento: valores até hoje
+                  {mesesAlvo.some((m) => PREVISAO_RECEITA[m]) ? ' + previsão de 23 a 31/12 na receita' : ''}.{' '}
+                </b>
+              )}
               Receita: faturamento do canal Varejo por loja mais o Bluecred da loja (New Forecast).
               {pessoalMes && (
                 <>
