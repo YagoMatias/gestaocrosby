@@ -25,8 +25,9 @@ import { apiJson } from '../utils/apiAuth';
 
 const BUCKET_DOCS = 'clientes-confianca';
 const SUPABASE_PUBLIC = 'https://dorztqiunewggydvkjnf.supabase.co';
-// Quem conclui a análise. O limite só é gravado por owner, admin ou financeiro (role 'user').
-const ROLES_PODE_ANALISAR = ['owner', 'admin', 'user', 'manager'];
+// Quem conclui a análise: só owner, admin e financeiro (role 'user' ou setor FINANCEIRO).
+// Gerentes e vendedores (role 'manager') só pedem; não aprovam nem reprovam (João, 23/12/2026).
+const ROLES_PODE_ANALISAR = ['owner', 'admin', 'user'];
 
 const fmtBRL = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
 const fmtDataHora = (d) => (d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
