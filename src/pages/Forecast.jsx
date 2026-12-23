@@ -144,8 +144,8 @@ const PCT_RAZAO = {
 };
 // Colunas anuais da previsão (Niziany 30/10). 2026: soma de janeiro a dezembro.
 // 2027: receita e despesas iguais à soma dos meses de 2026 (Yago, 23/12/2026;
-// antes as despesas eram o último realizado × 12); impostos e CMV seguem o %
-// do último realizado.
+// antes as despesas eram o último realizado × 12); impostos e CMV pelo % efetivo
+// do ano de 2026 (imposto ÷ receita líquida e CMV ÷ ROL da coluna 2026).
 const COLUNAS_ANO = [
   { key: 'ANO2026', label: '2026', tipo: 'forecast', grupo: 'ano', ano: 2026 },
   { key: 'ANO2027', label: '2027', tipo: 'forecast', grupo: 'ano', ano: 2027 },
@@ -1067,11 +1067,13 @@ export default function Forecast({ modoCorte = false }) {
       return somaMeses(label);
     };
     const fracao = (a, b) => (num(direto(b)) ? num(direto(a)) / num(direto(b)) : 0);
+    // 2027: % efetivo de 2026 (Yago, 23/12/2026), não o do último realizado
+    const fracaoAno = (a, b) => (somaMeses(b) ? somaMeses(a) / somaMeses(b) : 0);
     const proprio =
       ed['CMV %'] !== undefined
         ? ed['CMV %']
         : anual
-          ? fracao('CUSTO DAS MERCADORIAS VENDIDAS', 'RECEITA OPERACIONAL LÍQUIDA')
+          ? fracaoAno('CUSTO DAS MERCADORIAS VENDIDAS', 'RECEITA OPERACIONAL LÍQUIDA')
           : fonte
             ? cmvPct[c.key]
             : undefined;
@@ -1127,7 +1129,7 @@ export default function Forecast({ modoCorte = false }) {
         e['TAX %'] !== undefined
           ? e['TAX %']
           : anual
-            ? fracao('IMPOSTOS DIRETOS', 'RECEITA LÍQUIDA')
+            ? fracaoAno('IMPOSTOS DIRETOS', 'RECEITA LÍQUIDA')
             : undefined;
       const imp =
         e['IMPOSTOS DIRETOS'] !== undefined
