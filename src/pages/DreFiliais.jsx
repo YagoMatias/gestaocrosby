@@ -271,6 +271,25 @@ const CONTAS_STF = [
   { id: 'AGUA', nome: 'ÁGUA' },
   { id: 'INTERNET', nome: 'INTERNET' },
 ];
+// Valor fixo por loja (Yago, 23/12/2026): a página Contas Fixas das Lojas lê o
+// Contas a Pagar pelo vencimento e tem meses sem boleto (Midway jan, fev e jul;
+// Teresina até outubro) e meses dobrados (Midway ago, Patos set). Aluguel = o de
+// novembro/2026 de cada loja; energia, água e internet = valor típico do ano
+// (mediana dos meses com conta, sem os buracos e os picos). Conta que não
+// aparece em mês nenhum fica fora (vem junto no boleto do shopping).
+const CONTAS_FIXAS_MES = {
+  MIDWAY: { ALUGUEL: 48692.48, INTERNET: 245 },
+  'JOÃO PESSOA': { ALUGUEL: 13000, ENERGIA: 1114.17, AGUA: 185.84, INTERNET: 129.67 },
+  'NOVA CRUZ': { ALUGUEL: 1500, ENERGIA: 237.36, AGUA: 58.83, INTERNET: 96.22 },
+  CANGUARETAMA: { ALUGUEL: 1900, ENERGIA: 499.64, AGUA: 153.12, INTERNET: 70 },
+  PATOS: { ALUGUEL: 9012.88, INTERNET: 99.99 },
+  TERESINA: { ALUGUEL: 7834.07, INTERNET: 111.14 },
+  PARNAMIRIM: { ALUGUEL: 1320, ENERGIA: 342.14, INTERNET: 102.5 },
+  IMPERATRIZ: { ALUGUEL: 2300, ENERGIA: 807.86, INTERNET: 204.1 },
+  GUARARAPES: { ALUGUEL: 14426.41, INTERNET: 52.28 },
+  'AYRTON SENNA': { ALUGUEL: 5811.93, ENERGIA: 898.31, INTERNET: 110.74 },
+  'CIDADE JARDIM': { ALUGUEL: 7098.41, ENERGIA: 620.75, INTERNET: 107.45 },
+};
 const stfDaLoja = (o) => Math.round(CONTAS_STF.reduce((a, x) => a + (Number(o?.[x.id]) || 0), 0) * 100) / 100;
 
 const DESPESAS_OPER = [
@@ -413,7 +432,6 @@ export default function DreFiliais() {
   // das Lojas do HeadCoach (coluna Aluguel: pago + em aberto no mês)
   // SERVIÇOS DE TERCEIROS FIXOS (Yago, 23/12/2026): energia, água e internet
   // da mesma página. Guarda { [loja]: { ALUGUEL, ENERGIA, AGUA, INTERNET } }.
-  const [ocupacao, setOcupacao] = useState({});
   const [stfAberto, setStfAberto] = useState(false);
   // Inadimplência BlueCard: { [AAAA-MM do vencimento]: { [FILIAL]: { PERDAS } } }
   const [inadBlc, setInadBlc] = useState(null);
@@ -541,35 +559,6 @@ export default function DreFiliais() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chaveMeses]);
-  useEffect(() => {
-    const faltam = mesesAlvo.filter((m) => m >= RECEITA_DESDE && m <= mesAtual() && !ocupacao[m]);
-    if (!faltam.length) return undefined;
-    let vivo = true;
-    const carregar = (mes) => apiJson(`/api/contas-fixas-lojas/planilha?mes=${mes}`)
-      .then((j) => {
-        const r = j?.data ?? j;
-        if (!vivo || !Array.isArray(r?.lojas)) return;
-        const porFilial = {};
-        for (const l of r.lojas) {
-          const nome = FILIAL_POR_CODIGO[Number(l.cdFilial)];
-          if (!nome) continue;
-          for (const col of ['ALUGUEL', ...CONTAS_STF.map((x) => x.id)]) {
-            const c = l.celulas?.[col];
-            const v = (Number(c?.pago) || 0) + (Number(c?.aberto) || 0);
-            if (!v) continue;
-            const o = porFilial[nome] || (porFilial[nome] = {});
-            o[col] = Math.round(((o[col] || 0) + v) * 100) / 100;
-          }
-        }
-        setOcupacao((p) => ({ ...p, [mes]: porFilial }));
-      })
-      .catch(() => {});
-    faltam.forEach(carregar);
-    return () => {
-      vivo = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chaveMeses]);
   // Inadimplência: uma leitura só (o banco do HeadCoach é rápido), todos os meses
   useEffect(() => {
     let vivo = true;
@@ -607,8 +596,12 @@ export default function DreFiliais() {
     [anoTodo, chaveMeses, dados, mes], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const ocupacaoMes = useMemo(
-    () => (anoTodo ? somarPorLoja(mesesAlvo.map((m) => ocupacao[m]).filter(Boolean)) : ocupacao[mes]),
-    [anoTodo, chaveMeses, ocupacao, mes], // eslint-disable-line react-hooks/exhaustive-deps
+    () => {
+      // valor fixo da loja × meses na tela (de janeiro/2026 até o mês em andamento)
+      const n = mesesAlvo.filter((m) => m >= RECEITA_DESDE && m <= mesAtual()).length;
+      return n ? somarPorLoja(Array.from({ length: n }, () => CONTAS_FIXAS_MES)) : undefined;
+    },
+    [chaveMeses], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const pessoalMes = useMemo(
     () => (anoTodo ? somarPessoal(mesesAlvo.map((m) => pessoal[m]).filter(Boolean)) : pessoal[mes]),
@@ -987,7 +980,7 @@ export default function DreFiliais() {
                 </>
               )}
               {ocupacaoMes && (
-                <> Ocupação: aluguel; Serviços de terceiros fixos: energia, água e internet (página Contas Fixas das Lojas).</>
+                <> Ocupação: aluguel; Serviços de terceiros fixos: energia, água e internet (valor fixo por loja: aluguel de novembro/2026; energia, água e internet pelo valor típico do ano na página Contas Fixas das Lojas).</>
               )}
               {inadMes && (
                 <> Perdas com inadimplência: títulos BlueCard vencidos e em aberto da tela Inadimplência do HeadCoach, pelo mês do vencimento.</>
