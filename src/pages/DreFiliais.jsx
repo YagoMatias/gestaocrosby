@@ -50,10 +50,19 @@ const ultimoDia = (mes) => {
 const TAX_PADRAO = 0.137;
 const TAX_POR_FILIAL = { 'NOVA CRUZ': 0.05, PARNAMIRIM: 0.07 };
 const taxaDaFilial = (f) => TAX_POR_FILIAL[f] ?? TAX_PADRAO;
-function comImpostos(filial, d) {
+// CMV (Yago, 23/12/2026): receita × CMV % da loja, 20% em todas; o CMV % é
+// editável na tela (fica guardado no navegador) e refaz a página inteira.
+const CMV_PADRAO = 0.2;
+const CMV_PCT_KEY = 'dreFiliais:cmvPct:v1';
+function comFixos(filial, d, cmvPct) {
   if (!d || d.RECEITA === undefined || d.RECEITA === null) return d;
   const receita = Number(d.RECEITA) || 0;
-  return { ...d, 'IMPOSTOS DIRETOS': Math.round(receita * taxaDaFilial(filial) * 100) / 100 };
+  const pctCmv = cmvPct[filial] ?? CMV_PADRAO;
+  return {
+    ...d,
+    'IMPOSTOS DIRETOS': Math.round(receita * taxaDaFilial(filial) * 100) / 100,
+    'CUSTO DAS MERCADORIAS VENDIDAS': Math.round(receita * pctCmv * 100) / 100,
+  };
 }
 
 const DESPESAS_OPER = [
@@ -70,6 +79,7 @@ const LINHAS = [
   { label: 'TAX %', estilo: 'pct' },
   { label: 'RECEITA OPERACIONAL LÍQUIDA', estilo: 'escura' },
   { label: 'CUSTO DAS MERCADORIAS VENDIDAS', estilo: 'negrito' },
+  { label: 'CMV %', estilo: 'pct', editavel: true },
   { label: 'LUCRO BRUTO', estilo: 'escura' },
   { label: 'MARGEM %', estilo: 'pct' },
   { label: 'DESPESAS OPERACIONAIS', estilo: 'banda' },
@@ -108,6 +118,7 @@ function calcular(d) {
     'RECEITA OPERACIONAL LÍQUIDA': rol,
     'CUSTO DAS MERCADORIAS VENDIDAS': cmv,
     'LUCRO BRUTO': lb,
+    'CMV %': receita ? cmv / receita : null,
     'MARGEM %': rol ? lb / rol : null,
     'DESPESAS OPERACIONAIS': despOper,
     'LUCRO OPERACIONAL': lo,
@@ -170,6 +181,15 @@ export default function DreFiliais() {
   });
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
+  // CMV % por loja (padrão 20%) e a célula em edição
+  const [cmvPct, setCmvPct] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(CMV_PCT_KEY) || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
+  const [editandoCmv, setEditandoCmv] = useState(null);
 
   const mes = `${ano}-${String(mesNum).padStart(2, '0')}`;
 
@@ -211,16 +231,35 @@ export default function DreFiliais() {
   const filiaisTela = filial === 'TODAS' ? FILIAIS : [filial];
   const colunas = useMemo(() => {
     const doMes = dados[mes] || {};
-    const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(comImpostos(f, doMes[f])) }));
+    const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(comFixos(f, doMes[f], cmvPct)) }));
     if (filial === 'TODAS') {
       cols.push({
         nome: 'TOTAL',
         total: true,
-        valores: calcular(somar(FILIAIS.map((f) => comImpostos(f, doMes[f])))),
+        valores: calcular(somar(FILIAIS.map((f) => comFixos(f, doMes[f], cmvPct)))),
       });
     }
     return cols;
-  }, [dados, mes, filial]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dados, mes, filial, cmvPct]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // CMV % digitado: na loja vale só para ela; no TOTAL vale para todas
+  const salvarCmvPct = (nome, texto) => {
+    setEditandoCmv(null);
+    const n = Number(String(texto).replace('%', '').replace(',', '.').trim());
+    if (!Number.isFinite(n) || n < 0 || n > 100) return;
+    const pctNovo = n / 100;
+    setCmvPct((p) => {
+      const novo = { ...p };
+      if (nome === 'TOTAL') for (const f of FILIAIS) novo[f] = pctNovo;
+      else novo[nome] = pctNovo;
+      try {
+        localStorage.setItem(CMV_PCT_KEY, JSON.stringify(novo));
+      } catch {
+        /* sem espaço: vale só nesta sessão */
+      }
+      return novo;
+    });
+  };
 
   const seletor =
     'rounded-md border border-gray-300 bg-white px-2 py-1 text-[11px] font-normal text-gray-700';
@@ -329,12 +368,51 @@ export default function DreFiliais() {
                       {l.label}
                     </td>
                     {colunas.map((c) => {
-                      const v = c.valores ? c.valores[l.label] : null;
+                      // CMV %: mostra o % configurado (mesmo sem receita) e abre para editar
+                      const pctConfig =
+                        c.total
+                          ? FILIAIS.every((f) => (cmvPct[f] ?? CMV_PADRAO) === (cmvPct[FILIAIS[0]] ?? CMV_PADRAO))
+                            ? cmvPct[FILIAIS[0]] ?? CMV_PADRAO
+                            : null
+                          : cmvPct[c.nome] ?? CMV_PADRAO;
+                      const v =
+                        l.editavel && !(c.valores && c.total)
+                          ? pctConfig
+                          : c.valores
+                            ? c.valores[l.label]
+                            : l.editavel
+                              ? pctConfig
+                              : null;
                       const negativo = typeof v === 'number' && v < 0;
+                      if (l.editavel && editandoCmv === c.nome) {
+                        return (
+                          <td key={c.nome} className="border border-blue-400 px-1 py-0.5 bg-white">
+                            <input
+                              autoFocus
+                              defaultValue={pctConfig != null ? String(Math.round(pctConfig * 10000) / 100).replace('.', ',') : ''}
+                              onBlur={(e) => salvarCmvPct(c.nome, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') e.currentTarget.blur();
+                                if (e.key === 'Escape') setEditandoCmv(null);
+                              }}
+                              className="w-full text-right text-[11px] tabular-nums outline-none"
+                            />
+                          </td>
+                        );
+                      }
                       return (
                         <td
                           key={c.nome}
+                          onClick={l.editavel ? () => setEditandoCmv(c.nome) : undefined}
+                          title={
+                            l.editavel
+                              ? c.total
+                                ? 'Clique para mudar o CMV % de todas as lojas'
+                                : 'Clique para mudar o CMV % desta loja'
+                              : undefined
+                          }
                           className={
+                            (l.editavel ? 'cursor-pointer hover:bg-blue-50 text-blue-700 underline decoration-dotted ' : '') +
                             'border border-gray-300 px-3 py-1.5 tabular-nums whitespace-nowrap ' +
                             (pct ? 'text-right ' : 'text-right ') +
                             est.td +
