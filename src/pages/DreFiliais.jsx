@@ -34,6 +34,7 @@ const FILIAL_POR_CODIGO = {
 // Forecast (Yago, 23/12/2026) — mesma rota do New Forecast, um bloco com o mês
 // inteiro. Vale de janeiro/2026 até o último mês fechado.
 const RECEITA_DESDE = '2026-01';
+const CACHE_PREFIX = 'dreFiliais:receita:v1:';
 const mesFechado = () => {
   const d = new Date();
   d.setDate(1);
@@ -141,7 +142,19 @@ export default function DreFiliais() {
   const [filial, setFilial] = useState('TODAS');
   const [telaCheia, setTelaCheia] = useState(false);
   // { [AAAA-MM]: { [FILIAL]: { [LINHA]: valor } } }
-  const [dados, setDados] = useState({});
+  // Mês fechado já buscado fica guardado no navegador (abre na hora da 2ª vez)
+  const [dados, setDados] = useState(() => {
+    const out = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(CACHE_PREFIX)) out[k.slice(CACHE_PREFIX.length)] = JSON.parse(localStorage.getItem(k));
+      }
+    } catch {
+      /* sem cache: busca de novo */
+    }
+    return out;
+  });
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
 
@@ -169,6 +182,11 @@ export default function DreFiliais() {
           f.RECEITA = Math.round(((f.RECEITA || 0) + (Number(l.valor) || 0)) * 100) / 100;
         }
         setDados((p) => ({ ...p, [mes]: doMes }));
+        try {
+          localStorage.setItem(CACHE_PREFIX + mes, JSON.stringify(doMes));
+        } catch {
+          /* navegador sem espaço: só não guarda */
+        }
       })
       .catch((e) => vivo && setErro(e?.message || 'Falha ao buscar o faturamento do New Forecast.'))
       .finally(() => vivo && setCarregando(false));
@@ -254,6 +272,13 @@ export default function DreFiliais() {
           </button>
         </div>
 
+        {carregando && (
+          <div className="flex items-center gap-2 px-4 py-2.5 border-b border-amber-200 bg-amber-50 text-[12px] font-semibold text-amber-800">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+            Buscando o faturamento de {NOMES_MES[mesNum - 1].toLowerCase()} de {ano} no New Forecast. Leva cerca de 1 a 2 minutos
+            na primeira vez; depois o mês fica guardado e abre na hora.
+          </div>
+        )}
         {/* Tabela: filiais nas colunas, DRE nas linhas */}
         <div className={telaCheia ? 'overflow-auto flex-1 min-h-0' : 'overflow-auto max-h-[calc(100vh-250px)]'}>
           <table className="min-w-full text-[11px] border-collapse">
