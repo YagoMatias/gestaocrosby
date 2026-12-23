@@ -127,7 +127,13 @@ function pessoalPorLoja(pf) {
         add(pessoas[k].filial, r.desc, v, k, pessoas[k].funcao);
         custoPessoa[k] = (custoPessoa[k] || 0) + v;
       } else if (filialDaFolha(f.loja, false)) add(filialDaFolha(f.loja, false), r.desc, v, k, f.funcao);
-      else daEmpresa.push({ empresa: String(f.empresa || f.nome).toUpperCase().replace(/^\s*\d+\s*-\s*/, ''), v, desc: r.desc });
+      else {
+        // INSS patronal: a parte do pró-labore dos diretores (20%) não é das
+        // lojas; fica fora das colunas (23/12/2026).
+        const proLab = Math.min(v, Number(f.inss_pro_labore) || 0);
+        if (proLab) fora += proLab;
+        daEmpresa.push({ empresa: String(f.empresa || f.nome).toUpperCase().replace(/^\s*\d+\s*-\s*/, ''), v: v - proLab, desc: r.desc });
+      }
     }
   }
   for (const e of daEmpresa) {
