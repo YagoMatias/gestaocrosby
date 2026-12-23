@@ -4,9 +4,10 @@
 // de mês, ano e filial. As fontes ainda vão ser ligadas: `dados` recebe
 // { [AAAA-MM]: { [FILIAL]: { [LINHA]: valor } } } com os valores positivos
 // (despesa como número positivo); totais e % são calculados aqui.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Buildings, CornersOut, CornersIn } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
+import useApiClient from '../hooks/useApiClient';
 
 const NOMES_MES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -14,11 +15,35 @@ const NOMES_MES = [
 ];
 const ANOS = [2026, 2027];
 
-// Filiais na ordem da planilha (a lista definitiva vem com as fontes).
+// Filiais na ordem da planilha (+ Brejinho, que também vende no varejo).
 const FILIAIS = [
   'MIDWAY', 'JOÃO PESSOA', 'NOVA CRUZ', 'CANGUARETAMA', 'PATOS', 'TERESINA',
-  'PARNAMIRIM', 'IMPERATRIZ', 'GUARARAPES', 'AYRTON SENNA', 'CIDADE JARDIM',
+  'PARNAMIRIM', 'IMPERATRIZ', 'GUARARAPES', 'AYRTON SENNA', 'CIDADE JARDIM', 'BREJINHO',
 ];
+// Lojas que fecharam: só viram coluna no mês em que tiveram faturamento
+const FILIAIS_FECHADAS = ['TACARUNA', 'MACEIÓ', 'CASCAVEL', 'PATTEO OLINDA', 'NATAL'];
+// Código da filial no TOTVS → coluna da DRE (códigos de teste/temporários
+// somam na loja: 990 Brejinho novo, 100/550/551 Parnamirim temporária, 891 Tacaruna)
+const FILIAL_POR_CODIGO = {
+  95: 'MIDWAY', 2: 'JOÃO PESSOA', 5: 'NOVA CRUZ', 65: 'CANGUARETAMA', 94: 'PATOS', 97: 'TERESINA',
+  55: 'PARNAMIRIM', 100: 'PARNAMIRIM', 550: 'PARNAMIRIM', 551: 'PARNAMIRIM', 93: 'IMPERATRIZ', 88: 'GUARARAPES',
+  90: 'AYRTON SENNA', 87: 'CIDADE JARDIM', 99: 'BREJINHO', 990: 'BREJINHO',
+  89: 'TACARUNA', 891: 'TACARUNA', 91: 'MACEIÓ', 92: 'CASCAVEL', 96: 'PATTEO OLINDA', 11: 'NATAL',
+};
+// Receita: faturamento do canal Varejo por loja, coluna Realizado do New
+// Forecast (Yago, 23/12/2026) — mesma rota do New Forecast, um bloco com o mês
+// inteiro. Vale de janeiro/2026 até o último mês fechado.
+const RECEITA_DESDE = '2026-01';
+const mesFechado = () => {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+const ultimoDia = (mes) => {
+  const [a, m] = mes.split('-').map(Number);
+  return `${mes}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`;
+};
 
 const DESPESAS_OPER = [
   'PESSOAL', 'PJ', 'OCUPAÇÃO', 'SERVIÇOS DE TERCEIROS FIXOS',
@@ -108,21 +133,59 @@ const ESTILO_LINHA = {
 };
 
 export default function DreFiliais() {
-  const hoje = new Date();
-  const [ano, setAno] = useState(ANOS.includes(hoje.getFullYear()) ? hoje.getFullYear() : ANOS[0]);
-  const [mesNum, setMesNum] = useState(hoje.getMonth() + 1);
+  const apiClient = useApiClient();
+  // Abre no último mês fechado
+  const [anoIni, mesIni] = mesFechado().split('-').map(Number);
+  const [ano, setAno] = useState(ANOS.includes(anoIni) ? anoIni : ANOS[0]);
+  const [mesNum, setMesNum] = useState(mesIni);
   const [filial, setFilial] = useState('TODAS');
   const [telaCheia, setTelaCheia] = useState(false);
-  // { [AAAA-MM]: { [FILIAL]: { [LINHA]: valor } } } — preenchido quando as fontes forem ligadas
-  const [dados] = useState({});
+  // { [AAAA-MM]: { [FILIAL]: { [LINHA]: valor } } }
+  const [dados, setDados] = useState({});
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState('');
 
   const mes = `${ano}-${String(mesNum).padStart(2, '0')}`;
-  const filiaisTela = filial === 'TODAS' ? FILIAIS : [filial];
+
+  // Receita do mês: Varejo por loja do painel de vendas (mesma fonte do New Forecast)
+  useEffect(() => {
+    if (mes < RECEITA_DESDE || mes > mesFechado() || dados[mes]) return undefined;
+    let vivo = true;
+    setCarregando(true);
+    setErro('');
+    const datemin = `${mes}-01`;
+    const datemax = ultimoDia(mes);
+    apiClient.totvs
+      .salePanelFaturamentoVendedorSemanal({ datemin, datemax, semanas: [{ s: 1, datemin, datemax }] })
+      .then((r) => {
+        if (!vivo) return;
+        const payload = r?.data ?? r;
+        const lojas = payload?.drill?.s1?.varejo || [];
+        const doMes = {};
+        for (const l of lojas) {
+          const nome = FILIAL_POR_CODIGO[Number(l.branch_code)];
+          if (!nome) continue;
+          const f = doMes[nome] || (doMes[nome] = {});
+          f.RECEITA = Math.round(((f.RECEITA || 0) + (Number(l.valor) || 0)) * 100) / 100;
+        }
+        setDados((p) => ({ ...p, [mes]: doMes }));
+      })
+      .catch((e) => vivo && setErro(e?.message || 'Falha ao buscar o faturamento do New Forecast.'))
+      .finally(() => vivo && setCarregando(false));
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mes]);
+  // Lojas fechadas entram depois das abertas, só no mês em que faturaram
+  const fechadasNoMes = FILIAIS_FECHADAS.filter((f) => dados[mes]?.[f]);
+  const todasDoMes = [...FILIAIS, ...fechadasNoMes];
+  const filiaisTela = filial === 'TODAS' ? todasDoMes : [filial];
   const colunas = useMemo(() => {
     const doMes = dados[mes] || {};
     const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(doMes[f]) }));
     if (filial === 'TODAS') {
-      cols.push({ nome: 'TOTAL', total: true, valores: calcular(somar(FILIAIS.map((f) => doMes[f]))) });
+      cols.push({ nome: 'TOTAL', total: true, valores: calcular(somar(todasDoMes.map((f) => doMes[f]))) });
     }
     return cols;
   }, [dados, mes, filial]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -173,7 +236,7 @@ export default function DreFiliais() {
               Filial
               <select value={filial} onChange={(e) => setFilial(e.target.value)} className={seletor}>
                 <option value="TODAS">Todas as filiais</option>
-                {FILIAIS.map((f) => (
+                {[...FILIAIS, ...FILIAIS_FECHADAS].map((f) => (
                   <option key={f} value={f}>
                     {f}
                   </option>
@@ -250,11 +313,20 @@ export default function DreFiliais() {
             </tbody>
           </table>
         </div>
-        {!Object.keys(dados[mes] || {}).length && (
-          <div className="px-4 py-2 text-[10px] text-gray-400 border-t border-gray-100">
-            Sem dados para {NOMES_MES[mesNum - 1].toLowerCase()} de {ano} ainda.
-          </div>
-        )}
+        <div className="px-4 py-2 text-[10px] text-gray-400 border-t border-gray-100">
+          {carregando ? (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              Buscando o faturamento de {NOMES_MES[mesNum - 1].toLowerCase()} no New Forecast…
+            </span>
+          ) : erro ? (
+            <span className="text-red-600">{erro}</span>
+          ) : Object.keys(dados[mes] || {}).length ? (
+            'Receita: faturamento do canal Varejo por loja (coluna Realizado do New Forecast).'
+          ) : (
+            `Sem dados para ${NOMES_MES[mesNum - 1].toLowerCase()} de ${ano} ainda.`
+          )}
+        </div>
       </div>
     </div>
   );
