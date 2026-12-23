@@ -82,9 +82,10 @@ const COLUNA_TOTAL_2027 = {
 const COLUNAS_2027 = [...MESES_2027, COLUNA_TOTAL_2027];
 // Corte de custo, "Previsão jan/2027" (Financeiro, 23/12/2026): só o último mês
 // realizado e janeiro/2027. Janeiro repete o realizado; as facas passadas no
-// realizado cortam só em janeiro. Coluna só de leitura (sem edição nem faca).
+// realizado cortam só em janeiro. Janeiro é editável (faturamento e corte
+// parcial: digitar o valor que fica); a faca fica só no realizado.
 const COLUNA_JAN27 = {
-  key: 'JAN27-CORTE', label: 'Jan/27', tipo: 'forecast', grupo: 'mes_extra', ano: 2027, mes: '2027-01', somenteLeitura: true,
+  key: 'JAN27-CORTE', label: 'Jan/27', tipo: 'forecast', grupo: 'mes_extra', ano: 2027, mes: '2027-01', semFaca: true,
 };
 // Previsão 2027 sem canais: Receita Bruta = Receita Líquida (Niziany 30/10)
 const OCULTAS_2027 = new Set([
@@ -429,7 +430,7 @@ export default function Forecast({ modoCorte = false }) {
     );
   };
   const salvarEdicaoPrev = (col, mes, label, valor) => {
-    if (mes.startsWith('2027-') && LINHAS_RECEITA_2027.includes(label)) {
+    if (mes.startsWith('2027-') && col !== COLUNA_JAN27.key && LINHAS_RECEITA_2027.includes(label)) {
       const outra = LINHAS_RECEITA_2027.find((x) => x !== label);
       gravarEdicaoPrev(col, mes, outra, valor);
     }
@@ -715,7 +716,7 @@ export default function Forecast({ modoCorte = false }) {
         const fc = {};
         const aj = {};
         const va = {};
-        for (const c of [...colunas, ...MESES_2027, ...(d.meses || []).map(colExtra)]) {
+        for (const c of [...colunas, ...MESES_2027, COLUNA_JAN27, ...(d.meses || []).map(colExtra)]) {
           const mes = colParaMes(c);
           if (!mes) continue;
           if (d.edicoes && d.edicoes[mes]) ed[c.key] = d.edicoes[mes];
@@ -1549,7 +1550,7 @@ export default function Forecast({ modoCorte = false }) {
         </td>
         {colunasTela.map((c, colIdx) => {
           const chaveCel = rowId + '|' + c.key;
-          const editavel = c.grupo !== 'total2027' && !c.somenteLeitura;
+          const editavel = c.grupo !== 'total2027';
           const editando = editandoPrev === chaveCel;
           const corte = (facas[c.key] || []).find((f) => f.linha === add.linha && f.chave === add.chave);
           const v = valorAdd(add, c);
@@ -2475,7 +2476,11 @@ export default function Forecast({ modoCorte = false }) {
               : 'overflow-auto max-h-[calc(100vh-250px)]'
           }
         >
-          <table className="min-w-full text-[11px] border-separate border-spacing-0">
+          <table
+            className={
+              (modoCorte && visaoJan27 ? 'w-auto ' : 'min-w-full ') + 'text-[11px] border-separate border-spacing-0'
+            }
+          >
             <thead className="sticky top-0 z-20">
               <tr>
                 <th className="sticky left-0 z-30 bg-gray-100 border-b border-r border-gray-200 px-3 py-2 text-left text-[11px] font-bold uppercase text-gray-600 min-w-[240px]">
@@ -2735,7 +2740,6 @@ export default function Forecast({ modoCorte = false }) {
                         (!!espelho[c.key] ||
                           (modoCorte && c.grupo !== 'total2027' && !(c.grupo === 'mensal' && c.tipo === 'realizado'))) &&
                         !cmvEditavel &&
-                        !c.somenteLeitura &&
                         !PCT_DERIVADOS.has(l.label) &&
                         !(c.key === 'ANO2026' && FATURAMENTO_SOMA_ANO.has(l.label));
                       const corteLinha =
