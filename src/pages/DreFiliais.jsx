@@ -35,7 +35,9 @@ const FILIAL_POR_CODIGO = {
 // Forecast (Yago, 23/12/2026) — mesma rota do New Forecast, um bloco com o mês
 // inteiro. Vale de janeiro/2026 até o último mês fechado.
 const RECEITA_DESDE = '2026-01';
-const CACHE_PREFIX = 'dreFiliais:receita:v1:';
+// v2 (23/12/2026): receita passou a somar o Bluecred; o que estava guardado
+// na v1 (sem Bluecred) é ignorado e apagado.
+const CACHE_PREFIX = 'dreFiliais:receita:v2:';
 // Mês em andamento também abre (Yago, 23/12/2026: dezembro com as mesmas
 // fontes); só não fica guardado no navegador, porque ainda muda.
 const mesAtual = () => {
@@ -305,10 +307,13 @@ export default function DreFiliais() {
   const [dados, setDados] = useState(() => {
     const out = {};
     try {
+      const velhas = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (k && k.startsWith(CACHE_PREFIX)) out[k.slice(CACHE_PREFIX.length)] = JSON.parse(localStorage.getItem(k));
+        else if (k && k.startsWith('dreFiliais:receita:v1:')) velhas.push(k);
       }
+      velhas.forEach((k) => localStorage.removeItem(k));
     } catch {
       /* sem cache: busca de novo */
     }
@@ -366,7 +371,10 @@ export default function DreFiliais() {
           const nome = FILIAL_POR_CODIGO[Number(l.branch_code)];
           if (!nome) continue;
           const f = doMes[nome] || (doMes[nome] = {});
-          f.RECEITA = Math.round(((f.RECEITA || 0) + (Number(l.valor) || 0)) * 100) / 100;
+          // Receita = Varejo + Bluecred da loja (Yago, 23/12/2026): o painel tira
+          // do Varejo o que foi vendido no Bluecred e mostra à parte
+          const v = (Number(l.valor) || 0) + (Number(l.bluecred) || 0);
+          f.RECEITA = Math.round(((f.RECEITA || 0) + v) * 100) / 100;
         }
         setDados((p) => ({ ...p, [mes]: doMes }));
         try {
@@ -798,7 +806,7 @@ export default function DreFiliais() {
           ) : Object.keys(dados[mes] || {}).length ? (
             <>
               {mes > mesFechado() && <b className="text-amber-700">Mês em andamento: valores até hoje. </b>}
-              Receita: faturamento do canal Varejo por loja (coluna Realizado do New Forecast).
+              Receita: faturamento do canal Varejo por loja mais o Bluecred da loja (New Forecast).
               {pessoalMes && (
                 <>
                   {' '}Pessoal: folha do Forecast por loja; pró-labore, escritório e lojas fechadas (
