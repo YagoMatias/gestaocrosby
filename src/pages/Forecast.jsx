@@ -80,6 +80,12 @@ const COLUNA_TOTAL_2027 = {
   key: 'P2027-T', label: '2027', tipo: 'forecast', grupo: 'total2027', ano: 2027, somaMeses: true,
 };
 const COLUNAS_2027 = [...MESES_2027, COLUNA_TOTAL_2027];
+// Corte de custo, "Previsão jan/2027" (Financeiro, 23/12/2026): só o último mês
+// realizado e janeiro/2027. Janeiro repete o realizado; as facas passadas no
+// realizado cortam só em janeiro. Coluna só de leitura (sem edição nem faca).
+const COLUNA_JAN27 = {
+  key: 'JAN27-CORTE', label: 'Jan/27', tipo: 'forecast', grupo: 'mes_extra', ano: 2027, mes: '2027-01', somenteLeitura: true,
+};
 // Previsão 2027 sem canais: Receita Bruta = Receita Líquida (Niziany 30/10)
 const OCULTAS_2027 = new Set([
   'VAREJO', 'MULTIMARCAS', 'FRANQUIA', 'REVENDA', 'BAZAR',
@@ -403,7 +409,7 @@ export default function Forecast({ modoCorte = false }) {
   };
   // Botão da faca (só no Corte de custo). valor = como entra na DRE (despesa negativa).
   const faca = (col, linha, chave, nome, valor) => {
-    if (!modoCorte || !col || modoSel) return null;
+    if (!modoCorte || !col || modoSel || col === COLUNA_JAN27.key) return null;
     const cortado = estaCortado(col, linha, chave);
     return (
       <button
@@ -541,11 +547,17 @@ export default function Forecast({ modoCorte = false }) {
   );
   const [visao2027, setVisao2027] = useState(false);
   const colunasExtra = useMemo(() => (modoCorte ? mesesExtra.map(colExtra) : []), [modoCorte, mesesExtra]);
+  const [visaoJan27, setVisaoJan27] = useState(false);
+  const ultimoRealizado = useMemo(
+    () => [...colunas].reverse().find((c) => c.grupo === 'mensal' && c.tipo === 'realizado') || null,
+    [colunas],
+  );
   const colunasTela = useMemo(() => {
     if (visao2027) return COLUNAS_2027;
+    if (visaoJan27 && modoCorte && ultimoRealizado) return [ultimoRealizado, COLUNA_JAN27];
     const fim = colunas.findIndex((c) => c.grupo === 'ano');
     return [...colunas.slice(0, fim), ...colunasExtra, ...colunas.slice(fim)];
-  }, [visao2027, colunas, colunasExtra]);
+  }, [visao2027, visaoJan27, modoCorte, ultimoRealizado, colunas, colunasExtra]);
   const grupos = useMemo(() => agruparColunas(colunasTela), [colunasTela]);
   const linhas = base.blocos.dre || [];
 
@@ -912,7 +924,7 @@ export default function Forecast({ modoCorte = false }) {
       if (c.tipo === 'realizado') ultimo = c;
       else if (ultimo) out[c.key] = ultimo;
     }
-    if (ultimo) [...MESES_2027, ...colunasExtra].forEach((c) => (out[c.key] = ultimo));
+    if (ultimo) [...MESES_2027, ...colunasExtra, COLUNA_JAN27].forEach((c) => (out[c.key] = ultimo));
     return out;
   }, [colunas, colunasExtra]);
 
@@ -1537,7 +1549,7 @@ export default function Forecast({ modoCorte = false }) {
         </td>
         {colunasTela.map((c, colIdx) => {
           const chaveCel = rowId + '|' + c.key;
-          const editavel = c.grupo !== 'total2027';
+          const editavel = c.grupo !== 'total2027' && !c.somenteLeitura;
           const editando = editandoPrev === chaveCel;
           const corte = (facas[c.key] || []).find((f) => f.linha === add.linha && f.chave === add.chave);
           const v = valorAdd(add, c);
@@ -1665,7 +1677,7 @@ export default function Forecast({ modoCorte = false }) {
           : visao2027
             ? () => []
             : detalhesLinha,
-        titulo: visao2027 ? 'Previsão 2027' : modoCorte ? 'Corte de custo' : 'DRE Forecast',
+        titulo: visao2027 ? 'Previsão 2027' : visaoJan27 && modoCorte ? 'Corte de custo - Previsão jan/2027' : modoCorte ? 'Corte de custo' : 'DRE Forecast',
         tipoDe: tipoLinha,
         inicioSecao: INICIO_SECAO,
       });
@@ -2295,6 +2307,7 @@ export default function Forecast({ modoCorte = false }) {
               aria-checked={visao2027}
               onClick={() => {
                 setVisao2027((v) => !v);
+                setVisaoJan27(false);
                 setSelCel(new Set());
               }}
               className={
@@ -2320,7 +2333,41 @@ export default function Forecast({ modoCorte = false }) {
               </span>
               Previsão 2027
             </button>
-            {modoCorte && !visao2027 && (
+            {modoCorte && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={visaoJan27}
+                onClick={() => {
+                  setVisaoJan27((v) => !v);
+                  setVisao2027(false);
+                  setSelCel(new Set());
+                }}
+                className={
+                  'inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg border ' +
+                  (visaoJan27
+                    ? 'border-blue-400 bg-blue-600 text-white'
+                    : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50')
+                }
+                title="Último mês realizado e janeiro/2027: janeiro repete o realizado e só muda o que for cortado com a faca no realizado"
+              >
+                <span
+                  className={
+                    'relative inline-block w-6 h-3.5 rounded-full ' +
+                    (visaoJan27 ? 'bg-white/40' : 'bg-gray-300')
+                  }
+                >
+                  <span
+                    className={
+                      'absolute top-0.5 w-2.5 h-2.5 rounded-full bg-white shadow ' +
+                      (visaoJan27 ? 'left-3' : 'left-0.5')
+                    }
+                  />
+                </span>
+                Previsão jan/2027
+              </button>
+            )}
+            {modoCorte && !visao2027 && !visaoJan27 && (
               <button
                 type="button"
                 onClick={adicionarMes}
@@ -2688,6 +2735,7 @@ export default function Forecast({ modoCorte = false }) {
                         (!!espelho[c.key] ||
                           (modoCorte && c.grupo !== 'total2027' && !(c.grupo === 'mensal' && c.tipo === 'realizado'))) &&
                         !cmvEditavel &&
+                        !c.somenteLeitura &&
                         !PCT_DERIVADOS.has(l.label) &&
                         !(c.key === 'ANO2026' && FATURAMENTO_SOMA_ANO.has(l.label));
                       const corteLinha =
