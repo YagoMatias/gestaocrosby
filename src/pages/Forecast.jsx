@@ -311,26 +311,39 @@ export default function Forecast({ modoCorte = false }) {
   // Funcionário (Niziany 27/11/2026): cortar ou descortar uma pessoa vale para
   // todas as rubricas da folha em que ela aparece no mês (salário base, verba de
   // representação, etc.), no Pessoal fixo e no variável.
+  // Financeiro (23/12/2026): também pelo NOME da pessoa, em qualquer seção, para
+  // pegar os vales da planilha de Benefícios (nome com a matrícula na frente,
+  // ex.: "000090 - AYARA ...") e o vale combustível junto com o salário.
+  const nomePessoa = (n) =>
+    String(n || '')
+      .replace(/^\s*\d+\s*-\s*/, '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/\s+/g, ' ')
+      .trim();
   const mesmaPessoaEmOutrasRubricas = (col, linha, chave) => {
     if (linha !== 'PESSOAL FIXO' && linha !== 'PESSOAL VARIÁVEL') return [];
     const partes = String(chave).split('»');
     if (partes.length !== 3) return [];
-    const [, loja, id] = partes;
+    const [rubKey, loja, id] = partes;
+    const mesmaChave = (x) => (x.loja || '— sem seção —') === loja && String(x.chapa || x.nome) === id;
+    const clicada = rubricasUnidas.find((ru) => ru.key === rubKey);
+    const alvo = nomePessoa(((clicada?.funcPorCol[col] || []).find(mesmaChave) || {}).nome);
     const out = [];
     for (const ru of rubricasUnidas) {
-      const f = (ru.funcPorCol[col] || []).find(
-        (x) => (x.loja || '— sem seção —') === loja && String(x.chapa || x.nome) === id,
-      );
-      if (!f) continue;
-      const k = `${ru.key}»${loja}»${id}`;
-      if (k === chave) continue;
-      const sinal = ru.tipo === 'provento' ? -1 : 1;
-      out.push({
-        linha: ru.grupo === 'variavel' ? 'PESSOAL VARIÁVEL' : 'PESSOAL FIXO',
-        chave: k,
-        nome: f.nome,
-        valor: sinal * Math.abs(Number(f.valor) || 0),
-      });
+      for (const f of ru.funcPorCol[col] || []) {
+        if (!(mesmaChave(f) || (alvo && nomePessoa(f.nome) === alvo))) continue;
+        const k = `${ru.key}»${f.loja || '— sem seção —'}»${f.chapa || f.nome}`;
+        if (k === chave || out.some((o) => o.chave === k)) continue;
+        const sinal = ru.tipo === 'provento' ? -1 : 1;
+        out.push({
+          linha: ru.grupo === 'variavel' ? 'PESSOAL VARIÁVEL' : 'PESSOAL FIXO',
+          chave: k,
+          nome: f.nome,
+          valor: sinal * Math.abs(Number(f.valor) || 0),
+        });
+      }
     }
     return out;
   };
@@ -348,6 +361,25 @@ export default function Forecast({ modoCorte = false }) {
     for (const it of itens) enviarCorte({ tipo: 'faca', mes: mesDaCol(col), ...it, ativo });
   };
   const mesDaCol = (col) => colParaMes(colunasTela.find((c) => c.key === col) || {});
+  // Limpar cortes (Financeiro, 23/12/2026): desfaz todas as facas de uma vez.
+  const qtdFacas = Object.values(facas).reduce((a, l) => a + (l || []).length, 0);
+  const limparCortes = () => {
+    if (!qtdFacas) return;
+    if (!window.confirm('Desfazer todos os cortes da faca? Os valores voltam para o cálculo.')) return;
+    const todas = [...colunas, ...MESES_2027, COLUNA_JAN27, ...colunasExtra];
+    const enviados = new Set();
+    for (const [col, lista] of Object.entries(facas)) {
+      const mes = colParaMes(todas.find((c) => c.key === col) || {});
+      if (!mes) continue;
+      for (const it of lista || []) {
+        const id = mes + '|' + it.linha + '|' + it.chave;
+        if (enviados.has(id)) continue;
+        enviados.add(id);
+        enviarCorte({ tipo: 'faca', mes, linha: it.linha, chave: it.chave, nome: it.nome, valor: it.valor, ativo: false });
+      }
+    }
+    setFacas({});
+  };
   const salvarAjuste = (col, linha, chave, nome, valor) => {
     const id = linha + '|' + chave;
     setAjustesDrill((p) => {
@@ -2366,6 +2398,18 @@ export default function Forecast({ modoCorte = false }) {
                   />
                 </span>
                 Previsão jan/2027
+              </button>
+            )}
+            {modoCorte && (
+              <button
+                type="button"
+                onClick={limparCortes}
+                disabled={!qtdFacas}
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                title="Desfaz todos os cortes da faca de uma vez"
+              >
+                <Knife size={12} />
+                Limpar cortes{qtdFacas ? ` (${qtdFacas})` : ''}
               </button>
             )}
             {modoCorte && !visao2027 && !visaoJan27 && (
