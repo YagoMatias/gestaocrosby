@@ -16,6 +16,8 @@ const NOMES_MES = [
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ];
 const ANOS = [2026, 2027];
+// Opção do filtro de mês que soma o ano inteiro (jan a dez)
+const ANO_TODO = 0;
 
 // Filiais na ordem da planilha. Brejinho fora das colunas (Yago, 23/12/2026).
 const FILIAIS = [
@@ -194,6 +196,55 @@ function pessoalPorLoja(pf) {
   return { porFilial, fora: r2(fora), pj: pjMidway ? { MIDWAY: r2(pjMidway) } : {} };
 }
 
+// Ano todo (Yago, 23/12/2026): soma a folha por loja de vários meses, rubrica
+// a rubrica e funcionário a funcionário (pelo nome).
+function somarPessoal(lista) {
+  if (!lista.length) return undefined;
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const porFilial = {};
+  const pj = {};
+  let fora = 0;
+  for (const pm of lista) {
+    fora += Number(pm.fora) || 0;
+    for (const [f, v] of Object.entries(pm.pj || {})) pj[f] = (pj[f] || 0) + (Number(v) || 0);
+    for (const [f, o] of Object.entries(pm.porFilial || {})) {
+      const d = porFilial[f] || (porFilial[f] = { total: 0, rubricas: {}, func: {} });
+      d.total += Number(o.total) || 0;
+      for (const [k, v] of Object.entries(o.rubricas || {})) d.rubricas[k] = (d.rubricas[k] || 0) + (Number(v) || 0);
+      for (const [k, arr] of Object.entries(o.func || {})) {
+        const mapa = d.func[k] || (d.func[k] = {});
+        for (const x of arr) {
+          const it = mapa[x.nome] || (mapa[x.nome] = { ...x, valor: 0 });
+          it.valor += Number(x.valor) || 0;
+        }
+      }
+    }
+  }
+  for (const o of Object.values(porFilial)) {
+    o.total = r2(o.total);
+    for (const k of Object.keys(o.rubricas)) o.rubricas[k] = r2(o.rubricas[k]);
+    for (const k of Object.keys(o.func)) {
+      o.func[k] = Object.values(o.func[k])
+        .map((x) => ({ ...x, valor: r2(x.valor) }))
+        .sort((a, b) => b.valor - a.valor);
+    }
+  }
+  for (const f of Object.keys(pj)) pj[f] = r2(pj[f]);
+  return { porFilial, fora: r2(fora), pj };
+}
+// Soma { [loja]: { [conta]: valor } } de vários meses (receita e contas fixas)
+function somarPorLoja(lista) {
+  if (!lista.length) return undefined;
+  const out = {};
+  for (const mm of lista) {
+    for (const [f, o] of Object.entries(mm || {})) {
+      const d = out[f] || (out[f] = {});
+      for (const [k, v] of Object.entries(o || {})) d[k] = Math.round(((d[k] || 0) + (Number(v) || 0)) * 100) / 100;
+    }
+  }
+  return out;
+}
+
 // Contas da página Contas Fixas das Lojas que entram em Serviços de Terceiros Fixos
 const CONTAS_STF = [
   { id: 'ENERGIA', nome: 'ENERGIA' },
@@ -204,8 +255,12 @@ const stfDaLoja = (o) => Math.round(CONTAS_STF.reduce((a, x) => a + (Number(o?.[
 
 const DESPESAS_OPER = [
   'PESSOAL', 'PJ', 'OCUPAÇÃO', 'SERVIÇOS DE TERCEIROS FIXOS',
-  'SERVIÇOS DE TERCEIROS VARIÁVEIS', 'MARKETING', 'FRETES',
+  'SERVIÇOS DE TERCEIROS VARIÁVEIS', 'MARKETING', 'FRETES', 'PERDAS COM INADIMPLÊNCIA',
 ];
+// PERDAS COM INADIMPLÊNCIA (Yago, 23/12/2026): mesma linha do Forecast, com os
+// títulos do canal BlueCard da tela Inadimplência do HeadCoach (vencidos e em
+// aberto), na loja do título e no mês do vencimento.
+const INAD_API = '/api/hc/inadimplencia/titulos';
 const DESPESAS_NAO_OPER = ['ANTECIPAÇÃO'];
 
 // estilo: banda = cinza claro em negrito; escura = faixa escura com texto
@@ -320,6 +375,7 @@ export default function DreFiliais() {
     return out;
   });
   const [carregando, setCarregando] = useState(false);
+  const [progresso, setProgresso] = useState(null);
   const [erro, setErro] = useState('');
   // CMV % por loja (padrão 20%) e a célula em edição
   const [cmvPct, setCmvPct] = useState(() => {
@@ -339,6 +395,8 @@ export default function DreFiliais() {
   // da mesma página. Guarda { [loja]: { ALUGUEL, ENERGIA, AGUA, INTERNET } }.
   const [ocupacao, setOcupacao] = useState({});
   const [stfAberto, setStfAberto] = useState(false);
+  // Inadimplência BlueCard: { [AAAA-MM do vencimento]: { [FILIAL]: valor } }
+  const [inadBlc, setInadBlc] = useState(null);
   // Rubrica aberta → de qual loja ('TOTAL' = todas). Clicar na célula da loja
   // abre só os funcionários daquela loja; clicar de novo fecha.
   const [rubricasAbertas, setRubricasAbertas] = useState({});
@@ -351,48 +409,81 @@ export default function DreFiliais() {
     });
 
   const mes = `${ano}-${String(mesNum).padStart(2, '0')}`;
+  const anoTodo = mesNum === ANO_TODO;
+  // Meses na tela: o escolhido, ou no Ano todo de janeiro até o mês em andamento
+  const mesesAlvo = useMemo(() => {
+    if (!anoTodo) return [mes];
+    const out = [];
+    for (let m = 1; m <= 12; m++) {
+      const k = `${ano}-${String(m).padStart(2, '0')}`;
+      if (k >= RECEITA_DESDE && k <= mesAtual()) out.push(k);
+    }
+    return out;
+  }, [anoTodo, mes, ano]);
+  const chaveMeses = mesesAlvo.join(',');
+  const nomePeriodo = anoTodo ? `o ano de ${ano}` : `${NOMES_MES[mesNum - 1].toLowerCase()} de ${ano}`;
 
-  // Receita do mês: Varejo por loja do painel de vendas (mesma fonte do New Forecast)
+  // Receita do mês: Varejo por loja do painel de vendas (mesma fonte do New
+  // Forecast). No Ano todo busca os meses que faltam, dois por vez; cada mês
+  // fechado fica guardado assim que chega.
   useEffect(() => {
-    if (mes < RECEITA_DESDE || mes > mesAtual() || dados[mes]) return undefined;
+    const faltam = mesesAlvo.filter((m) => m >= RECEITA_DESDE && m <= mesAtual() && !dados[m]);
+    if (!faltam.length) return undefined;
     let vivo = true;
     setCarregando(true);
     setErro('');
-    const datemin = `${mes}-01`;
-    const datemax = ultimoDia(mes);
-    apiClient.totvs
-      .salePanelFaturamentoVendedorSemanal({ datemin, datemax, semanas: [{ s: 1, datemin, datemax }] })
-      .then((r) => {
-        if (!vivo) return;
-        const payload = r?.data ?? r;
-        const lojas = payload?.drill?.s1?.varejo || [];
-        const doMes = {};
-        for (const l of lojas) {
-          const nome = FILIAL_POR_CODIGO[Number(l.branch_code)];
-          if (!nome) continue;
-          const f = doMes[nome] || (doMes[nome] = {});
-          // Receita = Varejo + Bluecred da loja (Yago, 23/12/2026): o painel tira
-          // do Varejo o que foi vendido no Bluecred e mostra à parte
-          const v = (Number(l.valor) || 0) + (Number(l.bluecred) || 0);
-          f.RECEITA = Math.round(((f.RECEITA || 0) + v) * 100) / 100;
-        }
-        setDados((p) => ({ ...p, [mes]: doMes }));
+    setProgresso({ feitos: 0, total: faltam.length });
+    const buscar = (m) => {
+      const datemin = `${m}-01`;
+      const datemax = ultimoDia(m);
+      // usarCache: false — o cache do banco guarda só os totais, sem as lojas
+      return apiClient.totvs
+        .salePanelFaturamentoVendedorSemanal({ datemin, datemax, semanas: [{ s: 1, datemin, datemax }], usarCache: false })
+        .then((r) => {
+          const payload = r?.data ?? r;
+          const lojas = payload?.drill?.s1?.varejo || [];
+          const doMes = {};
+          for (const l of lojas) {
+            const nome = FILIAL_POR_CODIGO[Number(l.branch_code)];
+            if (!nome) continue;
+            const f = doMes[nome] || (doMes[nome] = {});
+            // Receita = Varejo + Bluecred da loja (Yago, 23/12/2026): o painel tira
+            // do Varejo o que foi vendido no Bluecred e mostra à parte
+            const v = (Number(l.valor) || 0) + (Number(l.bluecred) || 0);
+            f.RECEITA = Math.round(((f.RECEITA || 0) + v) * 100) / 100;
+          }
+          setDados((p) => ({ ...p, [m]: doMes }));
+          try {
+            if (m <= mesFechado()) localStorage.setItem(CACHE_PREFIX + m, JSON.stringify(doMes));
+          } catch {
+            /* navegador sem espaço: só não guarda */
+          }
+        });
+    };
+    let i = 0;
+    let feitos = 0;
+    const worker = async () => {
+      while (vivo && i < faltam.length) {
+        const m = faltam[i++];
         try {
-          if (mes <= mesFechado()) localStorage.setItem(CACHE_PREFIX + mes, JSON.stringify(doMes));
-        } catch {
-          /* navegador sem espaço: só não guarda */
+          await buscar(m);
+        } catch (e) {
+          if (vivo) setErro(`${NOMES_MES[Number(m.slice(5)) - 1]}: ${e?.message || 'falha ao buscar o faturamento do New Forecast.'}`);
         }
-      })
-      .catch((e) => vivo && setErro(e?.message || 'Falha ao buscar o faturamento do New Forecast.'))
-      .finally(() => vivo && setCarregando(false));
+        feitos++;
+        if (vivo) setProgresso({ feitos, total: faltam.length });
+      }
+    };
+    Promise.all([worker(), worker()]).finally(() => vivo && setCarregando(false));
     return () => {
       vivo = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mes]);
+  }, [chaveMeses]);
   // Pessoal do mês: mesma rota da folha do Forecast (rápida: lê o que está salvo)
   useEffect(() => {
-    if (mes < RECEITA_DESDE || mes > mesAtual() || pessoal[mes]) return undefined;
+    const faltam = mesesAlvo.filter((m) => m >= RECEITA_DESDE && m <= mesAtual() && !pessoal[m]);
+    if (!faltam.length) return undefined;
     let vivo = true;
     const lerJson = (url) =>
       fetch(url)
@@ -400,7 +491,7 @@ export default function DreFiliais() {
         .catch(() => null);
     // INSS patronal do pró-labore por empresa, direto da folha (vale também
     // para mês travado no Forecast): essa parte não é rateada entre as lojas.
-    Promise.all([
+    const carregar = (mes) => Promise.all([
       lerJson(`${API_BASE_URL}/api/forecast-dre/pessoal-fixo?mes=${mes}`),
       lerJson(`${API_BASE_URL}/api/forecast-dre/inss-pro-labore?mes=${mes}`),
     ])
@@ -424,15 +515,17 @@ export default function DreFiliais() {
         setPessoal((p) => ({ ...p, [mes]: pessoalPorLoja({ ...pf, rubricas }) }));
       })
       .catch(() => {});
+    faltam.forEach(carregar);
     return () => {
       vivo = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mes]);
+  }, [chaveMeses]);
   useEffect(() => {
-    if (mes < RECEITA_DESDE || mes > mesAtual() || ocupacao[mes]) return undefined;
+    const faltam = mesesAlvo.filter((m) => m >= RECEITA_DESDE && m <= mesAtual() && !ocupacao[m]);
+    if (!faltam.length) return undefined;
     let vivo = true;
-    apiJson(`/api/contas-fixas-lojas/planilha?mes=${mes}`)
+    const carregar = (mes) => apiJson(`/api/contas-fixas-lojas/planilha?mes=${mes}`)
       .then((j) => {
         const r = j?.data ?? j;
         if (!vivo || !Array.isArray(r?.lojas)) return;
@@ -451,13 +544,54 @@ export default function DreFiliais() {
         setOcupacao((p) => ({ ...p, [mes]: porFilial }));
       })
       .catch(() => {});
+    faltam.forEach(carregar);
     return () => {
       vivo = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mes]);
-  const ocupacaoMes = ocupacao[mes];
-  const pessoalMes = pessoal[mes];
+  }, [chaveMeses]);
+  // Inadimplência: uma leitura só (o banco do HeadCoach é rápido), todos os meses
+  useEffect(() => {
+    let vivo = true;
+    apiJson(INAD_API)
+      .then((j) => {
+        const r = j?.data ?? j;
+        if (!vivo || !Array.isArray(r?.titulos)) return;
+        const out = {};
+        for (const t of r.titulos) {
+          if (t.canal !== 'BLUECRED' || !t.vencimento) continue;
+          const nome = FILIAL_POR_CODIGO[Number(t.empresa)];
+          if (!nome) continue;
+          const m = String(t.vencimento).slice(0, 7);
+          const o = out[m] || (out[m] = {});
+          o[nome] = Math.round(((o[nome] || 0) + (Number(t.valor) || 0)) * 100) / 100;
+        }
+        setInadBlc(out);
+      })
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, []);
+  const inadMes = useMemo(
+    () => (inadBlc ? somarPorLoja(mesesAlvo.map((m) => inadBlc[m]).filter(Boolean)) || {} : null),
+    [inadBlc, chaveMeses], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  // Mês escolhido, ou a soma dos meses já carregados no Ano todo
+  const receitaSel = useMemo(
+    () => (anoTodo ? somarPorLoja(mesesAlvo.map((m) => dados[m]).filter(Boolean)) : dados[mes]),
+    [anoTodo, chaveMeses, dados, mes], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const ocupacaoMes = useMemo(
+    () => (anoTodo ? somarPorLoja(mesesAlvo.map((m) => ocupacao[m]).filter(Boolean)) : ocupacao[mes]),
+    [anoTodo, chaveMeses, ocupacao, mes], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const pessoalMes = useMemo(
+    () => (anoTodo ? somarPessoal(mesesAlvo.map((m) => pessoal[m]).filter(Boolean)) : pessoal[mes]),
+    [anoTodo, chaveMeses, pessoal, mes], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const mesesComReceita = mesesAlvo.filter((m) => dados[m]).length;
+  const emAndamento = mesesAlvo.some((m) => m > mesFechado());
   const rubricasPessoal = useMemo(() => {
     const tot = {};
     for (const f of FILIAIS) {
@@ -486,16 +620,18 @@ export default function DreFiliais() {
       const pj = pessoalMes?.pj?.[f];
       const ocup = ocupacaoMes?.[f]?.ALUGUEL;
       const stf = stfDaLoja(ocupacaoMes?.[f]);
+      const inad = inadMes?.[f];
       doMes[f] =
-        pes || pj || ocup || stf
+        pes || pj || ocup || stf || inad
           ? {
-              ...(dados[mes]?.[f] || {}),
+              ...(receitaSel?.[f] || {}),
               ...(pes ? { PESSOAL: pes.total } : {}),
               ...(pj ? { PJ: pj } : {}),
               ...(ocup ? { OCUPAÇÃO: ocup } : {}),
               ...(stf ? { 'SERVIÇOS DE TERCEIROS FIXOS': stf } : {}),
+              ...(inad ? { 'PERDAS COM INADIMPLÊNCIA': inad } : {}),
             }
-          : dados[mes]?.[f];
+          : receitaSel?.[f];
     }
     const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(comFixos(f, doMes[f], cmvPct)) }));
     if (filial === 'TODAS') {
@@ -506,7 +642,7 @@ export default function DreFiliais() {
       });
     }
     return cols;
-  }, [dados, mes, filial, cmvPct, pessoalMes, ocupacaoMes]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [receitaSel, filial, cmvPct, pessoalMes, ocupacaoMes, inadMes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // CMV % digitado: na loja vale só para ela; no TOTAL vale para todas
   const salvarCmvPct = (nome, texto) => {
@@ -534,7 +670,7 @@ export default function DreFiliais() {
     <div className="w-full max-w-[1800px] mx-auto px-2 sm:px-4 py-4">
       <PageTitle
         title="DRE filiais"
-        subtitle={`DRE por filial · ${NOMES_MES[mesNum - 1]} de ${ano}`}
+        subtitle={anoTodo ? `DRE por filial · ano todo de ${ano} (soma de janeiro a dezembro)` : `DRE por filial · ${NOMES_MES[mesNum - 1]} de ${ano}`}
         icon={Buildings}
         iconColor="text-[#000638]"
       />
@@ -557,6 +693,7 @@ export default function DreFiliais() {
                     {nome}
                   </option>
                 ))}
+                <option value={ANO_TODO}>Ano todo (jan a dez)</option>
               </select>
             </label>
             <label className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-600">
@@ -594,8 +731,9 @@ export default function DreFiliais() {
         {carregando && (
           <div className="flex items-center gap-2 px-4 py-2.5 border-b border-amber-200 bg-amber-50 text-[12px] font-semibold text-amber-800">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
-            Buscando o faturamento de {NOMES_MES[mesNum - 1].toLowerCase()} de {ano} no New Forecast. Leva cerca de 1 a 2 minutos
-            na primeira vez; depois o mês fica guardado e abre na hora.
+            {anoTodo && progresso
+              ? `Buscando o faturamento de ${ano} no New Forecast: ${progresso.feitos} de ${progresso.total} meses que faltavam. Cada mês leva cerca de 1 a 2 minutos (dois por vez) na primeira vez; depois fica guardado e abre na hora. A tabela já soma os meses que chegaram.`
+              : `Buscando o faturamento de ${nomePeriodo} no New Forecast. Leva cerca de 1 a 2 minutos na primeira vez; depois o mês fica guardado e abre na hora.`}
           </div>
         )}
         {/* Tabela: filiais nas colunas, DRE nas linhas */}
@@ -799,13 +937,19 @@ export default function DreFiliais() {
           {carregando ? (
             <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Buscando o faturamento de {NOMES_MES[mesNum - 1].toLowerCase()} no New Forecast…
+              Buscando o faturamento de {nomePeriodo} no New Forecast…
             </span>
           ) : erro ? (
             <span className="text-red-600">{erro}</span>
-          ) : Object.keys(dados[mes] || {}).length ? (
+          ) : Object.keys(receitaSel || {}).length ? (
             <>
-              {mes > mesFechado() && <b className="text-amber-700">Mês em andamento: valores até hoje. </b>}
+              {anoTodo && (
+                <b className="text-gray-600">
+                  Ano todo: soma de {mesesComReceita} {mesesComReceita === 1 ? 'mês' : 'meses'} (janeiro a{' '}
+                  {NOMES_MES[Number(mesesAlvo[mesesAlvo.length - 1].slice(5)) - 1].toLowerCase()}).{' '}
+                </b>
+              )}
+              {emAndamento && <b className="text-amber-700">Mês em andamento: valores até hoje. </b>}
               Receita: faturamento do canal Varejo por loja mais o Bluecred da loja (New Forecast).
               {pessoalMes && (
                 <>
@@ -816,9 +960,12 @@ export default function DreFiliais() {
               {ocupacaoMes && (
                 <> Ocupação: aluguel; Serviços de terceiros fixos: energia, água e internet (página Contas Fixas das Lojas).</>
               )}
+              {inadMes && (
+                <> Perdas com inadimplência: títulos BlueCard vencidos e em aberto da tela Inadimplência do HeadCoach, pelo mês do vencimento.</>
+              )}
             </>
           ) : (
-            `Sem dados para ${NOMES_MES[mesNum - 1].toLowerCase()} de ${ano} ainda.`
+            `Sem dados para ${nomePeriodo} ainda.`
           )}
         </div>
       </div>
