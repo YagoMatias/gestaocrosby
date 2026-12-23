@@ -1832,6 +1832,198 @@ function LigacoesWhatsapp({ busca, onAbrir }) {
   );
 }
 
+// ─── ESTEIRA A/B/C (Yago, 23/12/2026) ───────────────────────────────────────
+// Os boletos vencidos em aberto com a classe do cliente pelo hábito de pagamento
+// (a mesma do Contas a Receber › previsão A/B/C): A (SIM) paga em até 15 dias,
+// B (TALVEZ) de 16 a 30, C (NÃO) mais de 30 ou não paga. Os de A são os de maior
+// chance de recuperar com uma ligação ou mensagem: olhar todo dia.
+// Vem de /api/hc/contas-receber/dashboard (toda a vida até hoje, títulos "vencido").
+const CLASSES_ABC = {
+  A: { nome: 'SIM', regra: 'Paga em até 15 dias', cor: '#059669' },
+  B: { nome: 'TALVEZ', regra: 'Paga entre 16 e 30 dias', cor: '#d97706' },
+  C: { nome: 'NÃO', regra: 'Mais de 30 dias ou não paga', cor: '#dc2626' },
+};
+const diasAtraso = (venc, hoje) => Math.max(0, Math.round((Date.parse(hoje) - Date.parse(String(venc).slice(0, 10))) / 86400000));
+const semAcentoAbc = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function SeloAbc({ classe }) {
+  const c = CLASSES_ABC[classe];
+  if (!c) return <span className="text-gray-300">—</span>;
+  return (
+    <span title={c.regra} className="inline-flex items-center rounded px-1.5 py-px text-[10px] font-bold text-white" style={{ background: c.cor }}>
+      {classe} · {c.nome}
+    </span>
+  );
+}
+
+function useEsteiraAbc(empresasParam, busca) {
+  const [estado, setEstado] = useState({ dados: null, carregando: false, erro: '' });
+  useEffect(() => {
+    let vivo = true;
+    setEstado((s) => ({ ...s, carregando: true, erro: '' }));
+    const hoje = hojeIso();
+    apiJson(`/api/hc/contas-receber/dashboard?empresas=${empresasParam}&de=2000-01-01&ate=${hoje}`, { timeoutMs: 300000 })
+      .then((j) => {
+        if (!vivo) return;
+        const ref = j.data.hoje || hoje;
+        const titulos = (j.data.titulos?.vencido || []).filter((t) => String(t.vencimento).slice(0, 10) < ref).map((t) => ({ ...t, dias: diasAtraso(t.vencimento, ref) }));
+        const porClasse = { A: { qtd: 0, valor: 0, clientes: new Set() }, B: { qtd: 0, valor: 0, clientes: new Set() }, C: { qtd: 0, valor: 0, clientes: new Set() } };
+        for (const t of titulos) {
+          const pc = porClasse[t.classe];
+          if (!pc) continue;
+          pc.qtd++;
+          pc.valor += t.valor;
+          pc.clientes.add(t.cliente_code);
+        }
+        setEstado({ dados: { hoje: ref, titulos, porClasse }, carregando: false, erro: '' });
+      })
+      .catch((e) => vivo && setEstado({ dados: null, carregando: false, erro: e.message }));
+    return () => {
+      vivo = false;
+    };
+  }, [empresasParam, busca]);
+  return estado;
+}
+
+const ORDENS_ABC = [
+  { k: 'vencimento', nome: 'Vencimento' },
+  { k: 'cliente', nome: 'Cliente' },
+  { k: 'valor', nome: 'Valor' },
+  { k: 'emissao', nome: 'Emissão' },
+  { k: 'classe', nome: 'Classe' },
+];
+
+function JanelaEsteiraAbc({ dados, onFechar, onAbrir }) {
+  const [classes, setClasses] = useState(['A']);
+  const [busca, setBusca] = useState('');
+  const [ordem, setOrdem] = useState('vencimento');
+  const [desc, setDesc] = useState(false);
+  const q = semAcentoAbc(busca.trim());
+  const lista = useMemo(() => {
+    const cmp = {
+      vencimento: (a, b) => String(a.vencimento).localeCompare(String(b.vencimento)),
+      cliente: (a, b) => String(a.cliente_nome || '').localeCompare(String(b.cliente_nome || ''), 'pt-BR'),
+      valor: (a, b) => a.valor - b.valor,
+      emissao: (a, b) => String(a.emissao || '').localeCompare(String(b.emissao || '')),
+      classe: (a, b) => String(a.classe || 'Z').localeCompare(String(b.classe || 'Z')),
+    }[ordem];
+    return dados.titulos
+      .filter((t) => classes.includes(t.classe))
+      .filter((t) => !q || semAcentoAbc(t.cliente_nome).includes(q) || String(t.cliente_code || '').includes(q) || String(t.fatura || '').includes(q))
+      .sort((a, b) => (desc ? -1 : 1) * (cmp(a, b) || String(a.vencimento).localeCompare(String(b.vencimento)) || b.valor - a.valor));
+  }, [dados, classes, q, ordem, desc]);
+  const total = lista.reduce((s, t) => s + t.valor, 0);
+  const clientes = new Set(lista.map((t) => t.cliente_code)).size;
+  const alternar = (k) => setClasses((cs) => (cs.includes(k) ? (cs.length > 1 ? cs.filter((x) => x !== k) : cs) : [...cs, k].sort()));
+  const ordenarPor = (k) => {
+    if (ordem === k) setDesc((d) => !d);
+    else {
+      setOrdem(k);
+      setDesc(k === 'valor');
+    }
+  };
+  const exportar = () => {
+    const ws = XLSX.utils.json_to_sheet(
+      lista.map((t) => ({ Classe: t.classe ? `${t.classe} · ${CLASSES_ABC[t.classe].nome}` : '', Código: t.cliente_code, Cliente: t.cliente_nome, Empresa: t.empresa, Fatura: `${t.fatura}-${t.parcela}`, Emissão: fmtData(t.emissao), Vencimento: fmtData(t.vencimento), 'Dias de atraso': t.dias, Saldo: t.valor })),
+    );
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Esteira ABC');
+    XLSX.writeFile(wb, `esteira-${classes.join('')}-${dados.hoje}.xlsx`);
+  };
+  const Th = ({ k, children, className = '' }) => (
+    <th className={`px-2 py-1.5 ${className}`}>
+      <button type="button" onClick={() => ordenarPor(k)} className={`inline-flex items-center gap-0.5 uppercase hover:text-[#000638] ${ordem === k ? 'text-[#000638]' : ''}`}>
+        {children}
+        {ordem === k && <span>{desc ? '▼' : '▲'}</span>}
+      </button>
+    </th>
+  );
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-3" onClick={onFechar} data-janela-esteira-abc>
+      <div className="flex max-h-[88vh] w-full max-w-5xl flex-col rounded-xl bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between border-b border-gray-200 px-4 py-3">
+          <div>
+            <div className="text-sm font-bold text-[#000638]">Esteira A/B/C · boletos vencidos por classe do cliente</div>
+            <div className="text-[11px] text-gray-500">
+              Em aberto e vencidos até {fmtData(dados.hoje)} · {fmtInt(lista.length)} título(s) · {fmtInt(clientes)} cliente(s) · {fmtBRL(total)}
+            </div>
+          </div>
+          <button type="button" onClick={onFechar} className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="Fechar">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-2">
+          {Object.entries(CLASSES_ABC).map(([k, c]) => {
+            const pc = dados.porClasse[k];
+            const ativo = classes.includes(k);
+            return (
+              <button key={k} type="button" onClick={() => alternar(k)} data-filtro-classe={k} title={c.regra} className={`rounded-lg px-2.5 py-1 text-left text-[11px] font-bold ring-1 transition ${ativo ? 'text-white' : 'bg-white text-gray-500 ring-gray-300 hover:bg-gray-50'}`} style={ativo ? { background: c.cor, borderColor: c.cor, boxShadow: `0 0 0 1px ${c.cor}` } : undefined}>
+                {k} · {c.nome}
+                <span className="ml-1.5 font-semibold opacity-90">
+                  {fmtInt(pc.qtd)} tít. · {fmtInt(pc.clientes.size)} cli. · {fmtCurto(pc.valor)}
+                </span>
+              </button>
+            );
+          })}
+          <div className="relative ml-auto">
+            <MagnifyingGlass size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Cliente, código ou fatura" className="h-8 w-56 rounded-lg border border-gray-300 pl-7 pr-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#000638]/30" />
+          </div>
+          <select value={ordem} onChange={(e) => { setOrdem(e.target.value); setDesc(e.target.value === 'valor'); }} className="h-8 rounded-lg border border-gray-300 bg-white px-2 text-xs" title="Ordenar por">
+            {ORDENS_ABC.map((o) => (
+              <option key={o.k} value={o.k}>
+                Ordenar: {o.nome}
+              </option>
+            ))}
+          </select>
+          <button type="button" onClick={() => setDesc((d) => !d)} className="h-8 rounded-lg border border-gray-300 bg-white px-2 text-xs font-semibold text-gray-600 hover:bg-gray-50" title="Inverter a ordem">
+            {desc ? '▼ maior primeiro' : '▲ menor primeiro'}
+          </button>
+          <button type="button" onClick={exportar} disabled={!lista.length} className="inline-flex h-8 items-center gap-1 rounded-lg border border-gray-300 bg-white px-2 text-xs font-semibold text-[#000638] hover:bg-gray-50 disabled:opacity-40">
+            <DownloadSimple size={13} /> Excel
+          </button>
+        </div>
+        <div className="overflow-auto px-4 py-2">
+          {lista.length ? (
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-gray-50 text-left text-[10px] uppercase tracking-wide text-gray-500">
+                <tr>
+                  <Th k="classe">Classe</Th>
+                  <Th k="cliente">Cliente</Th>
+                  <th className="px-2 py-1.5">Empresa</th>
+                  <th className="px-2 py-1.5">Fatura</th>
+                  <Th k="emissao">Emissão</Th>
+                  <Th k="vencimento">Vencimento</Th>
+                  <th className="px-2 py-1.5 text-right">Atraso</th>
+                  <Th k="valor" className="text-right">Saldo</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {lista.map((t) => (
+                  <tr key={t.id} className="cursor-pointer border-t border-gray-100 hover:bg-gray-50" onClick={() => onAbrir(t.cliente_code)} title="Abrir a ficha do cliente na esteira">
+                    <td className="px-2 py-1.5"><SeloAbc classe={t.classe} /></td>
+                    <td className="px-2 py-1.5">
+                      <span className="font-semibold text-[#000638]">{t.cliente_nome || '—'}</span> <span className="text-gray-400">{t.cliente_code || ''}</span>
+                    </td>
+                    <td className="px-2 py-1.5">{t.empresa}</td>
+                    <td className="px-2 py-1.5">{t.fatura}-{t.parcela}</td>
+                    <td className="px-2 py-1.5">{fmtData(t.emissao)}</td>
+                    <td className="px-2 py-1.5 text-rose-700">{fmtData(t.vencimento)}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-600">{fmtInt(t.dias)} d</td>
+                    <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{fmtBRL(t.valor)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <div className="py-8 text-center text-sm text-gray-400">Nenhum boleto vencido com esse filtro.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PainelEsteira({ empresasParam, onAbrir }) {
   // sempre de toda a vida (Yago, 15/12/2026): só o canal filtra
   const [canal, setCanal] = useState('');
@@ -1863,6 +2055,8 @@ function PainelEsteira({ empresasParam, onAbrir }) {
       vivo = false;
     };
   }, [busca]);
+  const abc = useEsteiraAbc(empresasParam, busca);
+  const [janelaAbc, setJanelaAbc] = useState(false);
   const p = dados;
   const nomeSit = { inadimplente: 'Inadimplente', vencido: 'Vencido', em_dia: 'Em dia' };
   return (
@@ -1893,7 +2087,9 @@ function PainelEsteira({ empresasParam, onAbrir }) {
             <Kpi titulo="Negativados (SPC)" valor={fmtInt(p.marcas?.negativados.clientes)} sub={`${fmtCurto(p.marcas?.negativados.pago)} pago após o SPC`} cor="text-rose-700" explica="Clientes que já foram negativados no SPC (toda a vida)." onClick={() => setDetalhe('negativados')} />
             <Kpi titulo="Renegociados" valor={fmtInt(p.marcas?.renegociados.clientes)} sub={`${fmtInt(p.marcas?.renegociados.emDia)} em dia · ${fmtInt(p.marcas?.renegociados.atrasados)} atrasados`} cor="text-indigo-700" explica="Clientes com acordo no HeadCoach ou com renegociação vista nos títulos (fatura reemitida ou 7+ parcelas)." onClick={() => setDetalhe('renegociados')} />
             <Kpi titulo="Recebido em atraso" valor={fmtCurto(p.recebidoEmAtraso.valor)} sub={`desde ${fmtData(p.recebidoEmAtraso.desde)} · ${fmtCurto(p.recebidoEmAtraso.deClientesLigados.valor)} de ligados`} cor="text-emerald-700" explica="Pago depois do vencimento, desde o começo das ligações da esteira." />
+            <Kpi titulo="Esteira A/B/C" valor={abc.dados ? fmtCurto(abc.dados.porClasse.A.valor) : abc.carregando ? '...' : '—'} sub={abc.dados ? `A: ${fmtInt(abc.dados.porClasse.A.qtd)} títulos de ${fmtInt(abc.dados.porClasse.A.clientes.size)} clientes · B ${fmtCurto(abc.dados.porClasse.B.valor)} · C ${fmtCurto(abc.dados.porClasse.C.valor)}` : abc.erro || 'carregando os títulos...'} cor="text-emerald-700" explica="Boletos vencidos por classe do cliente. A = paga em até 15 dias: maior chance de recuperar com ligação ou mensagem." onClick={abc.dados ? () => setJanelaAbc(true) : undefined} />
           </div>
+          {janelaAbc && abc.dados && <JanelaEsteiraAbc dados={abc.dados} onFechar={() => setJanelaAbc(false)} onAbrir={onAbrir} />}
           {detalhe && <DetalhePainel tipo={detalhe} canal={canal} empresasParam={empresasParam} onFechar={() => setDetalhe(null)} onAbrir={onAbrir} />}
 
           <div className="grid gap-2 lg:grid-cols-3">
