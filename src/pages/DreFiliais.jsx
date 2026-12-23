@@ -87,14 +87,34 @@ const filialDaFolha = (s, comEmpresa) => {
   if (comEmpresa) for (const [re, n] of LOJA_DA_EMPRESA) if (re.test(String(s || '').trim())) return n;
   return null;
 };
+// A folha corta nomes longos com "…": tira o "…" e casa pelo começo do nome
 const limparNome = (s) =>
-  String(s || '').replace(/^\s*\d+\s*-\s*/, '').replace(/\s*\(.*\)\s*$/, '').trim().toUpperCase();
+  String(s || '')
+    .replace(/^\s*\d+\s*-\s*/, '')
+    .replace(/\s*\(.*\)\s*$/, '')
+    .replace(/\s*…\s*$/, '')
+    .trim()
+    .toUpperCase();
 function pessoalPorLoja(pf) {
   const pessoas = {}; // nome → { filial, empresa, funcao }
   for (const r of pf.rubricas || []) {
     for (const f of r.funcionarios || []) {
       const k = limparNome(f.nome);
       if (f.chapa && !pessoas[k]) pessoas[k] = { filial: filialDaFolha(f.loja, true), empresa: String(f.empresa || '').toUpperCase(), funcao: f.funcao || '' };
+    }
+  }
+  const acharPessoa = (k) => {
+    if (pessoas[k]) return k;
+    return Object.keys(pessoas).find((x) => x.length >= 20 && (k.startsWith(x) || x.startsWith(k))) || null;
+  };
+  // Loja do VA/VT manda quando existe (Yago, 23/12/2026): a folha de nov/26
+  // pôs a Jucelir (Canguaretama) na Midway; o VA dela é de Canguaretama.
+  for (const r of pf.rubricas || []) {
+    if (!/^VALE /i.test(r.desc || '')) continue;
+    for (const f of r.funcionarios || []) {
+      const fil = filialDaFolha(f.loja, false);
+      const k = acharPessoa(limparNome(f.nome));
+      if (fil && k) pessoas[k].filial = fil;
     }
   }
   const porFilial = {};
@@ -122,7 +142,7 @@ function pessoalPorLoja(pf) {
     }
     for (const f of fs) {
       const v = Number(f.valor) || 0;
-      const k = limparNome(f.nome);
+      const k = acharPessoa(limparNome(f.nome)) || limparNome(f.nome);
       if (pessoas[k]) {
         add(pessoas[k].filial, r.desc, v, k, pessoas[k].funcao);
         custoPessoa[k] = (custoPessoa[k] || 0) + v;
