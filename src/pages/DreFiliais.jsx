@@ -160,6 +160,14 @@ function pessoalPorLoja(pf) {
   return { porFilial, fora: r2(fora), pj: pjMidway ? { MIDWAY: r2(pjMidway) } : {} };
 }
 
+// Contas da página Contas Fixas das Lojas que entram em Serviços de Terceiros Fixos
+const CONTAS_STF = [
+  { id: 'ENERGIA', nome: 'ENERGIA' },
+  { id: 'AGUA', nome: 'ÁGUA' },
+  { id: 'INTERNET', nome: 'INTERNET' },
+];
+const stfDaLoja = (o) => Math.round(CONTAS_STF.reduce((a, x) => a + (Number(o?.[x.id]) || 0), 0) * 100) / 100;
+
 const DESPESAS_OPER = [
   'PESSOAL', 'PJ', 'OCUPAÇÃO', 'SERVIÇOS DE TERCEIROS FIXOS',
   'SERVIÇOS DE TERCEIROS VARIÁVEIS', 'MARKETING', 'FRETES',
@@ -290,7 +298,10 @@ export default function DreFiliais() {
   const [pessoalAberto, setPessoalAberto] = useState(false);
   // OCUPAÇÃO (Yago, 23/12/2026): aluguel de cada loja na página Contas Fixas
   // das Lojas do HeadCoach (coluna Aluguel: pago + em aberto no mês)
+  // SERVIÇOS DE TERCEIROS FIXOS (Yago, 23/12/2026): energia, água e internet
+  // da mesma página. Guarda { [loja]: { ALUGUEL, ENERGIA, AGUA, INTERNET } }.
   const [ocupacao, setOcupacao] = useState({});
+  const [stfAberto, setStfAberto] = useState(false);
   // Rubrica aberta → de qual loja ('TOTAL' = todas). Clicar na célula da loja
   // abre só os funcionários daquela loja; clicar de novo fecha.
   const [rubricasAbertas, setRubricasAbertas] = useState({});
@@ -365,9 +376,14 @@ export default function DreFiliais() {
         const porFilial = {};
         for (const l of r.lojas) {
           const nome = FILIAL_POR_CODIGO[Number(l.cdFilial)];
-          const c = l.celulas?.ALUGUEL;
-          const v = (Number(c?.pago) || 0) + (Number(c?.aberto) || 0);
-          if (nome && v) porFilial[nome] = Math.round(((porFilial[nome] || 0) + v) * 100) / 100;
+          if (!nome) continue;
+          for (const col of ['ALUGUEL', ...CONTAS_STF.map((x) => x.id)]) {
+            const c = l.celulas?.[col];
+            const v = (Number(c?.pago) || 0) + (Number(c?.aberto) || 0);
+            if (!v) continue;
+            const o = porFilial[nome] || (porFilial[nome] = {});
+            o[col] = Math.round(((o[col] || 0) + v) * 100) / 100;
+          }
         }
         setOcupacao((p) => ({ ...p, [mes]: porFilial }));
       })
@@ -405,14 +421,16 @@ export default function DreFiliais() {
     for (const f of FILIAIS) {
       const pes = pessoalMes?.porFilial?.[f];
       const pj = pessoalMes?.pj?.[f];
-      const ocup = ocupacaoMes?.[f];
+      const ocup = ocupacaoMes?.[f]?.ALUGUEL;
+      const stf = stfDaLoja(ocupacaoMes?.[f]);
       doMes[f] =
-        pes || pj || ocup
+        pes || pj || ocup || stf
           ? {
               ...(dados[mes]?.[f] || {}),
               ...(pes ? { PESSOAL: pes.total } : {}),
               ...(pj ? { PJ: pj } : {}),
               ...(ocup ? { OCUPAÇÃO: ocup } : {}),
+              ...(stf ? { 'SERVIÇOS DE TERCEIROS FIXOS': stf } : {}),
             }
           : dados[mes]?.[f];
     }
@@ -543,18 +561,28 @@ export default function DreFiliais() {
                 const est = ESTILO_LINHA[l.estilo];
                 const pct = l.estilo === 'pct';
                 const ehPessoal = l.label === 'PESSOAL' && rubricasPessoal.length > 0;
+                const ehStf = l.label === 'SERVIÇOS DE TERCEIROS FIXOS' && !!ocupacaoMes;
                 return (
                   <React.Fragment key={l.label}>
                   <tr className={est.tr}>
                     <td
-                      onClick={ehPessoal ? () => setPessoalAberto((a) => !a) : undefined}
-                      title={ehPessoal ? 'Clique para abrir as rubricas da folha' : undefined}
+                      onClick={
+                        ehPessoal ? () => setPessoalAberto((a) => !a) : ehStf ? () => setStfAberto((a) => !a) : undefined
+                      }
+                      title={
+                        ehPessoal
+                          ? 'Clique para abrir as rubricas da folha'
+                          : ehStf
+                            ? 'Clique para abrir energia, água e internet'
+                            : undefined
+                      }
                       className={
                         'sticky left-0 z-10 border border-gray-300 px-3 py-1.5 whitespace-nowrap ' +
-                        est.tr + ' ' + est.label + (ehPessoal ? ' cursor-pointer hover:text-blue-700' : '')
+                        est.tr + ' ' + est.label + (ehPessoal || ehStf ? ' cursor-pointer hover:text-blue-700' : '')
                       }
                     >
                       {ehPessoal && <span className="inline-block w-3 text-gray-500">{pessoalAberto ? '▾' : '▸'}</span>}
+                      {ehStf && <span className="inline-block w-3 text-gray-500">{stfAberto ? '▾' : '▸'}</span>}
                       {l.label}
                     </td>
                     {colunas.map((c) => {
@@ -673,6 +701,31 @@ export default function DreFiliais() {
                         ))}
                       </React.Fragment>
                     ))}
+                  {ehStf &&
+                    stfAberto &&
+                    CONTAS_STF.map((x) => (
+                      <tr key={'stf-' + x.id} className="bg-white">
+                        <td className="sticky left-0 z-10 bg-white border border-gray-200 pl-12 pr-3 py-1 whitespace-nowrap text-[10px] text-gray-500">
+                          {x.nome}
+                        </td>
+                        {colunas.map((c) => {
+                          const v = c.total
+                            ? FILIAIS.reduce((a, f) => a + (Number(ocupacaoMes?.[f]?.[x.id]) || 0), 0)
+                            : ocupacaoMes?.[c.nome]?.[x.id];
+                          return (
+                            <td
+                              key={c.nome}
+                              className={
+                                'border border-gray-200 px-3 py-1 text-right tabular-nums whitespace-nowrap text-[10px] text-gray-500' +
+                                (c.total ? ' bg-blue-50/60' : '')
+                              }
+                            >
+                              {fmtMoeda(v)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
                   </React.Fragment>
                 );
               })}
@@ -696,7 +749,9 @@ export default function DreFiliais() {
                   {fmtMoeda(pessoalMes.fora)}) ficam fora das colunas. PJ: só Igor Henrique de Souza, na Midway.
                 </>
               )}
-              {ocupacaoMes && <> Ocupação: aluguel da página Contas Fixas das Lojas.</>}
+              {ocupacaoMes && (
+                <> Ocupação: aluguel; Serviços de terceiros fixos: energia, água e internet (página Contas Fixas das Lojas).</>
+              )}
             </>
           ) : (
             `Sem dados para ${NOMES_MES[mesNum - 1].toLowerCase()} de ${ano} ainda.`
