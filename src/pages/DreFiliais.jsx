@@ -9,6 +9,7 @@ import { Buildings, CornersOut, CornersIn } from '@phosphor-icons/react';
 import PageTitle from '../components/ui/PageTitle';
 import useApiClient from '../hooks/useApiClient';
 import { API_BASE_URL } from '../config/constants';
+import { apiJson } from '../utils/apiAuth';
 
 const NOMES_MES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -287,6 +288,9 @@ export default function DreFiliais() {
   // Folha do Forecast separada por loja, por mês, e a linha PESSOAL aberta
   const [pessoal, setPessoal] = useState({});
   const [pessoalAberto, setPessoalAberto] = useState(false);
+  // OCUPAÇÃO (Yago, 23/12/2026): aluguel de cada loja na página Contas Fixas
+  // das Lojas do HeadCoach (coluna Aluguel: pago + em aberto no mês)
+  const [ocupacao, setOcupacao] = useState({});
   // Rubrica aberta → de qual loja ('TOTAL' = todas). Clicar na célula da loja
   // abre só os funcionários daquela loja; clicar de novo fecha.
   const [rubricasAbertas, setRubricasAbertas] = useState({});
@@ -351,6 +355,29 @@ export default function DreFiliais() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mes]);
+  useEffect(() => {
+    if (mes < RECEITA_DESDE || mes > mesFechado() || ocupacao[mes]) return undefined;
+    let vivo = true;
+    apiJson(`/api/contas-fixas-lojas/planilha?mes=${mes}`)
+      .then((j) => {
+        const r = j?.data ?? j;
+        if (!vivo || !Array.isArray(r?.lojas)) return;
+        const porFilial = {};
+        for (const l of r.lojas) {
+          const nome = FILIAL_POR_CODIGO[Number(l.cdFilial)];
+          const c = l.celulas?.ALUGUEL;
+          const v = (Number(c?.pago) || 0) + (Number(c?.aberto) || 0);
+          if (nome && v) porFilial[nome] = Math.round(((porFilial[nome] || 0) + v) * 100) / 100;
+        }
+        setOcupacao((p) => ({ ...p, [mes]: porFilial }));
+      })
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mes]);
+  const ocupacaoMes = ocupacao[mes];
   const pessoalMes = pessoal[mes];
   const rubricasPessoal = useMemo(() => {
     const tot = {};
@@ -378,9 +405,15 @@ export default function DreFiliais() {
     for (const f of FILIAIS) {
       const pes = pessoalMes?.porFilial?.[f];
       const pj = pessoalMes?.pj?.[f];
+      const ocup = ocupacaoMes?.[f];
       doMes[f] =
-        pes || pj
-          ? { ...(dados[mes]?.[f] || {}), ...(pes ? { PESSOAL: pes.total } : {}), ...(pj ? { PJ: pj } : {}) }
+        pes || pj || ocup
+          ? {
+              ...(dados[mes]?.[f] || {}),
+              ...(pes ? { PESSOAL: pes.total } : {}),
+              ...(pj ? { PJ: pj } : {}),
+              ...(ocup ? { OCUPAÇÃO: ocup } : {}),
+            }
           : dados[mes]?.[f];
     }
     const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(comFixos(f, doMes[f], cmvPct)) }));
@@ -392,7 +425,7 @@ export default function DreFiliais() {
       });
     }
     return cols;
-  }, [dados, mes, filial, cmvPct, pessoalMes]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dados, mes, filial, cmvPct, pessoalMes, ocupacaoMes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // CMV % digitado: na loja vale só para ela; no TOTAL vale para todas
   const salvarCmvPct = (nome, texto) => {
@@ -660,9 +693,10 @@ export default function DreFiliais() {
               {pessoalMes && (
                 <>
                   {' '}Pessoal: folha do Forecast por loja; pró-labore, escritório e lojas fechadas (
-                  {fmtMoeda(pessoalMes.fora)}) ficam fora das colunas.
+                  {fmtMoeda(pessoalMes.fora)}) ficam fora das colunas. PJ: só Igor Henrique de Souza, na Midway.
                 </>
               )}
+              {ocupacaoMes && <> Ocupação: aluguel da página Contas Fixas das Lojas.</>}
             </>
           ) : (
             `Sem dados para ${NOMES_MES[mesNum - 1].toLowerCase()} de ${ano} ainda.`
