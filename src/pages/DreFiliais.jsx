@@ -17,19 +17,19 @@ const NOMES_MES = [
 ];
 const ANOS = [2026, 2027];
 
-// Filiais na ordem da planilha (+ Brejinho, que também vende no varejo).
+// Filiais na ordem da planilha. Brejinho fora das colunas (Yago, 23/12/2026).
 const FILIAIS = [
   'MIDWAY', 'JOÃO PESSOA', 'NOVA CRUZ', 'CANGUARETAMA', 'PATOS', 'TERESINA',
-  'PARNAMIRIM', 'IMPERATRIZ', 'GUARARAPES', 'AYRTON SENNA', 'CIDADE JARDIM', 'BREJINHO',
+  'PARNAMIRIM', 'IMPERATRIZ', 'GUARARAPES', 'AYRTON SENNA', 'CIDADE JARDIM',
 ];
 // Só as lojas que faturaram em novembro/2026 (Yago, 23/12/2026): as que já
 // fecharam (Cascavel, Maceió, Patteo Olinda, Tacaruna, Natal) ficam de fora.
 // Código da filial no TOTVS → coluna da DRE (códigos de teste/temporários
-// somam na loja: 990 Brejinho novo, 100/550/551 Parnamirim temporária)
+// somam na loja: 100/550/551 Parnamirim temporária)
 const FILIAL_POR_CODIGO = {
   95: 'MIDWAY', 2: 'JOÃO PESSOA', 5: 'NOVA CRUZ', 65: 'CANGUARETAMA', 94: 'PATOS', 97: 'TERESINA',
   55: 'PARNAMIRIM', 100: 'PARNAMIRIM', 550: 'PARNAMIRIM', 551: 'PARNAMIRIM', 93: 'IMPERATRIZ', 88: 'GUARARAPES',
-  90: 'AYRTON SENNA', 87: 'CIDADE JARDIM', 99: 'BREJINHO', 990: 'BREJINHO',
+  90: 'AYRTON SENNA', 87: 'CIDADE JARDIM',
 };
 // Receita: faturamento do canal Varejo por loja, coluna Realizado do New
 // Forecast (Yago, 23/12/2026) — mesma rota do New Forecast, um bloco com o mês
@@ -78,7 +78,7 @@ const LOJA_DA_FOLHA = [
   [/MIDWAY/i, 'MIDWAY'], [/JP VAREJO|JOAO PESSOA|JOÃO PESSOA/i, 'JOÃO PESSOA'], [/NOVA CRUZ/i, 'NOVA CRUZ'],
   [/CANGUARETAMA/i, 'CANGUARETAMA'], [/PATOS/i, 'PATOS'], [/TERESINA/i, 'TERESINA'], [/PARNAMIRIM/i, 'PARNAMIRIM'],
   [/IMPERATRIZ/i, 'IMPERATRIZ'], [/GUARARAPES/i, 'GUARARAPES'], [/AYRTON SENNA/i, 'AYRTON SENNA'],
-  [/CIDADE JARDIM/i, 'CIDADE JARDIM'], [/BREJINHO/i, 'BREJINHO'],
+  [/CIDADE JARDIM/i, 'CIDADE JARDIM'],
 ];
 // Pessoa lotada só com o nome da empresa da loja (meses mais antigos)
 const LOJA_DA_EMPRESA = [[/^AZ VESTUARIO/i, 'NOVA CRUZ'], [/^IRMAOS VAREJO/i, 'PARNAMIRIM'], [/^FERREIRA COMERCIO$/i, 'JOÃO PESSOA']];
