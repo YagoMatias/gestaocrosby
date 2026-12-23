@@ -45,6 +45,17 @@ const ultimoDia = (mes) => {
   return `${mes}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`;
 };
 
+// Impostos diretos fixos (Yago, 23/12/2026): receita × TAX % da loja — 13,70%
+// em todas, 5% na Nova Cruz e 7% na Parnamirim. ROL = receita − impostos.
+const TAX_PADRAO = 0.137;
+const TAX_POR_FILIAL = { 'NOVA CRUZ': 0.05, PARNAMIRIM: 0.07 };
+const taxaDaFilial = (f) => TAX_POR_FILIAL[f] ?? TAX_PADRAO;
+function comImpostos(filial, d) {
+  if (!d || d.RECEITA === undefined || d.RECEITA === null) return d;
+  const receita = Number(d.RECEITA) || 0;
+  return { ...d, 'IMPOSTOS DIRETOS': Math.round(receita * taxaDaFilial(filial) * 100) / 100 };
+}
+
 const DESPESAS_OPER = [
   'PESSOAL', 'PJ', 'OCUPAÇÃO', 'SERVIÇOS DE TERCEIROS FIXOS',
   'SERVIÇOS DE TERCEIROS VARIÁVEIS', 'MARKETING', 'FRETES',
@@ -122,7 +133,10 @@ const fmtMoeda = (v) =>
   v == null || v === 0
     ? '-'
     : new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
-const fmtPct = (v) => (v == null ? '-' : `${Math.round(v * 100)}%`);
+const fmtPct = (v) =>
+  v == null
+    ? '-'
+    : `${(v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 
 const ESTILO_LINHA = {
   banda: { tr: 'bg-gray-200', td: 'font-bold text-gray-900', label: 'font-bold text-gray-900' },
@@ -197,9 +211,13 @@ export default function DreFiliais() {
   const filiaisTela = filial === 'TODAS' ? FILIAIS : [filial];
   const colunas = useMemo(() => {
     const doMes = dados[mes] || {};
-    const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(doMes[f]) }));
+    const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(comImpostos(f, doMes[f])) }));
     if (filial === 'TODAS') {
-      cols.push({ nome: 'TOTAL', total: true, valores: calcular(somar(FILIAIS.map((f) => doMes[f]))) });
+      cols.push({
+        nome: 'TOTAL',
+        total: true,
+        valores: calcular(somar(FILIAIS.map((f) => comImpostos(f, doMes[f])))),
+      });
     }
     return cols;
   }, [dados, mes, filial]); // eslint-disable-line react-hooks/exhaustive-deps
