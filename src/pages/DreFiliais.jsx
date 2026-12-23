@@ -72,7 +72,7 @@ function comFixos(filial, d, cmvPct) {
 // patronal, FGTS, rescisão de quem já saiu) são rateados entre as pessoas da
 // empresa pelo que cada uma custou; VA/VT sem detalhe, pelo número de pessoas.
 // Pró-labore e escritório (financeiro, RH, produção, vendas B2B) e lojas
-// fechadas ficam fora das colunas.
+// fechadas ficam fora das colunas. PJ: só Igor Henrique de Souza, na Midway.
 const LOJA_DA_FOLHA = [
   [/MIDWAY/i, 'MIDWAY'], [/JP VAREJO|JOAO PESSOA|JOÃO PESSOA/i, 'JOÃO PESSOA'], [/NOVA CRUZ/i, 'NOVA CRUZ'],
   [/CANGUARETAMA/i, 'CANGUARETAMA'], [/PATOS/i, 'PATOS'], [/TERESINA/i, 'TERESINA'], [/PARNAMIRIM/i, 'PARNAMIRIM'],
@@ -151,7 +151,12 @@ function pessoalPorLoja(pf) {
         .sort((a, b) => b.valor - a.valor);
     }
   }
-  return { porFilial, fora: r2(fora) };
+  // PJ (Yago, 23/12/2026): só o Igor Henrique de Souza, na Midway; os demais
+  // PJs do Forecast não são de loja.
+  const pjMidway = (pf.pj_nomes || [])
+    .filter((x) => /IGOR HENRIQUE DE SOUZA/i.test(x.nome || ''))
+    .reduce((a, x) => a + (Number(x.valor) || 0), 0);
+  return { porFilial, fora: r2(fora), pj: pjMidway ? { MIDWAY: r2(pjMidway) } : {} };
 }
 
 const DESPESAS_OPER = [
@@ -370,7 +375,11 @@ export default function DreFiliais() {
     const doMes = {};
     for (const f of FILIAIS) {
       const pes = pessoalMes?.porFilial?.[f];
-      doMes[f] = pes ? { ...(dados[mes]?.[f] || {}), PESSOAL: pes.total } : dados[mes]?.[f];
+      const pj = pessoalMes?.pj?.[f];
+      doMes[f] =
+        pes || pj
+          ? { ...(dados[mes]?.[f] || {}), ...(pes ? { PESSOAL: pes.total } : {}), ...(pj ? { PJ: pj } : {}) }
+          : dados[mes]?.[f];
     }
     const cols = filiaisTela.map((f) => ({ nome: f, valores: calcular(comFixos(f, doMes[f], cmvPct)) }));
     if (filial === 'TODAS') {
