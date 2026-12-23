@@ -142,6 +142,7 @@ const RecebimentoMercadoria = lazy(() => import('./pages/RecebimentoMercadoria')
 const TransferenciaVarejo = lazy(() => import('./pages/TransferenciaVarejo'));
 const FiscalPDV = lazy(() => import('./pages/FiscalPDV'));
 const ImpostosFiscal = lazy(() => import('./pages/ImpostosFiscal'));
+const DreFiliais = lazy(() => import('./pages/DreFiliais'));
 const EtiquetasPreco = lazy(() => import('./pages/EtiquetasPreco'));
 const ApiClaude = lazy(() => import('./pages/ApiClaude'));
 const CRMVendas = lazy(() => import('./pages/CRMVendas'));
@@ -256,6 +257,7 @@ const protectedRoutes = [
   { path: '/varejo/transferencia-lojas', component: TransferenciaVarejo },
   { path: '/admin/fiscal-pdv', component: FiscalPDV },
   { path: '/fiscal/impostos', component: ImpostosFiscal },
+  { path: '/fiscal/dre-filiais', component: DreFiliais },
   { path: '/tecnologia/etiquetas-preco', component: EtiquetasPreco },
 
   { path: '/dash-contas-a-receber', component: DashContasAReceber },

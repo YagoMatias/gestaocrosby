@@ -694,6 +694,8 @@ export const headcoach = [
             ],
           },
           { name: 'Corte de Custos', href: '/forecast-corte', icon: Knife, color: 'text-indigo-600' },
+          // DRE filiais (Yago, 23/12/2026): mesma estrutura do Forecast, uma DRE por filial
+          { name: 'DRE filiais', href: '/fiscal/dre-filiais', icon: Buildings, color: 'text-indigo-600' },
         ],
       },
       // Conciliação e Dr Ygor (extratos da clínica parceira) também vieram do menu Financeiro antigo (Yago, 03/12/2026)
