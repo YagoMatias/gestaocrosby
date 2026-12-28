@@ -1220,6 +1220,8 @@ const Conciliacao = () => {
       setCarregando(false);
     }
   }, [de, ate]);
+  const carregarAtual = useRef(carregar); // período da tela no fim de um processo longo
+  carregarAtual.current = carregar;
   useEffect(() => {
     const t = setTimeout(carregar, 250);
     return () => clearTimeout(t);
@@ -1359,22 +1361,57 @@ const Conciliacao = () => {
     if (!j?.success) throw new Error(j?.message || 'Falha na conciliação.');
     return j;
   };
+  const conciliarConta = async (contaId) => (await apiConc(`${API}/conciliacao/automatica`, { method: 'POST', body: JSON.stringify({ contaId, de, ate }) })).data;
   const conciliarAutomatico = async (contaId) => {
     setConciliando(true);
     setErro(null);
     try {
-      const j = await apiConc(`${API}/conciliacao/automatica`, { method: 'POST', body: JSON.stringify({ contaId: contaId || null, de, ate }) });
-      const r = j.data;
-      const nSaidas = r.conciliadas.filter((x) => Number(x.valor) < 0).length;
-      const nEntradas = r.conciliadas.length - nSaidas;
-      setAviso(`${nSaidas} saída(s) e ${nEntradas} entrada(s) conciliada(s) automaticamente · ${r.ambiguas.length} com candidato para conferir na linha · ${r.semCandidato} sem candidato${r.aguardandoArquivo ? ` · ${r.aguardandoArquivo} entrada(s) de cartão esperando o arquivo da Stone (sai às 5h do dia seguinte)` : ''}${r.avisos?.length ? ` · ${r.avisos.join('; ')}` : ''}`);
-      await carregar();
+      setAviso(resumoConciliacao([await conciliarConta(contaId)]));
+      await carregarAtual.current();
     } catch (e) {
       setErro(e.message);
     } finally {
       setConciliando(false);
     }
   };
+  // TODAS AS CONTAS (Yago, 28/12/2026): uma conta por vez, pela mesma chamada do botão de dentro da
+  // conta. Numa chamada só, o servidor levaria minutos e uma conta com erro derrubava as outras.
+  const [progressoTodas, setProgressoTodas] = useState(null); // null | { feitas, total, conta }
+  const contasPendentes = useMemo(
+    () =>
+      (dados?.porConta || [])
+        .filter((c) => (c.pendEntradas || 0) + (c.pendSaidas || 0) > 0)
+        // só as contas da tela (Pagar.me não entra na conciliação bancária)
+        .flatMap((c) => {
+          const f = fluxoContas.find((x) => x.id === c.contaId);
+          return f ? [{ id: f.id, nome: f.apelido || `conta ${f.id}` }] : [];
+        }),
+    [dados, fluxoContas],
+  );
+  const conciliarTodas = async () => {
+    setConciliando(true);
+    setErro(null);
+    setAviso(null);
+    const resultados = [];
+    const falhas = [];
+    try {
+      for (const [k, c] of contasPendentes.entries()) {
+        setProgressoTodas({ feitas: k, total: contasPendentes.length, conta: c.nome });
+        try {
+          resultados.push(await conciliarConta(c.id));
+        } catch (e) {
+          falhas.push(`${c.nome}: ${e.message}`);
+        }
+      }
+      if (resultados.length) setAviso(`${resultados.length} conta(s): ${resumoConciliacao(resultados)}`);
+      await carregarAtual.current();
+      if (falhas.length) setErro(`${falhas.length} conta(s) não processada(s): ${falhas.join('; ')}`);
+    } finally {
+      setProgressoTodas(null);
+      setConciliando(false);
+    }
+  };
+  const textoTodas = progressoTodas ? `Conciliando ${progressoTodas.feitas + 1}/${progressoTodas.total}: ${progressoTodas.conta}…` : conciliando ? 'Conciliando…' : 'Conciliar automático (todas as contas)';
   // GERAR TARIFAS (Yago, 09/12/2026): consulta as saídas pendentes de todas as contas no período,
   // separa as tarifas/encargos e cria de uma vez a duplicata de cada uma no Contas a Pagar HeadCoach,
   // já conciliada — o mesmo que marcar todas as tarifas na janela "Saídas pendentes" e criar.
@@ -1653,13 +1690,13 @@ const Conciliacao = () => {
           {totais.pendSaidas} saída(s) e {totais.pendEntradas} entrada(s) pendentes no período
         </span>
         <button
-          onClick={() => conciliarAutomatico(null)}
-          disabled={conciliando || !(totais.pendSaidas + totais.pendEntradas)}
+          onClick={conciliarTodas}
+          disabled={conciliando || !contasPendentes.length}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#000638] text-white hover:bg-blue-900 disabled:opacity-40 text-xs font-semibold"
           title="Saídas: procura em Liberação de Pagamento e Contas a Pagar. Entradas: antecipação e vendas da Stone (pelo arquivo da Stone) e Pix de cliente. Grava só o que bate com segurança"
         >
           {conciliando ? <ArrowsClockwise size={14} className="animate-spin" /> : <Lightning size={14} weight="fill" />}
-          {conciliando ? 'Conciliando…' : 'Conciliar automático (todas as contas)'}
+          {textoTodas}
         </button>
         <button
           onClick={gerarTarifas}
@@ -1842,12 +1879,12 @@ const Conciliacao = () => {
             <Plus size={12} weight="bold" /> Saídas pendentes (todas as contas)
           </button>
           <button
-            onClick={() => conciliarAutomatico(null)}
-            disabled={conciliando || !(totais.pendSaidas + totais.pendEntradas)}
+            onClick={conciliarTodas}
+            disabled={conciliando || !contasPendentes.length}
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#000638] text-white hover:bg-blue-900 disabled:opacity-40 text-[11px] font-medium"
             title="Saídas: procura em Liberação de Pagamento e Contas a Pagar. Entradas: antecipação e vendas da Stone e Pix de cliente. Grava só o que bate com segurança"
           >
-            {conciliando ? <ArrowsClockwise size={12} className="animate-spin" /> : <Lightning size={12} weight="fill" />} Conciliar automático (todas as contas)
+            {conciliando ? <ArrowsClockwise size={12} className="animate-spin" /> : <Lightning size={12} weight="fill" />} {textoTodas}
           </button>
           <button
             onClick={gerarTarifas}
@@ -3965,6 +4002,16 @@ const DetalheConciliacao = ({ detalhe, onClose, onAnexar, onRemoverAnexo }) => {
     </div>
   );
 };
+
+// aviso do conciliar automático, somando uma ou várias contas
+function resumoConciliacao(resultados) {
+  const soma = (fn) => resultados.reduce((s, r) => s + fn(r), 0);
+  const nSaidas = soma((r) => r.conciliadas.filter((x) => Number(x.valor) < 0).length);
+  const nEntradas = soma((r) => r.conciliadas.length) - nSaidas;
+  const aguardando = soma((r) => r.aguardandoArquivo || 0);
+  const avisos = [...new Set(resultados.flatMap((r) => r.avisos || []))];
+  return `${nSaidas} saída(s) e ${nEntradas} entrada(s) conciliada(s) automaticamente · ${soma((r) => r.ambiguas.length)} com candidato para conferir na linha · ${soma((r) => r.semCandidato)} sem candidato${aguardando ? ` · ${aguardando} entrada(s) de cartão esperando o arquivo da Stone (sai às 5h do dia seguinte)` : ''}${avisos.length ? ` · ${avisos.join('; ')}` : ''}`;
+}
 
 export { PainelProLabore, DetalheConciliacao, BotaoComprovanteBot, uploadAnexo, headersUsuario, API, fmt, fmtData, fmtDoc, Badge, Th, origemCfg, bancoCfg, PESSOAS_PRO_LABORE, MESES, iso, ultimoDia };
 export default Conciliacao;
