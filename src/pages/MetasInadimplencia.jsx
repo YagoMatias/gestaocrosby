@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import PageTitle from '../components/ui/PageTitle';
-import { TotvsURL, API_BASE_URL } from '../config/constants';
+import { API_BASE_URL } from '../config/constants';
 import {
   Card,
   CardContent,
@@ -10,7 +10,6 @@ import {
 } from '../components/ui/cards';
 import {
   Target,
-  ChartBar,
   CircleNotch,
   CurrencyDollar,
   Receipt,
@@ -114,73 +113,8 @@ const formatMesLabel = (key) => {
 const isTituloPago = (item) =>
   !!item.dt_liq || (parseFloat(item.vl_pago) || 0) > 0;
 
-// dischargeType 9 = "Baixa por renegociação" (tp_baixa no mapeamento do
-// backend). O título foi quitado sem entrada de dinheiro: o saldo migrou
-// para um título novo, que aparece na série pelo vencimento dele.
-const TP_BAIXA_RENEGOCIACAO = 9;
-const ehRenegociacao = (item) =>
-  Number(item.tp_baixa) === TP_BAIXA_RENEGOCIACAO;
-
-// dischargeType 17 = "Baixa por abatimento" (João, 04/11/2026). O título foi
-// quitado SEM entrada de dinheiro (valor pago = 0): perdão/desconto, não é
-// dívida viva nem recuperação. Ele NÃO vem na consulta de pagos (recuperado),
-// mas vinha na série de VENCIDO (base/meta) sem valor pago — inflava a base e
-// derrubava a % de recuperado. Some das duas séries para a % refletir o real.
-const TP_BAIXA_ABATIMENTO = 17;
-const ehAbatimento = (item) =>
-  Number(item.tp_baixa) === TP_BAIXA_ABATIMENTO;
-
-// Títulos tirados do RECUPERADO por marcação manual do João: o cliente pagou em
-// MERCADORIA (não é recuperação em dinheiro). Não há tipo de baixa que
-// diferencie isso no TOTVS, então é lista específica — quando acontecer de
-// novo, o João sinaliza e a chave entra aqui. Chave: empresa-cliente-fatura-parcela.
-const TITULOS_FORA_RECUPERADO = new Set([
-  // 04/11/2026 — Crosby Catolé do Rocha (8445) e Crosby São Bento (45209),
-  // pagos em out/2026 com mercadoria. Total R$ 53.186,81 (11 títulos).
-  '101-8445-45685-24',
-  '101-8445-45685-205',
-  '101-45209-12315-3',
-  '101-45209-12315-20',
-  '101-45209-84575-3',
-  '101-45209-84575-4',
-  '101-45209-84575-203',
-  '101-45209-123456-2',
-  '101-45209-123456-3',
-  '101-45209-123456-4',
-  '101-45209-123456-207',
-]);
-const foraDoRecuperado = (item) =>
-  TITULOS_FORA_RECUPERADO.has(
-    `${item.cd_empresa}-${item.cd_cliente}-${item.nr_fatura}-${item.nr_parcela}`,
-  );
-
-// Títulos tirados do A VENCER (Valor Vencendo) por marcação manual do João: o
-// boleto vai ser abatido/resolvido por fora, então não deve contar como dívida
-// a vencer do mês. Lista específica (não há regra que distinga esse caso);
-// quando acontecer de novo, o João sinaliza e a chave entra aqui.
-const TITULOS_FORA_VENCENDO = new Set([
-  // 04/11/2026 — MONAISA MONARA DO NASCIMENTO (4824), venc 26/10 R$ 1.900,00,
-  // será abatido de outra forma.
-  '111-4824-734398-1',
-]);
-const foraDoVencendo = (item) =>
-  TITULOS_FORA_VENCENDO.has(
-    `${item.cd_empresa}-${item.cd_cliente}-${item.nr_fatura}-${item.nr_parcela}`,
-  );
-
-// Título que vence num mês mas foi PAGO num mês ANTERIOR não é "a vencer"
-// daquele mês futuro: por isso sai da série de VENCENDO (meta/base), e continua
-// no Valor Pago do mês em que foi pago (João, 04/11/2026). Compara o mês da
-// baixa (dt_liq) com o mês do vencimento; só remove quando o pagamento é de um
-// mês estritamente anterior (pago no mesmo mês continua valendo como meta
-// cumprida). Faz a % Pago/Vencido do mês do vencimento refletir só o que de
-// fato estava em aberto naquele mês.
-const mesDe = (d) => String(d || '').slice(0, 7); // YYYY-MM
-const pagoAntesDoMesDeVencimento = (item) => {
-  const liq = mesDe(item.dt_liq);
-  const venc = mesDe(item.dt_vencimento);
-  return !!liq && !!venc && liq < venc;
-};
+// As regras do que entra na conta (renegociação, abatimento, listas de clientes e
+// títulos fora) ficam no servidor: services/metasInadimplenciaSnapshot.js.
 
 // Tipo de carteira efetivo, igual ao Dashboard de Contas a Receber:
 // portador SAFRA/DALILA conta como DESCONTADA (2), senão vale o tp_cobranca
@@ -233,61 +167,6 @@ const OPCOES_CANAL = [
   { valor: 'BLC', label: 'BlueCard' },
 ];
 
-// BlueCard só conta filiais próprias (igual à tela Inadimplência BlueCred)
-const BLC_FILIAIS_FORA = new Set([98, 980, 551]);
-const filialBlueCard = (cdEmpresa) => {
-  const n = parseInt(cdEmpresa, 10);
-  return Number.isFinite(n) && n < 5999 && !BLC_FILIAIS_FORA.has(n);
-};
-
-// O TOTVS recusa listas de cd_cliente acima de ~1000 códigos — com REVENDA
-// entrando, a consulta vai em lotes (como na tela de Inadimplentes Revenda).
-const LOTE_CLIENTES = 500;
-const LOTES_SIMULTANEOS = 5;
-async function buscarARemLotes(paramsBase, codigos) {
-  const lotes = [];
-  for (let i = 0; i < codigos.length; i += LOTE_CLIENTES) {
-    lotes.push(codigos.slice(i, i + LOTE_CLIENTES));
-  }
-  const itens = [];
-  for (let i = 0; i < lotes.length; i += LOTES_SIMULTANEOS) {
-    const grupo = lotes.slice(i, i + LOTES_SIMULTANEOS);
-    const respostas = await Promise.all(
-      grupo.map(async (lote) => {
-        const p = new URLSearchParams(paramsBase);
-        p.set('cd_cliente', lote.join(','));
-        const r = await fetch(`${TotvsURL}accounts-receivable/filter?${p.toString()}`);
-        if (!r.ok) {
-          const err = await r.json().catch(() => ({}));
-          throw new Error(err.message || `HTTP ${r.status} no contas a receber`);
-        }
-        const j = await r.json();
-        return j.data?.items || [];
-      }),
-    );
-    respostas.forEach((arr) => itens.push(...arr));
-  }
-  return itens;
-}
-
-// Lista de clientes de um canal. SEM timeout: a de revenda vem de um cache
-// persistido no backend (renovado em segundo plano pelo job
-// reseller-cache-warm) e responde na hora; se uma fonte falhar mesmo assim,
-// o canal fica de fora nesta carga e a tela avisa — em vez de travar tudo.
-// Devolve { lista, meta } — meta traz de quando é a lista (revenda).
-async function listarClientesCanal(rota) {
-  const r = await fetch(`${TotvsURL}${rota}`);
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const j = await r.json();
-  const raw = j.data;
-  const lista = Array.isArray(raw)
-    ? raw
-    : Array.isArray(raw?.data)
-      ? raw.data
-      : (raw?.codes || []).map((code) => ({ code }));
-  return { lista, meta: raw?.meta || null };
-}
-
 const MetasInadimplencia = () => {
   const hojeStr = new Date().toISOString().slice(0, 10);
   const inicioAnoStr = `${new Date().getFullYear()}-01-01`;
@@ -301,218 +180,82 @@ const MetasInadimplencia = () => {
   const [pagos, setPagos] = useState([]);
   const [canalFiltro, setCanalFiltro] = useState('TODOS');
   const [avisoCanais, setAvisoCanais] = useState(null);
-  // De quando é a lista de revenda usada nesta carga (vem do cache persistido)
-  const [infoRevenda, setInfoRevenda] = useState(null);
   const [pessoasMap, setPessoasMap] = useState({});
   const [loading, setLoading] = useState(false);
   const [dadosCarregados, setDadosCarregados] = useState(false);
   const [erro, setErro] = useState(null);
-  // Snapshot salvo no banco do HeadCoach (João, 04/11/2026): a aba lê do banco
-  // (rápido) em vez de puxar tudo do TOTVS ao vivo. infoSnapshot = quando foi gerado.
-  const [infoSnapshot, setInfoSnapshot] = useState(null);
-  const [atualizandoBanco, setAtualizandoBanco] = useState(false);
-  const [msgAtualizacao, setMsgAtualizacao] = useState(null);
+  // Os dados vêm do banco do HeadCoach na hora (Yago, 28/12/2026): a baixa feita
+  // agora já aparece. infoDados = { em, reserva } — reserva = última cópia salva,
+  // usada só se a leitura na hora falhar (a tela avisa).
+  const [infoDados, setInfoDados] = useState(null);
+  const pedidoAtual = useRef(0);
 
   // Drill-down: mês clicado na tabela e aba do modal
   const [mesSelecionado, setMesSelecionado] = useState(null);
   const [abaModal, setAbaModal] = useState('VENCIMENTOS');
 
-  const fetchDados = useCallback(async () => {
+  const atualizar = useCallback(async () => {
     if (!filtroDataInicial || !filtroDataFinal) return;
+    const pedido = ++pedidoAtual.current;
     setLoading(true);
     setErro(null);
-    setInfoSnapshot(null);
 
-    // 1º: tenta o SNAPSHOT salvo no banco do HeadCoach (rápido). Os títulos já
-    // vêm com canal marcado e com todas as regras aplicadas pelo servidor. Se
-    // não houver snapshot (404) ou falhar, cai no cálculo ao vivo (TOTVS) abaixo.
-    try {
-      const resSnap = await fetch(`${API_BASE_URL}/api/metas-inadimplencia`);
-      if (resSnap.ok) {
-        const snap = await resSnap.json();
-        if (snap && Array.isArray(snap.vencendo) && Array.isArray(snap.pagos)) {
-          setVencendo(snap.vencendo);
-          setPagos(snap.pagos);
-          setPessoasMap(snap.pessoas || {});
-          setInfoRevenda(null);
-          setAvisoCanais(
-            snap.canais_fora?.length
-              ? `Canais sem dado na geração do banco: ${snap.canais_fora.join(', ')}.`
-              : null,
-          );
-          setInfoSnapshot(
-            `Dados do banco do HeadCoach — gerado em ${snap.gerado_em ? new Date(snap.gerado_em).toLocaleString('pt-BR') : '?'}.`,
-          );
-          setDadosCarregados(true);
-          setLoading(false);
-          return;
-        }
-      }
-    } catch {
-      /* sem snapshot — segue para o cálculo ao vivo */
-    }
+    const buscar = async (url) => {
+      const r = await fetch(url, { cache: 'no-store' });
+      const j = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(j?.erro || `HTTP ${r.status}`);
+      if (!Array.isArray(j?.vencendo) || !Array.isArray(j?.pagos)) throw new Error('resposta inválida do servidor');
+      return j;
+    };
 
     try {
-      // Meses completos: o gráfico é mensal, então uma data final no meio do
-      // mês (o padrão "hoje", por exemplo) truncaria a última barra.
-      const dtInicio = primeiroDiaDoMes(filtroDataInicial);
-      const dtFim = ultimoDiaDoMes(filtroDataFinal);
-
-      // ============================================================
-      // PASSO 1: Buscar os códigos dos clientes MULTIMARCAS e FRANQUIAS.
-      // A análise cobre só essa base, igual às demais páginas de
-      // inadimplência — por isso os totais ficam abaixo dos do Contas a
-      // Receber, que não tem esse recorte de cliente.
-      // ============================================================
-      // Quatro canais, com tolerância a falha por fonte. Ordem = precedência
-      // quando o mesmo cliente aparece em dois (FRQ > MTM > REV > BLC).
-      const fontes = [
-        { canal: 'FRQ', rota: 'franchise-clients' },
-        { canal: 'MTM', rota: 'multibrand-clients' },
-        { canal: 'REV', rota: 'reseller-clients' },
-        { canal: 'BLC', rota: 'bluecred/clientes' },
-      ];
-      const resultados = await Promise.allSettled(
-        fontes.map((fo) => listarClientesCanal(fo.rota)),
-      );
-      const canalDoCliente = {};
-      const canaisFora = [];
-      resultados.forEach((r, idx) => {
-        const fo = fontes[idx];
-        if (r.status !== 'fulfilled') {
-          console.warn(`Canal ${CANAL_LABEL[fo.canal]} indisponivel: ${r.reason?.message}`);
-          canaisFora.push(CANAL_LABEL[fo.canal]);
-          return;
-        }
-        // bluecred/clientes devolve { codes: [...] }; as outras, lista de clientes
-        const lista = r.value.lista;
-        if (fo.canal === 'REV' && r.value.meta?.atualizado_em) {
-          const dt = new Date(r.value.meta.atualizado_em).toLocaleString('pt-BR');
-          setInfoRevenda(
-            `Revenda: lista de ${dt} (${r.value.meta.total} clientes${r.value.meta.origem === 'supabase' ? ', do cache' : ''}). Ela é renovada em segundo plano; atualize para ver a versão mais nova.`,
-          );
-        }
-        lista.forEach((c) => {
-          const key = String(c.code);
-          if (!canalDoCliente[key]) canalDoCliente[key] = fo.canal;
-        });
+      // Meses completos: o gráfico é mensal (uma data final no meio do mês
+      // truncaria a última barra).
+      const periodo = new URLSearchParams({
+        dtInicio: primeiroDiaDoMes(filtroDataInicial),
+        dtFim: ultimoDiaDoMes(filtroDataFinal),
       });
+      const base = `${API_BASE_URL}/api/metas-inadimplencia`;
+      let dados;
+      let reserva = false;
+      try {
+        dados = await buscar(`${base}/ao-vivo?${periodo}`);
+      } catch (e) {
+        console.warn('Metas Inadimplência: leitura na hora falhou, usando a última cópia salva.', e.message);
+        dados = await buscar(base).catch(() => {
+          throw e;
+        });
+        reserva = true;
+      }
+      if (pedido !== pedidoAtual.current) return; // já saiu outro pedido mais novo
+      setVencendo(dados.vencendo);
+      setPagos(dados.pagos);
+      setPessoasMap(dados.pessoas || {});
       setAvisoCanais(
-        canaisFora.length
-          ? `Canal ${canaisFora.join(' e ')} indisponível nesta carga (a lista de clientes falhou). Busque de novo para tentar incluir.`
+        dados.canais_fora?.length
+          ? `Sem a lista de clientes de: ${dados.canais_fora.map((c) => CANAL_LABEL[c] || c).join(', ')}. Clique em Atualizar para tentar de novo.`
           : null,
       );
-
-      const codigos = Object.keys(canalDoCliente);
-      if (codigos.length === 0) {
-        throw new Error('Nenhum cliente de canal encontrado');
-      }
-
-      // ============================================================
-      // PASSO 2: Buscar em paralelo
-      //  - VENCENDO: boletos por data de VENCIMENTO dentro do período
-      //  - PAGOS: boletos por data de PAGAMENTO dentro do período
-      //    (independente do mês de vencimento — pode ser de qualquer mês)
-      // tp_documento=1 => apenas FATURA, como nas demais páginas
-      // ============================================================
-      const [itensVencendoRaw, itensPagosRaw] = await Promise.all([
-        buscarARemLotes(
-          { dt_inicio: dtInicio, dt_fim: dtFim, modo: 'vencimento', situacao: '1', tp_documento: '1' },
-          codigos,
-        ),
-        buscarARemLotes(
-          { dt_inicio: dtInicio, dt_fim: dtFim, modo: 'pagamento', situacao: '1', status: 'Pago', tp_documento: '1' },
-          codigos,
-        ),
-      ]);
-
-      // Marca o canal em cada título (para o filtro e o detalhamento). BlueCard
-      // só conta filiais próprias, igual à tela Inadimplência BlueCred.
-      const marcarCanal = (item) => ({ ...item, canal: canalDoCliente[String(item.cd_cliente).trim()] || '' });
-      const filialOk = (item) => item.canal !== 'BLC' || filialBlueCard(item.cd_empresa);
-
-      // Rede de segurança: o tp_documento já vai na query, mas garante FATURA
-      const soFatura = (item) =>
-        item.tp_documento === 1 || item.tp_documento === '1';
-
-      // Título quitado por renegociação não é meta cumprida nem dívida viva:
-      // o saldo virou outro título. Abatimento (tp_baixa 17) foi quitado sem
-      // entrada de dinheiro (perdão/desconto) e contava como VENCIDO na base,
-      // derrubando a % de recuperado. Nenhum dos dois é dívida/recuperação:
-      // somem das duas séries (a % passa a refletir só o real).
-      const valeParaMeta = (item) =>
-        soFatura(item) && !ehRenegociacao(item) && !ehAbatimento(item);
-
-      const itensVencendo = itensVencendoRaw
-        .map(marcarCanal)
-        .filter((i) => valeParaMeta(i) && filialOk(i) && !pagoAntesDoMesDeVencimento(i) && !foraDoVencendo(i));
-      const itensPagos = itensPagosRaw
-        .map(marcarCanal)
-        .filter((i) => valeParaMeta(i) && filialOk(i) && !foraDoRecuperado(i));
-
-      setVencendo(itensVencendo);
-      setPagos(itensPagos);
+      setInfoDados({ em: dados.gerado_em, reserva });
       setDadosCarregados(true);
-
-      // ============================================================
-      // PASSO 3: Nomes dos clientes para o detalhamento (a rota de
-      // contas a receber devolve só o CNPJ). O backend já lida com o
-      // lote internamente, então vai tudo numa requisição só.
-      // ============================================================
-      const codigosClientes = [
-        ...new Set(
-          [...itensVencendo, ...itensPagos]
-            .map((i) => i.cd_cliente)
-            .filter(Boolean),
-        ),
-      ];
-
-      if (codigosClientes.length > 0) {
-        try {
-          const respPessoas = await fetch(`${TotvsURL}persons/batch-lookup`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ personCodes: codigosClientes }),
-          });
-          if (respPessoas.ok) {
-            const dataPessoas = await respPessoas.json();
-            setPessoasMap(dataPessoas?.data || {});
-          }
-        } catch (err) {
-          console.warn('⚠️ Erro ao buscar nomes de clientes:', err.message);
-        }
-      }
     } catch (error) {
+      if (pedido !== pedidoAtual.current) return;
       console.error('❌ Erro ao buscar dados de metas inadimplência:', error);
       setErro(error.message);
+      setInfoDados(null);
       setVencendo([]);
       setPagos([]);
     } finally {
-      setLoading(false);
+      if (pedido === pedidoAtual.current) setLoading(false);
     }
   }, [filtroDataInicial, filtroDataFinal]);
 
-  // Botão "Atualizar dados": manda o servidor reprocessar o snapshot do banco
-  // (do TOTVS) em 2º plano. Depois o João clica em Buscar Dados pra ver o novo.
-  const atualizarBanco = useCallback(async () => {
-    setAtualizandoBanco(true);
-    setMsgAtualizacao(null);
-    try {
-      const r = await fetch(`${API_BASE_URL}/api/metas-inadimplencia/gerar?bg=1`, { method: 'POST' });
-      if (!r.ok && r.status !== 202) throw new Error(`HTTP ${r.status}`);
-      setMsgAtualizacao(
-        'Atualização do banco iniciada. Passa por toda a base no servidor e leva alguns minutos — clique em "Buscar Dados" de novo daqui a pouco para ver os números novos.',
-      );
-    } catch (e) {
-      setMsgAtualizacao(`Não consegui iniciar a atualização: ${e.message}`);
-    } finally {
-      setAtualizandoBanco(false);
-    }
+  // Abre já com os dados do banco no período padrão (Yago, 28/12/2026): recarregar a
+  // página também mostra a baixa que acabou de ser feita. Trocou a data, é só Atualizar.
+  const atualizarRef = useRef(atualizar);
+  useEffect(() => {
+    atualizarRef.current();
   }, []);
-
-  // João (29/10/2026): NÃO carrega ao entrar — abre com o período padrão
-  // (01/01 do ano até o último dia do mês atual) e só busca quando clicar em
-  // "Buscar Dados", pra ele poder trocar a data antes do carregamento.
 
   // Filtro de canal (aplica às duas séries)
   const vencendoCanal = useMemo(
@@ -809,7 +552,7 @@ const MetasInadimplencia = () => {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            fetchDados();
+            atualizar();
           }}
         >
           <div className="text-sm font-semibold text-[#000638] mb-2">
@@ -882,19 +625,17 @@ const MetasInadimplencia = () => {
               {avisoCanais}
             </div>
           )}
-          {infoRevenda && (
-            <div className="mt-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
-              {infoRevenda}
-            </div>
-          )}
-          {infoSnapshot && (
-            <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-              {infoSnapshot}
-            </div>
-          )}
-          {msgAtualizacao && (
-            <div className="mt-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
-              {msgAtualizacao}
+          {infoDados && (
+            <div
+              className={`mt-2 rounded-lg border px-3 py-2 text-xs ${
+                infoDados.reserva
+                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              }`}
+            >
+              {infoDados.reserva
+                ? `Não consegui ler o banco agora. Estes são os dados salvos em ${infoDados.em ? new Date(infoDados.em).toLocaleString('pt-BR') : '?'}, com o ano inteiro e sem as baixas feitas depois disso. Clique em Atualizar para tentar de novo.`
+                : `Dados do banco do HeadCoach, lidos em ${new Date(infoDados.em).toLocaleString('pt-BR')}.`}
             </div>
           )}
           <div className="mt-4 flex flex-wrap gap-2">
@@ -906,31 +647,12 @@ const MetasInadimplencia = () => {
               {loading ? (
                 <>
                   <CircleNotch size={16} className="animate-spin" />
-                  Carregando...
-                </>
-              ) : (
-                <>
-                  <ChartBar size={16} />
-                  Buscar Dados
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={atualizarBanco}
-              disabled={atualizandoBanco}
-              title="Reprocessa os dados do TOTVS e salva no banco do HeadCoach (leva alguns minutos). Use quando precisar atualizar algo passado."
-              className="flex items-center gap-1 bg-white text-[#000638] border border-[#000638]/40 px-3 py-1 rounded-lg hover:bg-[#f0f2f8] disabled:opacity-50 disabled:cursor-not-allowed font-medium transition-colors h-7 text-xs font-bold shadow-sm tracking-wide uppercase"
-            >
-              {atualizandoBanco ? (
-                <>
-                  <CircleNotch size={16} className="animate-spin" />
-                  Iniciando...
+                  Atualizando...
                 </>
               ) : (
                 <>
                   <ArrowsClockwise size={16} />
-                  Atualizar dados (banco)
+                  Atualizar
                 </>
               )}
             </button>
@@ -1077,7 +799,7 @@ const MetasInadimplencia = () => {
             <div className="flex items-center justify-center h-40 text-sm text-gray-500">
               {dadosCarregados
                 ? 'Nenhum dado encontrado para o período selecionado'
-                : 'Selecione o período e clique em Buscar Dados'}
+                : 'Selecione o período e clique em Atualizar'}
             </div>
           )}
         </CardContent>
