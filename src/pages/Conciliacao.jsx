@@ -3123,7 +3123,7 @@ const CelulaConciliacao = ({ l, podeConciliar = l.valor < 0, ocupado, onConcilia
             {c.referencia?.parcial && <span className="px-1 rounded bg-orange-100 text-orange-800 text-[10px]">parcial</span>}
             {temAnexo && <Paperclip size={11} className="text-gray-400" />}
             {/* baixada pela Liberação de Pagamento do HeadCoach (baixa automática, sugestão aprovada ou saída casada lá): a duplicata já está paga e ligada a esta linha */}
-            {(c.referencia?.destino === 'contas-pagar-headcoach' || c.referencia?.casadaPor) && (
+            {(c.referencia?.destino === 'contas-pagar-headcoach' || c.referencia?.casadaPor || c.referencia?.liberacoes?.length > 0) && (
               <span className="px-1 rounded bg-indigo-100 text-indigo-800 text-[10px] font-semibold" title="Baixada pela Liberação de Pagamento do HeadCoach: a duplicata já está paga e ligada a esta linha do extrato">
                 LIBERAÇÃO{(c.referencia?.liberacoes || []).length ? ` · dup ${c.referencia.liberacoes.map((x) => x.duplicata).join(', ')}` : ''}
               </span>
@@ -4013,5 +4013,5 @@ function resumoConciliacao(resultados) {
   return `${nSaidas} saída(s) e ${nEntradas} entrada(s) conciliada(s) automaticamente · ${soma((r) => r.ambiguas.length)} com candidato para conferir na linha · ${soma((r) => r.semCandidato)} sem candidato${aguardando ? ` · ${aguardando} entrada(s) de cartão esperando o arquivo da Stone (sai às 5h do dia seguinte)` : ''}${avisos.length ? ` · ${avisos.join('; ')}` : ''}`;
 }
 
-export { PainelProLabore, DetalheConciliacao, BotaoComprovanteBot, uploadAnexo, headersUsuario, API, fmt, fmtData, fmtDoc, Badge, Th, origemCfg, bancoCfg, PESSOAS_PRO_LABORE, MESES, iso, ultimoDia };
+export { BANCOS_FORA, duplicatasDaConciliacao, PainelProLabore, DetalheConciliacao, BotaoComprovanteBot, uploadAnexo, headersUsuario, API, fmt, fmtData, fmtDoc, Badge, Th, origemCfg, bancoCfg, PESSOAS_PRO_LABORE, MESES, iso, ultimoDia };
 export default Conciliacao;

@@ -81,6 +81,7 @@ const PAGE_COMPONENTS = {
 
   // ---- Financeiro › demais ----
   '/conciliacao': lazy(() => import('../../pages/Conciliacao')),
+  '/extrato-conciliacao': lazy(() => import('../../pages/ExtratoConciliacao')),
   '/pro-labore': lazy(() => import('../../pages/ProLabore')),
   '/conciliacao-stone': lazy(() => import('../../pages/ConciliacaoStone')),
   '/conciliacao-pagarme': lazy(() => import('../../pages/ConciliacaoPagarme')),

@@ -189,6 +189,11 @@ const PAGINAS_CADASTRADAS = [
     category: 'Financeiro',
   },
   {
+    path: '/extrato-conciliacao',
+    name: 'Extrato Conciliação (extrato com o que foi conciliado)',
+    category: 'Financeiro',
+  },
+  {
     path: '/pro-labore',
     name: 'Pró-labore (transferências aos sócios)',
     category: 'Financeiro',
