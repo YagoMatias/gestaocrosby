@@ -10,12 +10,13 @@
 // API: /api/hc/esteira-cobranca (quadro, indicadores, cliente/:code)
 // ============================================================================
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarBlank, Gauge, LockSimple, LockSimpleOpen, CaretDown, Check, MagnifyingGlass, Spinner, CaretRight, CaretLeft, Funnel, DownloadSimple, ChartBar, Kanban, WhatsappLogo, X, Gavel, Prohibit, UserCircle, Phone, Info, ListBullets, PhoneSlash, Copy, PhoneOutgoing, PhoneIncoming } from '@phosphor-icons/react';
+import { Scales, CalendarBlank, Gauge, LockSimple, LockSimpleOpen, CaretDown, Check, MagnifyingGlass, Spinner, CaretRight, CaretLeft, Funnel, DownloadSimple, ChartBar, Kanban, WhatsappLogo, X, Gavel, Prohibit, UserCircle, Phone, Info, ListBullets, PhoneSlash, Copy, PhoneOutgoing, PhoneIncoming } from '@phosphor-icons/react';
 import * as XLSX from 'xlsx';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Cell, ComposedChart, Line, LineChart } from 'recharts';
 import PageTitle from '../components/ui/PageTitle';
 import FiltroEmpresa from '../components/FiltroEmpresa';
 import BlocoProtestoSpc from '../components/BlocoProtestoSpc';
+import NotificacoesExtrajudiciais from '../components/NotificacoesExtrajudiciais';
 import { apiJson } from '../utils/apiAuth';
 import { useAuth } from '../components/AuthContext';
 
@@ -2181,7 +2182,7 @@ export default function HcEsteiraCobranca() {
   const [historico, setHistorico] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
-  const [aba, setAba] = useState('painel'); // painel | situacao | quadro | resultados | etapas
+  const [aba, setAba] = useState('painel'); // painel | situacao | quadro | resultados | etapas | notificacoes
   const [clienteAberto, setClienteAberto] = useState(null);
   const [empresasBuscadas, setEmpresasBuscadas] = useState('');
 
@@ -2261,13 +2262,14 @@ export default function HcEsteiraCobranca() {
 
         {!carregando && quadro && (
           <>
-            <div className="flex gap-1 border-b border-gray-200" data-abas>
+            <div className="flex gap-1 overflow-x-auto border-b border-gray-200" data-abas>
               {[
                 ['painel', 'Painel', Gauge],
                 ['situacao', 'Situação por Cliente', Phone],
                 ['quadro', 'Esteira Por Cliente', Kanban],
                 ['resultados', 'Resultados', ChartBar],
                 ['etapas', 'Etapas e Títulos', ListBullets],
+                ['notificacoes', 'Notificações Extrajudiciais', Scales],
               ].map(([k, nome, Icone]) => (
                 <button key={k} type="button" data-aba={k} onClick={() => setAba(k)} className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold ${aba === k ? 'border-[#000638] text-[#000638]' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
                   <Icone size={15} /> {nome}
@@ -2291,6 +2293,7 @@ export default function HcEsteiraCobranca() {
               </>
             )}
             {aba === 'etapas' && <EtapasTitulos quadro={quadro} onAbrir={setClienteAberto} />}
+            {aba === 'notificacoes' && <NotificacoesExtrajudiciais onAbrir={setClienteAberto} />}
           </>
         )}
         {clienteAberto && <CardCliente code={clienteAberto} onFechar={() => setClienteAberto(null)} />}

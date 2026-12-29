@@ -1,0 +1,515 @@
+// ============================================================================
+// ESTEIRA DE COBRANÇA › NOTIFICAÇÕES EXTRAJUDICIAIS (Yago, 29/12/2026)
+// 1) sugestão de quem notificar (com pontos) → 2) fila do dia: ligar, guardar o print
+// cortado, gerar o PDF, mandar pelo WhatsApp e marcar como enviada → 3) já notificados.
+// A imagem com os prints da fila é montada no navegador.
+// API: /api/hc/esteira-cobranca/notificacoes
+// ============================================================================
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Scales, Spinner, WhatsappLogo, FilePdf, Check, X, Camera, ImagesSquare, ArrowsClockwise, Plus, PaperPlaneTilt } from '@phosphor-icons/react';
+import { apiJson } from '../utils/apiAuth';
+import { gerarPdfNotificacao, WHATSAPP_ACORDO } from '../utils/notificacaoExtrajudicialPdf';
+
+const API = '/api/hc/esteira-cobranca/notificacoes';
+const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const fmtData = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Recife' }) : '—');
+const fmtHora = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Recife', dateStyle: 'short', timeStyle: 'short' }) : '—');
+const fone = (n) => String(n || '').replace(/^55(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
+const card = 'rounded-xl border border-gray-200 bg-white shadow-sm';
+const btn = 'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-bold disabled:opacity-40';
+const azul = `${btn} bg-[#000638] text-white hover:bg-[#000638]/90`;
+const claro = `${btn} border border-gray-300 bg-white text-gray-700 hover:bg-gray-50`;
+const verde = `${btn} bg-emerald-500 text-white hover:bg-emerald-600`;
+const th = 'px-2 py-1.5 text-left text-[10.5px] font-bold uppercase tracking-wide text-gray-500';
+const td = 'px-2 py-1.5 align-middle';
+const META = 10;
+
+const carregarImg = (src, cors = false) =>
+  new Promise((resolve, reject) => {
+    const i = new Image();
+    if (cors) i.crossOrigin = 'anonymous';
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error('Não consegui abrir a imagem'));
+    i.src = src;
+  });
+
+const mensagem = (n, valor, url) =>
+  `⚖️ *NOTIFICAÇÃO EXTRAJUDICIAL*\n\nPrezado(a) representante legal de *${n.nome}*,\n\nPelo presente, fica V.Sa. formalmente NOTIFICADO(A) acerca da existência de débito vencido e não quitado no valor de *${fmtBRL(valor)}*, decorrente de operações comerciais realizadas com a empresa CROSBY CR VESTUÁRIO LTDA.\n\nConcedemos o prazo improrrogável de *72 (setenta e duas) horas* para a quitação integral, sob pena de adoção das medidas judiciais cabíveis.\n\n📎 Notificação completa:\n${url}\n\nPara acordo: ${WHATSAPP_ACORDO}`;
+
+// Recorte: arrasta em cima do print para escolher o pedaço que fica
+function Recorte({ arquivo, nome, onFechar, onPronto }) {
+  const [src, setSrc] = useState('');
+  const [area, setArea] = useState(null); // em % da imagem
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState('');
+  const caixa = useRef(null);
+  const inicio = useRef(null);
+  useEffect(() => {
+    const u = URL.createObjectURL(arquivo);
+    setSrc(u);
+    return () => URL.revokeObjectURL(u);
+  }, [arquivo]);
+  const ponto = (e) => {
+    const r = caixa.current.getBoundingClientRect();
+    const lim = (v) => Math.max(0, Math.min(100, v));
+    return { x: lim(((e.clientX - r.left) / r.width) * 100), y: lim(((e.clientY - r.top) / r.height) * 100) };
+  };
+  const mover = (e) => {
+    if (!inicio.current) return;
+    const p = ponto(e);
+    const a = inicio.current;
+    setArea({ x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) });
+  };
+  const salvar = async () => {
+    setSalvando(true);
+    setErro('');
+    try {
+      const img = await carregarImg(src);
+      const a = area && area.w > 3 && area.h > 3 ? area : { x: 0, y: 0, w: 100, h: 100 };
+      const sw = (img.naturalWidth * a.w) / 100;
+      const sh = (img.naturalHeight * a.h) / 100;
+      const k = Math.min(1, 1200 / Math.max(sw, sh));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(sw * k));
+      c.height = Math.max(1, Math.round(sh * k));
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, (img.naturalWidth * a.x) / 100, (img.naturalHeight * a.y) / 100, sw, sh, 0, 0, c.width, c.height);
+      await onPronto(c.toDataURL('image/jpeg', 0.88));
+    } catch (e) {
+      setErro(e.message);
+      setSalvando(false);
+    }
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+      <div className={`${card} flex max-h-[92vh] w-full max-w-lg flex-col gap-2 p-4`} data-recorte>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="text-sm font-bold text-[#000638]">Print da ligação · {nome}</p>
+            <p className="text-xs text-gray-500">Arraste em cima da imagem para cortar. Sem corte, fica inteira.</p>
+          </div>
+          <button type="button" onClick={onFechar} aria-label="Fechar" className="rounded-md p-1 text-gray-400 hover:bg-gray-100"><X size={18} weight="bold" /></button>
+        </div>
+        <div className="flex min-h-0 flex-1 justify-center overflow-auto bg-gray-100">
+          <div
+            ref={caixa}
+            className="relative h-fit touch-none select-none"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              inicio.current = ponto(e);
+              setArea(null);
+            }}
+            onPointerMove={mover}
+            onPointerUp={() => {
+              inicio.current = null;
+            }}
+          >
+            {src && <img src={src} alt="Print da ligação" draggable={false} className="block max-h-[62vh] w-auto" />}
+            {area && <div className="pointer-events-none absolute border-2 border-emerald-400" style={{ left: `${area.x}%`, top: `${area.y}%`, width: `${area.w}%`, height: `${area.h}%`, boxShadow: '0 0 0 9999px rgba(0,0,0,.45)' }} />}
+          </div>
+        </div>
+        {erro && <p className="text-xs text-rose-700">{erro}</p>}
+        <button type="button" disabled={salvando} onClick={salvar} className={azul}>
+          {salvando ? <Spinner size={14} className="animate-spin" /> : <Check size={14} weight="bold" />} Guardar print
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Uma imagem só com todos os prints da fila: 5 por linha, com nome, código e hora da ligação
+async function montarImagem(itens) {
+  const COLS = Math.min(5, itens.length);
+  const W = 380;
+  const H = 620;
+  const TOPO = 62;
+  const M = 16;
+  const linhas = Math.ceil(itens.length / COLS);
+  const c = document.createElement('canvas');
+  c.width = M + COLS * (W + M);
+  c.height = 70 + linhas * (H + M);
+  const g = c.getContext('2d');
+  g.fillStyle = '#f3f4f6';
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#000638';
+  g.font = 'bold 26px Arial';
+  g.fillText(`Ligações de cobrança · ${itens.length} cliente${itens.length > 1 ? 's' : ''}`, M, 45);
+  const imgs = await Promise.all(itens.map((i) => carregarImg(i.printUrl, true)));
+  itens.forEach((it, n) => {
+    const x = M + (n % COLS) * (W + M);
+    const y = 70 + Math.floor(n / COLS) * (H + M);
+    g.fillStyle = '#fff';
+    g.fillRect(x, y, W, H);
+    g.fillStyle = '#000638';
+    g.font = 'bold 17px Arial';
+    let nome = `${n + 1}. ${it.nome}`;
+    while (g.measureText(nome).width > W - 20) nome = `${nome.slice(0, -2).trimEnd()}…`;
+    g.fillText(nome, x + 10, y + 25);
+    g.fillStyle = '#4b5563';
+    g.font = '15px Arial';
+    g.fillText(`${it.code} · print de ${fmtHora(it.ligacaoEm)}`, x + 10, y + 48);
+    const img = imgs[n];
+    const k = Math.min((W - 20) / img.naturalWidth, (H - TOPO - 10) / img.naturalHeight);
+    const w = img.naturalWidth * k;
+    const h = img.naturalHeight * k;
+    g.drawImage(img, x + (W - w) / 2, y + TOPO + (H - TOPO - 10 - h) / 2, w, h);
+  });
+  return new Promise((resolve, reject) => {
+    c.toBlob((b) => (b ? resolve(b) : reject(new Error('Não consegui montar a imagem'))), 'image/jpeg', 0.92);
+  });
+}
+
+function baixar(blob, nome) {
+  const u = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = u;
+  a.download = nome;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 10000);
+}
+
+export default function NotificacoesExtrajudiciais({ onAbrir }) {
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  const [ocupado, setOcupado] = useState(''); // ação em andamento
+  const [marcados, setMarcados] = useState(new Set());
+  const [todas, setTodas] = useState(false);
+  const [recorte, setRecorte] = useState(null);
+  const [links, setLinks] = useState({}); // id → { url, valor } do PDF gerado agora
+  const [filtro, setFiltro] = useState('todos');
+
+  const carregar = useCallback(async () => {
+    try {
+      const j = await apiJson(API, { timeoutMs: 180000 });
+      setD(j.data);
+      setErro('');
+      return j.data;
+    } catch (e) {
+      setErro(e.message);
+      return null;
+    }
+  }, []);
+  useEffect(() => {
+    carregar().then((x) => {
+      // já deixa marcados os que faltam para fechar 10 na fila
+      if (x) setMarcados(new Set(x.sugestoes.slice(0, Math.max(0, META - x.fila.length)).map((s) => s.code)));
+    });
+  }, [carregar]);
+
+  const fazer = async (chave, fn, recarregar = true) => {
+    setOcupado(chave);
+    setErro('');
+    try {
+      await fn();
+      if (recarregar) await carregar();
+      return true;
+    } catch (e) {
+      setErro(e.message);
+      return false;
+    } finally {
+      setOcupado('');
+    }
+  };
+  const selecionar = () =>
+    fazer('selecionar', async () => {
+      await apiJson(API, { method: 'POST', body: { codes: [...marcados] } });
+      setMarcados(new Set());
+    });
+  const gerarPdf = (n) =>
+    fazer(`pdf${n.id}`, async () => {
+      const { data } = await apiJson(`${API}/${n.id}/dados`);
+      const doc = await gerarPdfNotificacao(data);
+      const r = await apiJson(`${API}/${n.id}/pdf`, { method: 'POST', body: { pdf: doc.output('datauristring').split(',').pop() } });
+      setLinks((l) => ({ ...l, [n.id]: r.data }));
+    });
+  const enviada = (n) => fazer(`env${n.id}`, () => apiJson(`${API}/${n.id}/enviada`, { method: 'POST' }));
+  const retirar = (n) => fazer(`ret${n.id}`, () => apiJson(`${API}/${n.id}`, { method: 'DELETE' }));
+  const baixarPrints = () => fazer('imagem', async () => baixar(await montarImagem(d.fila.filter((i) => i.printUrl)), `ligacoes-cobranca-${d.hoje}.jpg`), false);
+
+  const notificados = useMemo(() => (d?.notificados || []).filter((n) => filtro === 'todos' || n.status === filtro), [d, filtro]);
+  if (!d)
+    return erro ? (
+      <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</div>
+    ) : (
+      <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
+        <Spinner size={18} className="animate-spin" /> Escolhendo os melhores clientes para notificar...
+      </div>
+    );
+  const t = d.totais;
+  const sugestoes = todas ? d.sugestoes : d.sugestoes.slice(0, 15);
+  const somaMarcados = d.sugestoes.filter((s) => marcados.has(s.code)).reduce((s, x) => s + x.vencido, 0);
+
+  return (
+    <div className="space-y-3" data-notificacoes>
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        {[
+          ['Na fila', t.fila, `${t.comPrint} com print da ligação`],
+          ['Já notificados', t.notificados, t.confirmar ? `mais ${t.confirmar} a confirmar` : 'nenhum a confirmar'],
+          ['Vencido dos notificados', fmtBRL(t.vencidoNotificados), 'sem juros e multa'],
+          ['Pago depois da notificação', fmtBRL(t.pagoDepois), 'boletos que já estavam vencidos'],
+        ].map(([a, b, c]) => (
+          <div key={a} className={`${card} px-3 py-2.5`}>
+            <p className="text-[10.5px] font-bold uppercase tracking-wide text-gray-500">{a}</p>
+            <p className="text-xl font-bold tabular-nums text-[#000638]">{b}</p>
+            <p className="text-[11px] text-gray-500">{c}</p>
+          </div>
+        ))}
+      </div>
+      {erro && <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</div>}
+
+      <section className={`${card} p-3`} data-fila>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <p className="text-sm font-bold text-[#000638]">Fila de notificação</p>
+          <p className="text-xs text-gray-500">Ligue, guarde o print, gere o PDF, envie e marque como enviada.</p>
+          <div className="flex flex-wrap gap-1.5 sm:ml-auto">
+            <button type="button" disabled={!!ocupado} onClick={() => fazer('atualizar', async () => {})} className={claro}>
+              <ArrowsClockwise size={14} className={ocupado === 'atualizar' ? 'animate-spin' : ''} /> Atualizar
+            </button>
+            <button type="button" disabled={!t.comPrint || !!ocupado} onClick={baixarPrints} className={azul}>
+              {ocupado === 'imagem' ? <Spinner size={14} className="animate-spin" /> : <ImagesSquare size={14} />} Baixar imagem com {t.comPrint} print{t.comPrint === 1 ? '' : 's'}
+            </button>
+          </div>
+        </div>
+        {!d.fila.length && <p className="py-4 text-center text-sm text-gray-400">Fila vazia. Escolha os clientes na lista abaixo.</p>}
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+          {d.fila.map((n, i) => {
+            const link = links[n.id];
+            return (
+              <div key={n.id} className="flex min-w-0 gap-3 rounded-lg border border-gray-200 p-2.5" data-item-fila={n.code}>
+                <label className="flex h-24 w-16 shrink-0 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-gray-300 bg-gray-50 text-center text-[10px] text-gray-500 hover:border-[#000638]" title={n.printUrl ? 'Trocar o print' : 'Escolher o print da ligação'}>
+                  {n.printUrl ? (
+                    <img src={n.printUrl} alt={`Print da ligação para ${n.nome}`} className="h-full w-full object-cover" />
+                  ) : (
+                    <>
+                      <Camera size={20} /> Print da ligação
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) setRecorte({ n, arquivo: f });
+                    }}
+                  />
+                </label>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <button type="button" onClick={() => onAbrir(n.code)} className="min-w-0 truncate text-left text-sm font-bold text-[#000638] hover:underline">
+                      {i + 1}. {n.nome}
+                    </button>
+                    <button type="button" disabled={!!ocupado} onClick={() => retirar(n)} title="Tirar da fila" aria-label="Tirar da fila" className="shrink-0 text-gray-400 hover:text-rose-600">
+                      <X size={14} weight="bold" />
+                    </button>
+                  </div>
+                  <p className="text-xs text-gray-600">
+                    {n.code} · <b>{fmtBRL(n.vencidoHoje)}</b> · {n.dias} dias{n.cidade ? ` · ${n.cidade}` : ''}
+                  </p>
+                  <p className="text-xs text-gray-600">
+                    {fone(n.whatsapp) || 'sem telefone'}
+                    {n.ligacaoEm ? <span className="ml-1.5 font-semibold text-emerald-700">✓ ligação {fmtHora(n.ligacaoEm)}</span> : n.contatoHoje ? <span className="ml-1.5 font-semibold text-emerald-700">✓ contato hoje, falta o print</span> : null}
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {n.whatsapp && (
+                      <a href={`https://wa.me/${n.whatsapp}`} target="_blank" rel="noreferrer" className={claro}>
+                        <WhatsappLogo size={14} weight="fill" className="text-emerald-600" /> Ligar
+                      </a>
+                    )}
+                    <button type="button" disabled={!!ocupado} onClick={() => gerarPdf(n)} className={n.temPdf ? claro : azul}>
+                      {ocupado === `pdf${n.id}` ? <Spinner size={14} className="animate-spin" /> : <FilePdf size={14} />} {n.temPdf ? 'Gerar de novo' : 'Gerar PDF'}
+                    </button>
+                    {n.pdfUrl && (
+                      <a href={n.pdfUrl} target="_blank" rel="noreferrer" className={claro}>
+                        Ver PDF
+                      </a>
+                    )}
+                    {link && n.whatsapp && (
+                      <a href={`https://wa.me/${n.whatsapp}?text=${encodeURIComponent(mensagem(n, link.valor, link.url))}`} target="_blank" rel="noreferrer" className={verde}>
+                        <PaperPlaneTilt size={14} /> Enviar
+                      </a>
+                    )}
+                    {n.temPdf && (
+                      <button type="button" disabled={!!ocupado} onClick={() => enviada(n)} className={claro}>
+                        <Check size={14} weight="bold" /> Marcar enviada
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className={`${card} p-3`} data-sugestoes>
+        <div className="mb-1 flex flex-wrap items-center gap-2">
+          <p className="text-sm font-bold text-[#000638]">Melhores para notificar</p>
+          <p className="text-xs text-gray-500">
+            {marcados.size} marcado{marcados.size === 1 ? '' : 's'} · {fmtBRL(somaMarcados)}
+          </p>
+          <button type="button" disabled={!marcados.size || !!ocupado} onClick={selecionar} className={`${azul} ml-auto`}>
+            {ocupado === 'selecionar' ? <Spinner size={14} className="animate-spin" /> : <Plus size={14} weight="bold" />} Pôr na fila
+          </button>
+        </div>
+        <p className="mb-2 text-[11px] text-gray-500">
+          Multimarcas com boleto vencido há {d.regra.diasMin} dias ou mais e a partir de {fmtBRL(d.regra.valorMin)}, sem acordo em dia, sem data combinada e sem pagamento ou compra nos últimos {d.regra.diasPagando} dias. Os pontos somam valor, idade da dívida, pagamentos anteriores, contato, protesto e cadastro.
+        </p>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-xs">
+            <thead className="border-b border-gray-200">
+              <tr>
+                <th className={th} aria-label="Marcar" />
+                <th className={th}>Pontos</th>
+                <th className={th}>Cliente</th>
+                <th className={`${th} text-right`}>Vencido</th>
+                <th className={th}>Último pagamento</th>
+                <th className={th}>Por quê</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {sugestoes.map((s) => (
+                <tr key={s.code} className={marcados.has(s.code) ? 'bg-[#000638]/5' : ''}>
+                  <td className={td}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Marcar ${s.nome}`}
+                      checked={marcados.has(s.code)}
+                      onChange={() =>
+                        setMarcados((m) => {
+                          const x = new Set(m);
+                          if (!x.delete(s.code)) x.add(s.code);
+                          return x;
+                        })
+                      }
+                    />
+                  </td>
+                  <td className={`${td} text-sm font-bold tabular-nums text-[#000638]`}>{s.pontos}</td>
+                  <td className={td}>
+                    <button type="button" onClick={() => onAbrir(s.code)} className="text-left font-semibold text-[#000638] hover:underline">
+                      {s.nome}
+                    </button>
+                    <span className="block text-[11px] text-gray-500">
+                      {s.code} · {fone(s.whatsapp)}
+                      {s.cidade ? ` · ${s.cidade}` : ''}
+                    </span>
+                  </td>
+                  <td className={`${td} text-right font-bold tabular-nums`}>
+                    {fmtBRL(s.vencido)}
+                    <span className="block text-[11px] font-normal text-gray-500">
+                      {s.boletos} boleto{s.boletos > 1 ? 's' : ''}
+                    </span>
+                  </td>
+                  <td className={`${td} tabular-nums`}>{s.ultimoPagamento ? s.ultimoPagamento.split('-').reverse().join('/') : 'nunca'}</td>
+                  <td className={`${td} text-gray-600`}>{s.motivos.join(' · ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {d.sugestoes.length > 15 && (
+          <button type="button" onClick={() => setTodas((x) => !x)} className="mt-2 text-xs font-bold text-[#000638] hover:underline">
+            {todas ? 'Mostrar só os 15 primeiros' : `Mostrar os ${d.sugestoes.length}`}
+          </button>
+        )}
+      </section>
+
+      <section className={`${card} p-3`} data-notificados>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <Scales size={16} className="text-[#000638]" />
+          <p className="text-sm font-bold text-[#000638]">Já notificados</p>
+          {[
+            ['todos', `Todos ${d.notificados.length}`],
+            ['notificado', `Notificados ${t.notificados}`],
+            ['confirmar', `A confirmar ${t.confirmar}`],
+          ].map(([k, nome]) => (
+            <button key={k} type="button" onClick={() => setFiltro(k)} className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ${filtro === k ? 'bg-[#000638] text-white ring-[#000638]' : 'bg-white text-gray-600 ring-gray-300'}`}>
+              {nome}
+            </button>
+          ))}
+        </div>
+        {t.confirmar > 0 && <p className="mb-2 text-[11px] text-gray-500">A confirmar: o PDF foi gerado na Recuperação de Crédito, mas o cliente não estava marcado como NEJ lá.</p>}
+        <div className="max-h-[520px] overflow-auto">
+          <table className="w-full min-w-[720px] text-xs">
+            <thead className="sticky top-0 border-b border-gray-200 bg-white">
+              <tr>
+                <th className={th}>Cliente</th>
+                <th className={th}>Notificação</th>
+                <th className={`${th} text-right`}>Vencido hoje</th>
+                <th className={`${th} text-right`}>Pago depois</th>
+                <th className={th} aria-label="Ações" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {notificados.map((n) => (
+                <tr key={n.id}>
+                  <td className={td}>
+                    <button type="button" onClick={() => onAbrir(n.code)} className="text-left font-semibold text-[#000638] hover:underline">
+                      {n.nome}
+                    </button>
+                    <span className="block text-[11px] text-gray-500">
+                      {n.code}
+                      {n.cidade ? ` · ${n.cidade}` : ''}
+                    </span>
+                  </td>
+                  <td className={td}>
+                    {fmtData(n.notificadoEm)}
+                    {n.status === 'confirmar' && <span className="ml-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-700 ring-1 ring-amber-200">a confirmar</span>}
+                  </td>
+                  <td className={`${td} text-right tabular-nums`}>
+                    {n.vencidoHoje ? (
+                      <>
+                        <b>{fmtBRL(n.vencidoHoje)}</b>
+                        <span className="block text-[11px] text-gray-500">{n.dias} dias</span>
+                      </>
+                    ) : (
+                      <span className="font-semibold text-emerald-700">nada vencido</span>
+                    )}
+                  </td>
+                  <td className={`${td} text-right tabular-nums ${n.pagoDepois ? 'font-bold text-emerald-700' : 'text-gray-400'}`}>{fmtBRL(n.pagoDepois)}</td>
+                  <td className={`${td} text-right`}>
+                    <div className="flex justify-end gap-1.5">
+                      {n.status === 'confirmar' && (
+                        <>
+                          <button type="button" disabled={!!ocupado} onClick={() => enviada(n)} className={azul}>
+                            <Check size={13} weight="bold" /> Foi notificado
+                          </button>
+                          <button type="button" disabled={!!ocupado} onClick={() => retirar(n)} className={claro}>
+                            Não foi
+                          </button>
+                        </>
+                      )}
+                      {n.pdfUrl && (
+                        <a href={n.pdfUrl} target="_blank" rel="noreferrer" className={claro}>
+                          <FilePdf size={13} /> PDF
+                        </a>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {recorte && (
+        <Recorte
+          arquivo={recorte.arquivo}
+          nome={recorte.n.nome}
+          onFechar={() => setRecorte(null)}
+          onPronto={async (imagem) => {
+            await apiJson(`${API}/${recorte.n.id}/print`, { method: 'PUT', body: { imagem } });
+            setRecorte(null);
+            await carregar();
+          }}
+        />
+      )}
+    </div>
+  );
+}
