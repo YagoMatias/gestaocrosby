@@ -19,12 +19,10 @@
 //     assinar, igual à do Dryland)
 //   • PEÇA EM FALTA: o pedido tem 6 peças, só existem 5 e o cliente ficou com
 //     o crédito → marca "o cliente ficou com crédito": a peça fica fora da nota,
-//     o valor dela vira SALDO BÔNUS do cliente no HeadCoach (a API do TOTVS não
-//     inclui adiantamento) e abre chamado para o Financeiro no Dryland
-//     (services/faturamentoCredito.js)
-//   • SALDO BÔNUS: forma de pagamento que gasta esse crédito em outro
-//     faturamento (services/saldoBonus.js); no TOTVS o valor é recebido na forma
-//     do pagamento que gerou o crédito
+//     o valor dela vira CREDEV do cliente (parte paga em CREDEV) ou ADIANTAMENTO
+//     (outras formas) no HeadCoach, empresa 99, e abre chamado para o Financeiro
+//     no Dryland (services/faturamentoCredito.js). Saldo bônus não existe mais
+//     (Yago, 23/12/2026).
 // Backend: /api/faturamento-expedicao (services/faturamentoExpedicao.js).
 import { useAbaAtiva, useAoAtivarAba } from '../components/AppTabs/TabContext';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -153,8 +151,8 @@ const FORMAS = {
   credito_loja: 'Credev',
   adiantamento: 'Adiantamento',
   dinheiro: 'Dinheiro',
-  // crédito do cliente guardado no HeadCoach (peça em falta de outro faturamento)
-  saldo_bonus: 'Saldo bônus',
+  // só para mostrar vendas antigas: saldo bônus não existe mais (Yago, 23/12/2026)
+  saldo_bonus: 'Saldo bônus (antigo)',
 };
 
 const CANAIS = { varejo: 'Varejo', revenda: 'Revenda', mtm: 'Multimarcas', franquias: 'Franquias', bonificacao: 'Bonificação' };
@@ -1152,7 +1150,7 @@ function DetalheTransacao({ id, onReprocessar, reprocessando }) {
       ? [
           {
             nome: 'Crédito',
-            texto: `${fmtBRL(credito.valor)} · ${credito.status === 'gerado' ? `saldo bônus${credito.chamado?.numero ? ` · chamado #${credito.chamado.numero}` : ''}` : credito.status === 'erro' ? 'incompleto' : 'a gerar'}`,
+            texto: `${fmtBRL(credito.valor)} · ${credito.status === 'gerado' ? `${tipoDoCredito(credito)}${credito.chamado?.numero ? ` · chamado #${credito.chamado.numero}` : ''}` : credito.status === 'erro' ? 'incompleto' : 'a gerar'}`,
             tom: credito.status === 'erro' ? 'ruim' : credito.status === 'gerado' ? 'ok' : 'falta',
           },
         ]
@@ -1815,12 +1813,19 @@ function pecasEmFalta(conf) {
   return { pecas, valor: round2(pecas.reduce((t, x) => t + x.valor, 0)) };
 }
 const CREDITO_STATUS = {
-  pendente: { label: 'saldo bônus a gerar', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
-  gerado: { label: 'saldo bônus gerado', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
+  pendente: { label: 'crédito a gerar', cls: 'bg-amber-50 text-amber-800 ring-amber-200' },
+  gerado: { label: 'crédito gerado', cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
   erro: { label: 'crédito incompleto', cls: 'bg-rose-50 text-rose-700 ring-rose-200' },
 };
 // formas que o cliente pagou de fato: só elas geram crédito de peça em falta
-const FORMAS_QUE_GERAM_CREDITO = ['pix', 'credito', 'debito', 'dinheiro'];
+const FORMAS_QUE_GERAM_CREDITO = ['pix', 'credito', 'debito', 'dinheiro', 'credito_loja', 'adiantamento'];
+// CREDEV na parte paga em CREDEV, adiantamento no resto (Yago, 23/12/2026); vendas antigas: saldo bônus
+const tipoDoCredito = (c) => {
+  if (c?.bonus?.id && !c?.saldo) return 'saldo bônus (antigo)';
+  const d = c?.saldo || c?.divisao;
+  if (!d) return 'crédito';
+  return d.credev > 0 && d.adiantamento > 0 ? 'CREDEV + adiantamento' : d.credev > 0 ? 'CREDEV' : 'adiantamento';
+};
 
 function BlocoCredito({ v, credito, nota, onAcao, busy }) {
   const st = CREDITO_STATUS[credito.status] || CREDITO_STATUS.pendente;
@@ -1835,7 +1840,7 @@ function BlocoCredito({ v, credito, nota, onAcao, busy }) {
       </p>
       <p className="text-lg font-bold leading-tight tabular-nums text-[#000638]">
         {fmtBRL(credito.valor)}
-        <span className="text-xs font-semibold text-gray-400"> · saldo bônus do cliente {v?.cliente_code}</span>
+        <span className="text-xs font-semibold text-gray-400"> · {tipoDoCredito(credito)} do cliente {v?.cliente_code}</span>
       </p>
       <ul className="mt-1 space-y-0.5 text-[11px] text-gray-600">
         {(credito.pecas || []).map((x) => (
@@ -1850,7 +1855,12 @@ function BlocoCredito({ v, credito, nota, onAcao, busy }) {
           {credito.chamado.abertoEm ? ` · aberto em ${fmtDataHora(credito.chamado.abertoEm)}` : ''}
         </p>
       )}
-      {credito.bonus?.id && <p className="mt-1 text-[11px] text-emerald-700">Saldo bônus lançado para o cliente: pode ser usado como pagamento em outro faturamento.</p>}
+      {credito.saldo && (
+        <p className="mt-1 text-[11px] text-emerald-700">
+          Lançado no saldo do cliente (empresa {credito.saldo.empresa || 99}): {[credito.saldo.credev > 0 ? `CREDEV ${fmtBRL(credito.saldo.credev)}` : null, credito.saldo.adiantamento > 0 ? `adiantamento ${fmtBRL(credito.saldo.adiantamento)}` : null].filter(Boolean).join(' + ')}.
+        </p>
+      )}
+      {credito.bonus?.id && !credito.saldo && <p className="mt-1 text-[11px] text-emerald-700">Lançado como saldo bônus (regra antiga, até 22/12/2026).</p>}
       {credito.erro && <p className="mt-1 text-[11px] text-rose-600">{credito.erro}</p>}
       {!feito &&
         (pronto ? (
@@ -2358,20 +2368,6 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
       .then((r) => r.json())
       .then((j) => vivo && setSaldos(j?.success ? j.data : { erro: j?.message || 'não consegui consultar' }))
       .catch((e) => vivo && setSaldos({ erro: e.message }));
-    return () => {
-      vivo = false;
-    };
-  }, [customer?.code]);
-  // Saldo bônus do cliente no HeadCoach (crédito de peça em falta de outro faturamento)
-  const [bonus, setBonus] = useState(null);
-  useEffect(() => {
-    setBonus(null);
-    if (!customer?.code) return undefined;
-    let vivo = true;
-    fetch(`${API}/saldo-bonus/${customer.code}`)
-      .then((r) => r.json())
-      .then((j) => vivo && setBonus(j?.success ? j.data : { erro: j?.message || 'não consegui consultar', total: 0 }))
-      .catch((e) => vivo && setBonus({ erro: e.message, total: 0 }));
     return () => {
       vivo = false;
     };
@@ -3000,7 +2996,7 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
   if (creditoAtivo && pagamentos.some((p) => p.forma === 'boleto'))
     pendencias.push('Crédito de peça em falta só vale para pedido já pago: com boleto, basta faturar o valor das peças que existem.');
   else if (creditoAtivo && !pagamentos.some((p) => FORMAS_QUE_GERAM_CREDITO.includes(p.forma) && Number(p.valor) > 0))
-    pendencias.push('Crédito de peça em falta só vale quando o pedido foi pago em Pix, cartão ou dinheiro.');
+    pendencias.push('Crédito de peça em falta só vale para pedido já pago.');
   if (!customer) pendencias.push('Escolha o cliente.');
   else if (clientePedido && String(customer.code) !== String(clientePedido) && !trocaCliente)
     pendencias.push(`O pedido é do cliente ${clientePedido}: trocar o cliente pede a senha de owner, admin ou financeiro.`);
@@ -3043,13 +3039,6 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
     else if (saldos.erro) pendencias.push(`Não consegui consultar o saldo de ${FORMAS[forma]} do cliente (${saldos.erro}).`);
     else if (uso > (saldoInfo(forma)?.total || 0) + 0.005)
       pendencias.push(`${FORMAS[forma]} usado (${fmtBRL(uso)}) é maior que o saldo do cliente na empresa ${EMPRESA} (${fmtBRL(saldoInfo(forma)?.total || 0)}).`);
-  }
-  // saldo bônus: não pode usar mais do que o cliente tem no HeadCoach
-  const usoBonus = usoSaldo('saldo_bonus');
-  if (usoBonus > 0) {
-    if (!bonus) pendencias.push('Aguarde a consulta do saldo bônus do cliente.');
-    else if (bonus.erro) pendencias.push(`Não consegui consultar o saldo bônus do cliente (${bonus.erro}).`);
-    else if (usoBonus > (bonus.total || 0) + 0.005) pendencias.push(`Saldo bônus usado (${fmtBRL(usoBonus)}) é maior que o saldo do cliente (${fmtBRL(bonus.total || 0)}).`);
   }
   if (!bonificacao && pBoleto && parcelasBoleto.some((_, i) => !/^\d{4}-\d{2}-\d{2}$/.test(vencimentos[i] || ''))) pendencias.push('Informe o vencimento de cada parcela do boleto.');
   // cliente fora da lista de Limite de Clientes não fatura em boleto (o servidor recusa também)
@@ -3191,10 +3180,11 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
     if (!resultado?.vendaId) return;
     setPosting(true);
     try {
+      // vai junto o vencimento do boleto como está na tela (mudado depois de uma rejeição)
       const r = await fetch(`${API}/vendas/${resultado.vendaId}/reprocessar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify(!bonificacao && pBoleto ? { vencimentos: parcelasBoleto.map((_, i) => vencimentos[i]) } : {}),
       });
       const j = await r.json();
       if (j.success) setResultado(j.data);
@@ -3204,7 +3194,7 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
     } finally {
       setPosting(false);
     }
-  }, [resultado, showToast]);
+  }, [resultado, showToast, bonificacao, pBoleto, parcelasBoleto, vencimentos]);
 
   // FATURAR: só com o caixa do HeadCoach aberto (confere na hora; fechado → modal para abrir)
   const pedirFaturamento = async () => {
@@ -3968,40 +3958,6 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
                       )}
                     </p>
                   </div>
-                  {customer && Number(bonus?.total) > 0 && (
-                    <div className="mb-2 rounded-lg bg-emerald-50 px-2 py-1.5 text-[11px] text-emerald-900 ring-1 ring-emerald-200">
-                      <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <span className="inline-flex items-center gap-1 font-bold">
-                          <Wallet size={13} weight="bold" /> Saldo bônus do cliente (HeadCoach)
-                        </span>
-                        <b className="tabular-nums">{fmtBRL(bonus.total)}</b>
-                        {(() => {
-                          const livre = round2(bonus.total - pagamentos.filter((x) => x.forma === 'saldo_bonus').reduce((t, x) => t + Number(x.valor || 0), 0));
-                          const faltaPagar = round2(totalNota - round2(pagamentos.filter((x) => !x.auto).reduce((t, x) => t + Number(x.valor || 0), 0)));
-                          return (
-                            livre > 0.005 &&
-                            faltaPagar > 0.005 &&
-                            !resultado && (
-                              <button
-                                onClick={() =>
-                                  setPagamentos((ps) => [...ps, { forma: 'saldo_bonus', valor: round2(Math.min(livre, faltaPagar)), parcelas: 1, nsu: '', autorizacao: '', bandeira: '', auto: ps.length === 0 }])
-                                }
-                                className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700"
-                              >
-                                usar
-                              </button>
-                            )
-                          );
-                        })()}
-                        <span className="text-emerald-800">
-                          {(bonus.creditos || [])
-                            .filter((c) => c.disponivel > 0)
-                            .map((c) => `${fmtBRL(c.disponivel)} do pedido ${c.numero_site || `venda ${c.venda_id}`}`)
-                            .join(' · ')}
-                        </span>
-                      </p>
-                    </div>
-                  )}
                   <div className="space-y-2">
                     {pagamentos.map((p, i) => (
                       <div key={i} className="rounded-lg bg-gray-50 p-2 ring-1 ring-gray-200">
@@ -4009,7 +3965,7 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
                           <div>
                             <label className={labelCls}>Forma</label>
                             <select value={p.forma} onChange={(e) => setPag(i, { forma: e.target.value, parcelas: 1 })} className={inputCls}>
-                              {Object.entries(FORMAS).map(([k, v]) => (
+                              {Object.entries(FORMAS).filter(([k]) => k !== 'saldo_bonus' || p.forma === 'saldo_bonus').map(([k, v]) => (
                                 <option key={k} value={k}>
                                   {v}
                                 </option>
@@ -4042,18 +3998,6 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
                                   <span className={passou ? 'font-semibold text-rose-600' : 'text-gray-600'}>
                                     Saldo de {FORMAS[p.forma]} na empresa {EMPRESA}: <b className="tabular-nums">{si ? fmtBRL(si.total) : '…'}</b>
                                     {passou ? ' — o valor usado passa do saldo.' : ' — o valor usado é consumido do saldo do cliente.'}
-                                  </span>
-                                </div>
-                              );
-                            })()}
-                          {p.forma === 'saldo_bonus' &&
-                            (() => {
-                              const passou = bonus && !bonus.erro && round2(pagamentos.filter((x) => x.forma === 'saldo_bonus').reduce((t, x) => t + Number(x.valor || 0), 0)) > (bonus.total || 0) + 0.005;
-                              return (
-                                <div className="flex flex-col justify-end text-[11px] sm:col-span-2">
-                                  <span className={passou ? 'font-semibold text-rose-600' : 'text-gray-600'}>
-                                    Saldo bônus do cliente no HeadCoach: <b className="tabular-nums">{bonus ? fmtBRL(bonus.total || 0) : '…'}</b>
-                                    {passou ? ' — o valor usado passa do saldo.' : ' — crédito de peça em falta de outro pedido; o valor usado sai do saldo.'}
                                   </span>
                                 </div>
                               );
@@ -4546,7 +4490,7 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
                           Peça em falta: o cliente ficou com crédito de {fmtBRL(falta.valor)}
                         </b>
                         <span className="block">
-                          {conf.faltando} peça{conf.faltando === 1 ? '' : 's'} fora da nota. Ao faturar, o valor vira saldo bônus do cliente (para usar em outro faturamento) e abre um chamado para o Financeiro no Dryland.
+                          {conf.faltando} peça{conf.faltando === 1 ? '' : 's'} fora da nota. Ao faturar, o valor vira CREDEV do cliente (se o pedido foi pago em CREDEV) ou adiantamento (outras formas), e abre um chamado para o Financeiro no Dryland.
                         </span>
                         {gerarCredito && (
                           <span className="mt-0.5 block font-semibold tabular-nums">
@@ -4607,12 +4551,12 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
                       {Number(resultado.credito?.valor) > 0 && (
                         <div className="rounded-lg bg-sky-50 p-2 ring-1 ring-sky-200">
                           <p className="inline-flex items-center gap-1 font-bold text-sky-900">
-                            <Wallet size={14} weight="fill" /> Saldo bônus de {fmtBRL(resultado.credito.valor)} para o cliente
+                            <Wallet size={14} weight="fill" /> Crédito de {fmtBRL(resultado.credito.valor)} ({tipoDoCredito(resultado.credito)}) para o cliente
                           </p>
                           <p className="text-[11px] text-gray-700">
                             {resultado.credito.aguardandoTotvs
                               ? 'Sai quando o contas a receber for gerado (Tentar de novo).'
-                              : 'Peça em falta: o valor virou saldo bônus do cliente e o chamado para o Financeiro está sendo aberto no Dryland. Acompanhe na aba Transações.'}
+                              : 'Peça em falta: o valor virou crédito do cliente (CREDEV ou adiantamento) e o chamado para o Financeiro está sendo aberto no Dryland. Acompanhe na aba Transações.'}
                           </p>
                         </div>
                       )}
@@ -4792,12 +4736,12 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
                 {Number(resultado.credito?.valor) > 0 && (
                   <div className="rounded-xl bg-sky-50 p-3 ring-1 ring-sky-200">
                     <p className="flex items-center gap-1.5 text-sm font-bold text-sky-900">
-                      <Wallet size={18} weight="fill" /> Saldo bônus de {fmtBRL(resultado.credito.valor)} para o cliente
+                      <Wallet size={18} weight="fill" /> Crédito de {fmtBRL(resultado.credito.valor)} ({tipoDoCredito(resultado.credito)}) para o cliente
                     </p>
                     <p className="mt-1 text-xs text-gray-700">
                       {resultado.credito.aguardandoTotvs
                         ? 'O crédito e o chamado saem quando o contas a receber for gerado (Tentar de novo).'
-                        : 'Peça em falta: o valor virou saldo bônus do cliente e o chamado para o Financeiro está sendo aberto no Dryland. Acompanhe na aba Transações.'}
+                        : 'Peça em falta: o valor virou crédito do cliente (CREDEV ou adiantamento) e o chamado para o Financeiro está sendo aberto no Dryland. Acompanhe na aba Transações.'}
                     </p>
                   </div>
                 )}
@@ -4899,7 +4843,7 @@ const FaturamentoPedido = ({ origem = 'pedidos' }) => {
                   <div className="mt-2 rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900 ring-1 ring-sky-200">
                     <p className="flex items-center justify-between gap-2 font-bold">
                       <span className="inline-flex items-center gap-1">
-                        <Wallet size={14} weight="fill" /> Saldo bônus para o cliente
+                        <Wallet size={14} weight="fill" /> Crédito para o cliente (CREDEV ou adiantamento)
                       </span>
                       <span className="tabular-nums">{fmtBRL(falta.valor)}</span>
                     </p>
