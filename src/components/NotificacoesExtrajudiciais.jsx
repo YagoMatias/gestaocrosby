@@ -6,9 +6,10 @@
 // API: /api/hc/esteira-cobranca/notificacoes
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Scales, Spinner, WhatsappLogo, FilePdf, Check, X, Camera, ImagesSquare, ArrowsClockwise, Plus, PaperPlaneTilt } from '@phosphor-icons/react';
+import { Scales, Spinner, WhatsappLogo, FilePdf, Check, X, Camera, ImagesSquare, ArrowsClockwise, Plus, PaperPlaneTilt, DownloadSimple } from '@phosphor-icons/react';
 import { apiJson } from '../utils/apiAuth';
-import { gerarPdfNotificacao, WHATSAPP_ACORDO } from '../utils/notificacaoExtrajudicialPdf';
+import { gerarPdfNotificacao } from '../utils/notificacaoExtrajudicialPdf';
+import { mensagemNotificacao, nomeDoPdf } from '../utils/mensagemNotificacao';
 
 const API = '/api/hc/esteira-cobranca/notificacoes';
 const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -33,10 +34,15 @@ const carregarImg = (src, cors = false) =>
     i.src = src;
   });
 
-const mensagem = (n, valor, url, reneg = false) =>
-  reneg
-    ? `⚖️ *NOTIFICAÇÃO EXTRAJUDICIAL*\n\nPrezado(a) representante legal de *${n.nome}*,\n\nPelo presente, fica V.Sa. formalmente NOTIFICADO(A) do *não cumprimento da renegociação* firmada com a empresa CROSBY CR VESTUÁRIO LTDA, com parcelas vencidas e não pagas no valor de *${fmtBRL(valor)}*.\n\nConcedemos o prazo improrrogável de *72 (setenta e duas) horas* para o pagamento das parcelas vencidas. Sem o pagamento, a *renegociação será cancelada* e o débito será cobrado por inteiro, com as medidas judiciais cabíveis.\n\n📎 Notificação completa:\n${url}\n\nPara acordo: ${WHATSAPP_ACORDO}`
-    : `⚖️ *NOTIFICAÇÃO EXTRAJUDICIAL*\n\nPrezado(a) representante legal de *${n.nome}*,\n\nPelo presente, fica V.Sa. formalmente NOTIFICADO(A) acerca da existência de débito vencido e não quitado no valor de *${fmtBRL(valor)}*, decorrente de operações comerciais realizadas com a empresa CROSBY CR VESTUÁRIO LTDA.\n\nConcedemos o prazo improrrogável de *72 (setenta e duas) horas* para a quitação integral, sob pena de adoção das medidas judiciais cabíveis.\n\n📎 Notificação completa:\n${url}\n\nPara acordo: ${WHATSAPP_ACORDO}`;
+// "renegociação não cumprida" marcada em cada cliente (guardada neste navegador)
+const CHAVE_RENEG = 'notificacoes-renegociacao';
+const lerReneg = () => {
+  try {
+    return JSON.parse(localStorage.getItem(CHAVE_RENEG)) || {};
+  } catch {
+    return {};
+  }
+};
 
 // Recorte: arrasta em cima do print para escolher o pedaço que fica
 function Recorte({ arquivo, nome, onFechar, onPronto }) {
@@ -181,9 +187,9 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
   const [marcados, setMarcados] = useState(new Set());
   const [todas, setTodas] = useState(false);
   const [recorte, setRecorte] = useState(null);
-  const [links, setLinks] = useState({}); // id → { url, valor } do PDF gerado agora
   const [filtro, setFiltro] = useState('todos');
-  const [reneg, setReneg] = useState({}); // id → a carta é por renegociação não cumprida
+  const [reneg, setReneg] = useState(lerReneg); // id → a carta é por renegociação não cumprida
+  const [refazer, setRefazer] = useState({}); // id → mudou o tipo da carta depois do PDF
 
   const carregar = useCallback(async () => {
     try {
@@ -226,9 +232,26 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
     fazer(`pdf${n.id}`, async () => {
       const { data } = await apiJson(`${API}/${n.id}/dados`);
       const doc = await gerarPdfNotificacao(data, { renegociacao: !!reneg[n.id] });
-      const r = await apiJson(`${API}/${n.id}/pdf`, { method: 'POST', body: { pdf: doc.output('datauristring').split(',').pop() } });
-      setLinks((l) => ({ ...l, [n.id]: { ...r.data, reneg: !!reneg[n.id] } }));
+      await apiJson(`${API}/${n.id}/pdf`, { method: 'POST', body: { pdf: doc.output('datauristring').split(',').pop() } });
+      doc.save(nomeDoPdf(n));
+      setRefazer(({ [n.id]: _, ...resto }) => resto);
     });
+  const baixarPdf = (n) =>
+    fazer(
+      `bx${n.id}`,
+      async () => {
+        const res = await fetch(n.pdfUrl);
+        if (!res.ok) throw new Error('Não consegui baixar o PDF. Atualize a página e tente de novo.');
+        baixar(await res.blob(), nomeDoPdf(n));
+      },
+      false,
+    );
+  const marcarReneg = (n, v) => {
+    const novo = { ...reneg, [n.id]: v };
+    setReneg(novo);
+    localStorage.setItem(CHAVE_RENEG, JSON.stringify(novo));
+    if (n.temPdf) setRefazer((x) => ({ ...x, [n.id]: true })); // o PDF já gerado é do outro texto
+  };
   const enviada = (n) => fazer(`env${n.id}`, () => apiJson(`${API}/${n.id}/enviada`, { method: 'POST' }));
   const retirar = (n) => fazer(`ret${n.id}`, () => apiJson(`${API}/${n.id}`, { method: 'DELETE' }));
   const baixarPrints = () => fazer('imagem', async () => baixar(await montarImagem(d.fila.filter((i) => i.printUrl)), `ligacoes-cobranca-${d.hoje}.jpg`), false);
@@ -267,7 +290,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
       <section className={`${card} p-3`} data-fila>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <p className="text-sm font-bold text-[#000638]">Fila de notificação</p>
-          <p className="text-xs text-gray-500">Ligue, guarde o print, gere o PDF, envie e marque como enviada.</p>
+          <p className="text-xs text-gray-500">Ligue, guarde o print, baixe o PDF, abra a mensagem, anexe o PDF, envie e marque como enviada.</p>
           <div className="flex flex-wrap gap-1.5 sm:ml-auto">
             <button type="button" disabled={!!ocupado} onClick={() => fazer('atualizar', async () => {})} className={claro}>
               <ArrowsClockwise size={14} className={ocupado === 'atualizar' ? 'animate-spin' : ''} /> Atualizar
@@ -280,7 +303,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
         {!d.fila.length && <p className="py-4 text-center text-sm text-gray-400">Fila vazia. Escolha os clientes na lista abaixo.</p>}
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
           {d.fila.map((n, i) => {
-            const link = links[n.id];
+            const pronto = n.temPdf && !refazer[n.id];
             return (
               <div key={n.id} className="flex min-w-0 gap-3 rounded-lg border border-gray-200 p-2.5" data-item-fila={n.code}>
                 <label className="flex h-24 w-16 shrink-0 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-gray-300 bg-gray-50 text-center text-[10px] text-gray-500 hover:border-[#000638]" title={n.printUrl ? 'Trocar o print' : 'Escolher o print da ligação'}>
@@ -322,11 +345,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                     <input
                       type="checkbox"
                       checked={!!reneg[n.id]}
-                      onChange={(e) => {
-                        const v = e.target.checked;
-                        setReneg((x) => ({ ...x, [n.id]: v }));
-                        setLinks(({ [n.id]: _, ...resto }) => resto); // o PDF já gerado era do outro texto
-                      }}
+                      onChange={(e) => marcarReneg(n, e.target.checked)}
                     />
                     Renegociação não cumprida
                   </label>
@@ -336,20 +355,20 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                         <WhatsappLogo size={14} weight="fill" className="text-emerald-600" /> Ligar
                       </a>
                     )}
-                    <button type="button" disabled={!!ocupado} onClick={() => gerarPdf(n)} className={n.temPdf ? claro : azul}>
-                      {ocupado === `pdf${n.id}` ? <Spinner size={14} className="animate-spin" /> : <FilePdf size={14} />} {n.temPdf ? 'Gerar de novo' : 'Gerar PDF'}
+                    <button type="button" disabled={!!ocupado} onClick={() => gerarPdf(n)} className={pronto ? claro : azul}>
+                      {ocupado === `pdf${n.id}` ? <Spinner size={14} className="animate-spin" /> : <FilePdf size={14} />} {n.temPdf ? 'Gerar de novo' : 'Gerar e baixar PDF'}
                     </button>
-                    {n.pdfUrl && (
-                      <a href={n.pdfUrl} target="_blank" rel="noreferrer" className={claro}>
-                        Ver PDF
+                    {pronto && n.pdfUrl && (
+                      <button type="button" disabled={!!ocupado} onClick={() => baixarPdf(n)} className={claro}>
+                        {ocupado === `bx${n.id}` ? <Spinner size={14} className="animate-spin" /> : <DownloadSimple size={14} />} Baixar PDF
+                      </button>
+                    )}
+                    {pronto && n.whatsapp && (
+                      <a href={`https://api.whatsapp.com/send?phone=${n.whatsapp}&text=${encodeURIComponent(mensagemNotificacao(n, { renegociacao: !!reneg[n.id] }))}`} target="_blank" rel="noreferrer" title="Abre a conversa com a mensagem pronta. Anexe o PDF antes de enviar." className={verde}>
+                        <PaperPlaneTilt size={14} /> Abrir mensagem
                       </a>
                     )}
-                    {link && n.whatsapp && (
-                      <a href={`https://wa.me/${n.whatsapp}?text=${encodeURIComponent(mensagem(n, link.valor, link.url, link.reneg))}`} target="_blank" rel="noreferrer" className={verde}>
-                        <PaperPlaneTilt size={14} /> Enviar
-                      </a>
-                    )}
-                    {n.temPdf && (
+                    {pronto && (
                       <button type="button" disabled={!!ocupado} onClick={() => enviada(n)} className={claro}>
                         <Check size={14} weight="bold" /> Marcar enviada
                       </button>
