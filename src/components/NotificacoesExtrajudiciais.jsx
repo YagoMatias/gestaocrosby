@@ -1,7 +1,7 @@
 // ============================================================================
 // ESTEIRA DE COBRANÇA › NOTIFICAÇÕES EXTRAJUDICIAIS (Yago, 29/12/2026)
 // 1) sugestão de quem notificar (com pontos) → 2) fila do dia: ligar, guardar o print
-// cortado, gerar o PDF, mandar pelo WhatsApp e marcar como enviada → 3) já notificados.
+// cortado, gerar o PDF, mandar pelo WhatsApp e marcar Notificado (grava dia e hora) → 3) já notificados.
 // A imagem com os prints da fila é montada no navegador.
 // API: /api/hc/esteira-cobranca/notificacoes
 // ============================================================================
@@ -15,6 +15,7 @@ const API = '/api/hc/esteira-cobranca/notificacoes';
 const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtData = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Recife' }) : '—');
 const fmtHora = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Recife', dateStyle: 'short', timeStyle: 'short' }) : '—');
+const dataBr = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—');
 const fone = (n) => String(n || '').replace(/^55(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
 const card = 'rounded-xl border border-gray-200 bg-white shadow-sm';
 const btn = 'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-bold disabled:opacity-40';
@@ -34,7 +35,7 @@ const carregarImg = (src, cors = false) =>
     i.src = src;
   });
 
-// "renegociação não cumprida" marcada em cada cliente (guardada neste navegador)
+// tipo da carta trocado à mão (guardado neste navegador); sem troca, vale o que o servidor detectou
 const CHAVE_RENEG = 'notificacoes-renegociacao';
 const lerReneg = () => {
   try {
@@ -188,7 +189,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
   const [todas, setTodas] = useState(false);
   const [recorte, setRecorte] = useState(null);
   const [filtro, setFiltro] = useState('todos');
-  const [reneg, setReneg] = useState(lerReneg); // id → a carta é por renegociação não cumprida
+  const [reneg, setReneg] = useState(lerReneg); // id → true/false quando trocado à mão
   const [refazer, setRefazer] = useState({}); // id → mudou o tipo da carta depois do PDF
   const [copiada, setCopiada] = useState(null); // id da última mensagem copiada
 
@@ -210,6 +211,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
     });
   }, [carregar]);
 
+  const ehReneg = (n) => reneg[n.id] ?? !!n.cartaRenegociacao;
   const fazer = async (chave, fn, recarregar = true) => {
     setOcupado(chave);
     setErro('');
@@ -232,7 +234,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
   const gerarPdf = (n) =>
     fazer(`pdf${n.id}`, async () => {
       const { data } = await apiJson(`${API}/${n.id}/dados`);
-      const doc = await gerarPdfNotificacao(data, { renegociacao: !!reneg[n.id] });
+      const doc = await gerarPdfNotificacao(data, { renegociacao: ehReneg(n) });
       await apiJson(`${API}/${n.id}/pdf`, { method: 'POST', body: { pdf: doc.output('datauristring').split(',').pop() } });
       doc.save(nomeDoPdf(n));
       setRefazer(({ [n.id]: _, ...resto }) => resto);
@@ -253,7 +255,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
     localStorage.setItem(CHAVE_RENEG, JSON.stringify(novo));
     if (n.temPdf) setRefazer((x) => ({ ...x, [n.id]: true })); // o PDF já gerado é do outro texto
   };
-  const textoDe = (n) => mensagemNotificacao(n, { renegociacao: !!reneg[n.id] });
+  const textoDe = (n) => mensagemNotificacao(n, { renegociacao: ehReneg(n) });
   // o WhatsApp mantém o rascunho que já estava na conversa em vez do texto novo: com a mensagem
   // copiada, é só apagar o rascunho e colar (Yago, 29/12/2026)
   const copiar = async (n) => {
@@ -266,11 +268,11 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
       setErro('O navegador não deixou copiar a mensagem. Clique em "Copiar texto" e tente de novo.');
     }
   };
-  const enviada = (n) => fazer(`env${n.id}`, () => apiJson(`${API}/${n.id}/enviada`, { method: 'POST' }));
+  const enviada = (n, sim = true) => fazer(`env${n.id}`, () => apiJson(`${API}/${n.id}/enviada`, { method: sim ? 'POST' : 'DELETE' }));
   const retirar = (n) => fazer(`ret${n.id}`, () => apiJson(`${API}/${n.id}`, { method: 'DELETE' }));
   const baixarPrints = () => fazer('imagem', async () => baixar(await montarImagem(d.fila.filter((i) => i.printUrl)), `ligacoes-cobranca-${d.hoje}.jpg`), false);
 
-  const notificados = useMemo(() => (d?.notificados || []).filter((n) => filtro === 'todos' || n.status === filtro), [d, filtro]);
+  const notificados = useMemo(() => (filtro === 'ocultos' ? d?.ocultos || [] : (d?.notificados || []).filter((n) => filtro === 'todos' || n.status === filtro)), [d, filtro]);
   if (!d)
     return erro ? (
       <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{erro}</div>
@@ -288,7 +290,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {[
           ['Na fila', t.fila, `${t.comPrint} com print da ligação`],
-          ['Já notificados', t.notificados, t.confirmar ? `mais ${t.confirmar} a confirmar` : 'nenhum a confirmar'],
+          ['Já notificados', t.notificados, `${t.notificadosHoje} hoje${t.confirmar ? ` · mais ${t.confirmar} a confirmar` : ''}`],
           ['Vencido dos notificados', fmtBRL(t.vencidoNotificados), 'sem juros e multa'],
           ['Pago depois da notificação', fmtBRL(t.pagoDepois), 'boletos que já estavam vencidos'],
         ].map(([a, b, c]) => (
@@ -304,7 +306,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
       <section className={`${card} p-3`} data-fila>
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <p className="text-sm font-bold text-[#000638]">Fila de notificação</p>
-          <p className="text-xs text-gray-500">Ligue, guarde o print, baixe o PDF, abra a mensagem, anexe o PDF, envie e marque como enviada.</p>
+          <p className="text-xs text-gray-500">Ligue, guarde o print, baixe o PDF, abra a mensagem, anexe o PDF, envie e marque Notificado.</p>
           <div className="flex flex-wrap gap-1.5 sm:ml-auto">
             <button type="button" disabled={!!ocupado} onClick={() => fazer('atualizar', async () => {})} className={claro}>
               <ArrowsClockwise size={14} className={ocupado === 'atualizar' ? 'animate-spin' : ''} /> Atualizar
@@ -317,9 +319,10 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
         {!d.fila.length && <p className="py-4 text-center text-sm text-gray-400">Fila vazia. Escolha os clientes na lista abaixo.</p>}
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
           {d.fila.map((n, i) => {
-            const pronto = n.temPdf && !refazer[n.id];
+            const feito = n.status === 'notificado';
+            const pronto = !feito && n.temPdf && !refazer[n.id];
             return (
-              <div key={n.id} className="flex min-w-0 gap-3 rounded-lg border border-gray-200 p-2.5" data-item-fila={n.code}>
+              <div key={n.id} className={`flex min-w-0 gap-3 rounded-lg border p-2.5 ${feito ? 'border-emerald-300 bg-emerald-50/50' : 'border-gray-200'}`} data-item-fila={n.code}>
                 <label className="flex h-24 w-16 shrink-0 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-md border border-dashed border-gray-300 bg-gray-50 text-center text-[10px] text-gray-500 hover:border-[#000638]" title={n.printUrl ? 'Trocar o print' : 'Escolher o print da ligação'}>
                   {n.printUrl ? (
                     <img src={n.printUrl} alt={`Print da ligação para ${n.nome}`} className="h-full w-full object-cover" />
@@ -344,9 +347,11 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                     <button type="button" onClick={() => onAbrir(n.code)} className="min-w-0 truncate text-left text-sm font-bold text-[#000638] hover:underline">
                       {i + 1}. {n.nome}
                     </button>
-                    <button type="button" disabled={!!ocupado} onClick={() => retirar(n)} title="Tirar da fila" aria-label="Tirar da fila" className="shrink-0 text-gray-400 hover:text-rose-600">
-                      <X size={14} weight="bold" />
-                    </button>
+                    {!feito && (
+                      <button type="button" disabled={!!ocupado} onClick={() => retirar(n)} title="Tirar da fila" aria-label="Tirar da fila" className="shrink-0 text-gray-400 hover:text-rose-600">
+                        <X size={14} weight="bold" />
+                      </button>
+                    )}
                   </div>
                   <p className="text-xs text-gray-600">
                     {n.code} · <b>{fmtBRL(n.vencidoHoje)}</b> · {n.dias} dias{n.cidade ? ` · ${n.cidade}` : ''}
@@ -355,25 +360,29 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                     {fone(n.whatsapp) || 'sem telefone'}
                     {n.ligacaoEm ? <span className="ml-1.5 font-semibold text-emerald-700">✓ ligação {fmtHora(n.ligacaoEm)}</span> : n.contatoHoje ? <span className="ml-1.5 font-semibold text-emerald-700">✓ contato hoje, falta o print</span> : null}
                   </p>
-                  <label className="mt-1 flex w-fit cursor-pointer items-center gap-1.5 text-xs text-gray-700" title="A carta e a mensagem falam da renegociação não paga e do cancelamento dela">
-                    <input
-                      type="checkbox"
-                      checked={!!reneg[n.id]}
-                      onChange={(e) => marcarReneg(n, e.target.checked)}
-                      style={{ width: 14, height: 14, flex: "none" }}
-                    />
-                    Renegociação não cumprida
+                  <label className={`mt-1 flex w-fit items-center gap-1.5 text-xs font-semibold ${feito ? 'text-emerald-700' : 'text-gray-700'} ${feito || pronto ? 'cursor-pointer' : 'opacity-60'}`} title={feito ? 'Desmarque se marcou errado (só hoje)' : pronto ? 'Marque quando enviar: grava o dia e a hora' : 'Gere o PDF antes de marcar'}>
+                    <input type="checkbox" checked={feito} disabled={!!ocupado || !(feito || pronto)} onChange={(e) => enviada(n, e.target.checked)} style={{ width: 14, height: 14, margin: 0, flex: 'none' }} />
+                    {feito ? `Notificado em ${fmtHora(n.notificadoEm)}` : 'Notificado'}
+                    {ocupado === `env${n.id}` && <Spinner size={12} className="animate-spin" />}
                   </label>
+                  {!feito && (
+                    <p className="mt-0.5 text-[11px] text-gray-500">
+                      Carta: {ehReneg(n) ? 'renegociação não cumprida' : 'boletos vencidos'} ·{' '}
+                      <button type="button" disabled={!!ocupado} onClick={() => marcarReneg(n, !ehReneg(n))} className="font-semibold text-[#000638] hover:underline">
+                        trocar
+                      </button>
+                    </p>
+                  )}
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {n.whatsapp && (
                       <a href={`https://wa.me/${n.whatsapp}`} target="_blank" rel="noreferrer" className={claro}>
                         <WhatsappLogo size={14} weight="fill" className="text-emerald-600" /> Ligar
                       </a>
                     )}
-                    <button type="button" disabled={!!ocupado} onClick={() => gerarPdf(n)} className={pronto ? claro : azul}>
+                    {!feito && <button type="button" disabled={!!ocupado} onClick={() => gerarPdf(n)} className={pronto ? claro : azul}>
                       {ocupado === `pdf${n.id}` ? <Spinner size={14} className="animate-spin" /> : <FilePdf size={14} />} {n.temPdf ? 'Gerar de novo' : 'Gerar e baixar PDF'}
-                    </button>
-                    {pronto && n.pdfUrl && (
+                    </button>}
+                    {(pronto || feito) && n.pdfUrl && (
                       <button type="button" disabled={!!ocupado} onClick={() => baixarPdf(n)} className={claro}>
                         {ocupado === `bx${n.id}` ? <Spinner size={14} className="animate-spin" /> : <DownloadSimple size={14} />} Baixar PDF
                       </button>
@@ -386,11 +395,6 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                     {pronto && (
                       <button type="button" onClick={() => copiar(n)} className={claro}>
                         <Copy size={14} /> Copiar texto
-                      </button>
-                    )}
-                    {pronto && (
-                      <button type="button" disabled={!!ocupado} onClick={() => enviada(n)} className={claro}>
-                        <Check size={14} weight="bold" /> Marcar enviada
                       </button>
                     )}
                   </div>
@@ -484,15 +488,17 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
           <p className="text-sm font-bold text-[#000638]">Já notificados</p>
           {[
             ['todos', `Todos ${d.notificados.length}`],
-            ['notificado', `Notificados ${t.notificados}`],
+            ['notificado', `Notificados ${d.notificados.filter((n) => n.status === 'notificado').length}`],
             ['confirmar', `A confirmar ${t.confirmar}`],
+            ['ocultos', `Ocultos ${t.ocultos}`],
           ].map(([k, nome]) => (
             <button key={k} type="button" onClick={() => setFiltro(k)} className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ${filtro === k ? 'bg-[#000638] text-white ring-[#000638]' : 'bg-white text-gray-600 ring-gray-300'}`}>
               {nome}
             </button>
           ))}
         </div>
-        {t.confirmar > 0 && <p className="mb-2 text-[11px] text-gray-500">A confirmar: o PDF foi gerado na Recuperação de Crédito, mas o cliente não estava marcado como NEJ lá.</p>}
+        {filtro === 'ocultos' && <p className="mb-2 text-[11px] text-gray-500">Renegociaram e estão em dia. Voltam sozinhos se uma parcela vencer sem pagamento ou se a renegociação for cancelada.</p>}
+        {filtro !== 'ocultos' && t.confirmar > 0 && <p className="mb-2 text-[11px] text-gray-500">A confirmar: o PDF foi gerado na Recuperação de Crédito, mas o cliente não estava marcado como NEJ lá.</p>}
         <div className="max-h-[520px] overflow-auto">
           <table className="w-full min-w-[720px] text-xs">
             <thead className="sticky top-0 border-b border-gray-200 bg-white">
@@ -505,6 +511,13 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
+              {!notificados.length && (
+                <tr>
+                  <td colSpan={5} className="py-4 text-center text-gray-400">
+                    {filtro === 'ocultos' ? 'Nenhum cliente oculto.' : 'Nenhum cliente aqui.'}
+                  </td>
+                </tr>
+              )}
               {notificados.map((n) => (
                 <tr key={n.id}>
                   <td className={td}>
@@ -517,7 +530,13 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                     </span>
                   </td>
                   <td className={td}>
-                    {fmtData(n.notificadoEm)}
+                    {n.origem === 'esteira' && n.notificadoEm ? fmtHora(n.notificadoEm) : n.notificadoEm ? fmtData(n.notificadoEm) : 'não notificado'}
+                    {n.notificadoPor && <span className="block text-[11px] text-gray-500">por {n.notificadoPor}</span>}
+                    {n.oculto && n.acordo && (
+                      <span className="block text-[11px] text-emerald-700">
+                        Renegociou em {dataBr(n.acordo.desde)} · {n.acordo.parcelasPagas}/{n.acordo.parcelas} parcelas pagas · {fmtBRL(n.acordo.emAberto)} a vencer, próxima {dataBr(n.acordo.proximoVencimento)}
+                      </span>
+                    )}
                     {n.status === 'confirmar' && <span className="ml-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-700 ring-1 ring-amber-200">a confirmar</span>}
                   </td>
                   <td className={`${td} text-right tabular-nums`}>
@@ -533,7 +552,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                   <td className={`${td} text-right tabular-nums ${n.pagoDepois ? 'font-bold text-emerald-700' : 'text-gray-400'}`}>{fmtBRL(n.pagoDepois)}</td>
                   <td className={`${td} text-right`}>
                     <div className="flex justify-end gap-1.5">
-                      {n.status === 'confirmar' && (
+                      {n.status === 'confirmar' && !n.oculto && (
                         <>
                           <button type="button" disabled={!!ocupado} onClick={() => enviada(n)} className={azul}>
                             <Check size={13} weight="bold" /> Foi notificado
