@@ -26,8 +26,11 @@ async function imagem(url) {
   });
 }
 
-/** dados = { razao, cpfCnpj, endereco, titulos: [{ fatura, parcela, vencimento, dias, valor }], valor } */
-export async function gerarPdfNotificacao(dados) {
+/**
+ * dados = { razao, cpfCnpj, endereco, titulos: [{ fatura, parcela, vencimento, dias, valor }], valor, acordo?: { data, parcelas, saldo } }
+ * renegociacao = a carta é pelo não cumprimento da renegociação, que será cancelada (Yago, 29/12/2026)
+ */
+export async function gerarPdfNotificacao(dados, { renegociacao = false } = {}) {
   const [fundoPaginaImg, assinaturaImg] = await Promise.all([imagem('/tanaka-cabecalho.png.png'), imagem('/tanaka-assinatura.png.jpg')]);
   const hoje = new Date();
   const docu = documentoBonito(dados.cpfCnpj);
@@ -167,7 +170,7 @@ export async function gerarPdfNotificacao(dados) {
       y += endLines.length * lh;
     }
     doc.setFont('times', 'bold');
-    doc.text('Ref.: Inadimplemento de obrigação comercial', mL, y);
+    doc.text(renegociacao ? 'Ref.: Descumprimento de renegociação de dívida' : 'Ref.: Inadimplemento de obrigação comercial', mL, y);
     y += lh * 1.5;
     doc.setFont('times', 'normal');
     doc.text('Prezado(a) Senhor(a),', mL, y);
@@ -177,14 +180,25 @@ export async function gerarPdfNotificacao(dados) {
     renderParagraph(
       `A empresa **CROSBY CR VESTUÁRIO LTDA**, pessoa jurídica de direito privado, inscrita no CNPJ sob nº **17.177.680/0001-16**, com sede na Rua São José, nº 2189, Lote 61, Lagoa Nova, Natal/RN, CEP: 59.063-150, vem, por meio da presente, **NOTIFICAR** Vossa Senhoria acerca da existência de débito decorrente de operações comerciais realizadas entre as partes.`,
     );
-    renderParagraph(
-      `Conforme apurado em nossos registros, permanece em aberto o valor de **${d.valor}**, referente a ${d.descricao_origem}, conforme demonstrativo detalhado que segue em anexo.`,
-    );
+    if (renegociacao) {
+      const a = dados.acordo;
+      const n = dados.titulos.length;
+      renderParagraph(
+        `Em virtude do inadimplemento, as partes celebraram **renegociação** da dívida${a?.data ? `, em ${dataBr(a.data)}` : ''}. A renegociação **não vem sendo cumprida**: ${n === 1 ? 'está vencida e não paga 1 parcela' : `estão vencidas e não pagas ${n} parcelas`}, no valor de **${d.valor}**, conforme demonstrativo detalhado que segue em anexo.`,
+      );
+      renderParagraph(
+        `O não pagamento das parcelas vencidas no prazo abaixo implicará o **cancelamento da renegociação**, com a cobrança integral do débito${a?.saldo ? `, cujo saldo em aberto nesta data é de **${brl(a.saldo)}**` : ''}, e não apenas das parcelas em atraso.`,
+      );
+    } else {
+      renderParagraph(
+        `Conforme apurado em nossos registros, permanece em aberto o valor de **${d.valor}**, referente a ${d.descricao_origem}, conforme demonstrativo detalhado que segue em anexo.`,
+      );
+    }
     renderParagraph(
       `O inadimplemento da obrigação caracteriza violação contratual e enseja a incidência das penalidades legais cabíveis, nos termos dos artigos 389 e 395 do Código Civil, incluindo perdas e danos, juros, correção monetária e honorários advocatícios.`,
     );
     renderParagraph(
-      `Diante disso, fica Vossa Senhoria **NOTIFICADO(A)** a promover a quitação integral do débito no prazo improrrogável de **72 (setenta e duas) horas**, contadas do recebimento desta notificação.`,
+      `Diante disso, fica Vossa Senhoria **NOTIFICADO(A)** a promover a quitação integral ${renegociacao ? 'das parcelas vencidas' : 'do débito'} no prazo improrrogável de **72 (setenta e duas) horas**, contadas do recebimento desta notificação.`,
     );
     renderParagraph(
       `Fica desde já consignado que o não adimplemento no prazo acima estipulado ensejará a adoção imediata das medidas judiciais cabíveis, incluindo o ajuizamento de **ação de execução ou cobrança**, conforme o caso, com a incidência de atualização monetária do débito; juros de mora; **honorários advocatícios**; custas processuais e demais implicações legais, sem prejuízo de eventual **protesto do título e/ou inscrição nos órgãos de proteção ao crédito (SPC/Serasa)**.`,

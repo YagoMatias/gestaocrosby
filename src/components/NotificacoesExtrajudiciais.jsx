@@ -33,8 +33,10 @@ const carregarImg = (src, cors = false) =>
     i.src = src;
   });
 
-const mensagem = (n, valor, url) =>
-  `⚖️ *NOTIFICAÇÃO EXTRAJUDICIAL*\n\nPrezado(a) representante legal de *${n.nome}*,\n\nPelo presente, fica V.Sa. formalmente NOTIFICADO(A) acerca da existência de débito vencido e não quitado no valor de *${fmtBRL(valor)}*, decorrente de operações comerciais realizadas com a empresa CROSBY CR VESTUÁRIO LTDA.\n\nConcedemos o prazo improrrogável de *72 (setenta e duas) horas* para a quitação integral, sob pena de adoção das medidas judiciais cabíveis.\n\n📎 Notificação completa:\n${url}\n\nPara acordo: ${WHATSAPP_ACORDO}`;
+const mensagem = (n, valor, url, reneg = false) =>
+  reneg
+    ? `⚖️ *NOTIFICAÇÃO EXTRAJUDICIAL*\n\nPrezado(a) representante legal de *${n.nome}*,\n\nPelo presente, fica V.Sa. formalmente NOTIFICADO(A) do *não cumprimento da renegociação* firmada com a empresa CROSBY CR VESTUÁRIO LTDA, com parcelas vencidas e não pagas no valor de *${fmtBRL(valor)}*.\n\nConcedemos o prazo improrrogável de *72 (setenta e duas) horas* para o pagamento das parcelas vencidas. Sem o pagamento, a *renegociação será cancelada* e o débito será cobrado por inteiro, com as medidas judiciais cabíveis.\n\n📎 Notificação completa:\n${url}\n\nPara acordo: ${WHATSAPP_ACORDO}`
+    : `⚖️ *NOTIFICAÇÃO EXTRAJUDICIAL*\n\nPrezado(a) representante legal de *${n.nome}*,\n\nPelo presente, fica V.Sa. formalmente NOTIFICADO(A) acerca da existência de débito vencido e não quitado no valor de *${fmtBRL(valor)}*, decorrente de operações comerciais realizadas com a empresa CROSBY CR VESTUÁRIO LTDA.\n\nConcedemos o prazo improrrogável de *72 (setenta e duas) horas* para a quitação integral, sob pena de adoção das medidas judiciais cabíveis.\n\n📎 Notificação completa:\n${url}\n\nPara acordo: ${WHATSAPP_ACORDO}`;
 
 // Recorte: arrasta em cima do print para escolher o pedaço que fica
 function Recorte({ arquivo, nome, onFechar, onPronto }) {
@@ -181,6 +183,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
   const [recorte, setRecorte] = useState(null);
   const [links, setLinks] = useState({}); // id → { url, valor } do PDF gerado agora
   const [filtro, setFiltro] = useState('todos');
+  const [reneg, setReneg] = useState({}); // id → a carta é por renegociação não cumprida
 
   const carregar = useCallback(async () => {
     try {
@@ -222,9 +225,9 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
   const gerarPdf = (n) =>
     fazer(`pdf${n.id}`, async () => {
       const { data } = await apiJson(`${API}/${n.id}/dados`);
-      const doc = await gerarPdfNotificacao(data);
+      const doc = await gerarPdfNotificacao(data, { renegociacao: !!reneg[n.id] });
       const r = await apiJson(`${API}/${n.id}/pdf`, { method: 'POST', body: { pdf: doc.output('datauristring').split(',').pop() } });
-      setLinks((l) => ({ ...l, [n.id]: r.data }));
+      setLinks((l) => ({ ...l, [n.id]: { ...r.data, reneg: !!reneg[n.id] } }));
     });
   const enviada = (n) => fazer(`env${n.id}`, () => apiJson(`${API}/${n.id}/enviada`, { method: 'POST' }));
   const retirar = (n) => fazer(`ret${n.id}`, () => apiJson(`${API}/${n.id}`, { method: 'DELETE' }));
@@ -315,6 +318,18 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                     {fone(n.whatsapp) || 'sem telefone'}
                     {n.ligacaoEm ? <span className="ml-1.5 font-semibold text-emerald-700">✓ ligação {fmtHora(n.ligacaoEm)}</span> : n.contatoHoje ? <span className="ml-1.5 font-semibold text-emerald-700">✓ contato hoje, falta o print</span> : null}
                   </p>
+                  <label className="mt-1 flex w-fit cursor-pointer items-center gap-1.5 text-xs text-gray-700" title="A carta e a mensagem falam da renegociação não paga e do cancelamento dela">
+                    <input
+                      type="checkbox"
+                      checked={!!reneg[n.id]}
+                      onChange={(e) => {
+                        const v = e.target.checked;
+                        setReneg((x) => ({ ...x, [n.id]: v }));
+                        setLinks(({ [n.id]: _, ...resto }) => resto); // o PDF já gerado era do outro texto
+                      }}
+                    />
+                    Renegociação não cumprida
+                  </label>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {n.whatsapp && (
                       <a href={`https://wa.me/${n.whatsapp}`} target="_blank" rel="noreferrer" className={claro}>
@@ -330,7 +345,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                       </a>
                     )}
                     {link && n.whatsapp && (
-                      <a href={`https://wa.me/${n.whatsapp}?text=${encodeURIComponent(mensagem(n, link.valor, link.url))}`} target="_blank" rel="noreferrer" className={verde}>
+                      <a href={`https://wa.me/${n.whatsapp}?text=${encodeURIComponent(mensagem(n, link.valor, link.url, link.reneg))}`} target="_blank" rel="noreferrer" className={verde}>
                         <PaperPlaneTilt size={14} /> Enviar
                       </a>
                     )}
