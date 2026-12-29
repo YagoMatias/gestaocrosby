@@ -935,6 +935,9 @@ function CalendarioRetorno({ retorno, salvando, onEscolher }) {
   );
 }
 
+// telefone verde = já falou com o cliente hoje; mandou mensagem e ele não respondeu = vermelho (Yago, 29/12/2026)
+const falouHoje = (c) => !!c.ligacaoHoje?.feita && !c.ligacaoHoje.semResposta;
+
 function LinhaSituacao({ c, onAbrir, onMudou }) {
   const [verVencidos, setVerVencidos] = useState(false);
   const [texto, setTexto] = useState('');
@@ -955,7 +958,8 @@ function LinhaSituacao({ c, onAbrir, onMudou }) {
   };
   // telefone da coluna Ligação (João, 17/12/2026): vermelho = falta o contato de hoje; clicar marca (verde).
   // Verde pelo WhatsApp da cobrança ou por anotação de hoje não desmarca; o marcado à mão desmarca.
-  const lig = c.ligacaoHoje || { feita: false };
+  const contato = c.ligacaoHoje || { feita: false };
+  const lig = { ...contato, feita: falouHoje(c) };
   const alternarLigacao = async () => {
     if (lig.feita && lig.origem !== 'marcado') return;
     setSalvando('ligacao');
@@ -970,8 +974,11 @@ function LinhaSituacao({ c, onAbrir, onMudou }) {
     }
   };
   const ORIGEM_LIG = { whatsapp: 'pelo WhatsApp da cobrança', marcado: 'marcada na tela', anotacao: 'anotação de hoje' };
-  const tituloLig = lig.feita
-    ? `Contato de hoje ${ORIGEM_LIG[lig.origem] || ''}${lig.quando ? ` às ${new Date(lig.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}${lig.por ? ` · ${lig.por}` : ''}.${lig.origem === 'marcado' ? ' Clique para desmarcar.' : ''}`
+  const horaLig = contato.quando ? ` às ${new Date(contato.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
+  const tituloLig = contato.semResposta
+    ? `Contato de hoje${horaLig} sem resposta do cliente: falta ligar. Clique quando falar com ele (fica verde).`
+    : lig.feita
+    ? `Contato de hoje ${ORIGEM_LIG[lig.origem] || ''}${horaLig}${lig.por ? ` · ${lig.por}` : ''}.${lig.origem === 'marcado' ? ' Clique para desmarcar.' : ''}`
     : c.situacao === 'em_dia'
       ? 'Em dia: não precisa ligar. Clique se ligou mesmo assim.'
       : 'Falta o contato de hoje. Clique quando ligar (fica verde).';
@@ -983,7 +990,7 @@ function LinhaSituacao({ c, onAbrir, onMudou }) {
     try {
       const j = await apiJson(`/api/hc/esteira-cobranca/cliente/${c.code}/anotacoes`, { method: 'POST', body: { texto, dataRetorno } });
       const nota = { texto: j.data.texto, por: j.data.por, em: j.data.criado_em };
-      const patch = { ultimaAnotacao: nota };
+      const patch = { ultimaAnotacao: nota, ligacaoHoje: contato.feita ? { ...contato, semResposta: false } : { feita: true, origem: 'anotacao', quando: j.data.criado_em, por: j.data.por } };
       if (j.data.data_retorno) patch.retorno = { data: j.data.data_retorno, status: j.data.data_retorno === hojeIso() ? 'hoje' : 'agendado', combinadoEm: j.data.criado_em, por: j.data.por, texto: j.data.texto };
       else if (c.retorno && c.retorno.data <= hojeIso() && ['hoje', 'atrasado'].includes(c.retorno.status)) patch.retorno = { ...c.retorno, status: 'tratado' };
       onMudou(c.code, patch);
@@ -1081,8 +1088,9 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
-  const [filtro, setFiltro] = useState('ligar'); // ligar | inadimplente | vencido | em_dia | sem_contato | bloqueado | todos
-  const [canal, setCanal] = useState('');
+  // abre em Vencido + Multimarcas (Yago, 29/12/2026)
+  const [filtro, setFiltro] = useState('vencido'); // ligar | inadimplente | vencido | em_dia | sem_contato | bloqueado | todos
+  const [canal, setCanal] = useState('MTM');
   const [texto, setTexto] = useState('');
   const [pagina, setPagina] = useState(1);
   useEffect(() => {
@@ -1108,8 +1116,9 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
         if (q && !String(c.nome).toLowerCase().includes(q) && !String(c.code).includes(q) && !String(c.whatsapp || '').includes(q.replace(/\D/g, '') || '#')) return false;
         if (filtro === 'ligar') return c.situacao !== 'em_dia';
         if (filtro === 'sem_contato') return c.situacao !== 'em_dia' && !c.ultimaAnotacao;
-        if (filtro === 'ligar_hoje') return c.situacao !== 'em_dia' && !c.ligacaoHoje?.feita;
-        if (filtro === 'ligados_hoje') return !!c.ligacaoHoje?.feita;
+        if (filtro === 'ligar_hoje') return c.situacao !== 'em_dia' && !falouHoje(c);
+        if (filtro === 'sem_resposta') return !!c.ligacaoHoje?.semResposta;
+        if (filtro === 'ligados_hoje') return falouHoje(c);
         if (filtro === 'bloqueado') return c.bloqueado;
         if (filtro.startsWith('retorno_')) return c.retorno?.status === filtro.slice(8);
         if (filtro === 'todos') return true;
@@ -1134,8 +1143,9 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
   const t = dados.totais;
   const filtros = [
     ['ligar', 'Para ligar', t.vencido + t.inadimplente],
-    ['ligar_hoje', 'Falta ligar hoje (vermelho)', clientes.filter((c) => c.situacao !== 'em_dia' && !c.ligacaoHoje?.feita).length],
-    ['ligados_hoje', 'Contato feito hoje (verde)', clientes.filter((c) => c.ligacaoHoje?.feita).length],
+    ['ligar_hoje', 'Falta ligar hoje (vermelho)', clientes.filter((c) => c.situacao !== 'em_dia' && !falouHoje(c)).length],
+    ['sem_resposta', 'Mensagem hoje sem resposta (vermelho)', clientes.filter((c) => c.ligacaoHoje?.semResposta).length],
+    ['ligados_hoje', 'Contato feito hoje (verde)', clientes.filter(falouHoje).length],
     ['sem_contato', 'Nunca teve contato', t.semContato],
     ['inadimplente', 'Inadimplente', t.inadimplente],
     ['vencido', 'Vencido', t.vencido],
@@ -1168,7 +1178,7 @@ function SituacaoClientes({ empresasParam, onAbrir }) {
                 <th className="px-2 py-2">Situação</th>
                 <th className="px-2 py-2">Bloqueio</th>
                 <th className="px-2 py-2" title="Nova data combinada com o cliente na ligação">Retorno</th>
-                <th className="px-2 py-2 text-center" title="Contato de hoje: vermelho = falta ligar; verde = já teve contato (WhatsApp da cobrança, anotação ou marcado aqui)">Ligação</th>
+                <th className="px-2 py-2 text-center" title="Contato de hoje: vermelho = falta ligar ou o cliente não respondeu a mensagem; verde = já falou com o cliente (respondeu no WhatsApp da cobrança, ligação, anotação ou marcado aqui)">Ligação</th>
                 <th className="px-2 py-2">O que foi feito na ligação</th>
               </tr>
             </thead>
