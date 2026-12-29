@@ -6,7 +6,7 @@
 // API: /api/hc/esteira-cobranca/notificacoes
 // ============================================================================
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Scales, Spinner, WhatsappLogo, FilePdf, Check, X, Camera, ImagesSquare, ArrowsClockwise, Plus, PaperPlaneTilt, DownloadSimple } from '@phosphor-icons/react';
+import { Scales, Spinner, WhatsappLogo, FilePdf, Check, X, Camera, ImagesSquare, ArrowsClockwise, Plus, PaperPlaneTilt, DownloadSimple, Copy } from '@phosphor-icons/react';
 import { apiJson } from '../utils/apiAuth';
 import { gerarPdfNotificacao } from '../utils/notificacaoExtrajudicialPdf';
 import { mensagemNotificacao, nomeDoPdf } from '../utils/mensagemNotificacao';
@@ -190,6 +190,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
   const [filtro, setFiltro] = useState('todos');
   const [reneg, setReneg] = useState(lerReneg); // id → a carta é por renegociação não cumprida
   const [refazer, setRefazer] = useState({}); // id → mudou o tipo da carta depois do PDF
+  const [copiada, setCopiada] = useState(null); // id da última mensagem copiada
 
   const carregar = useCallback(async () => {
     try {
@@ -251,6 +252,19 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
     setReneg(novo);
     localStorage.setItem(CHAVE_RENEG, JSON.stringify(novo));
     if (n.temPdf) setRefazer((x) => ({ ...x, [n.id]: true })); // o PDF já gerado é do outro texto
+  };
+  const textoDe = (n) => mensagemNotificacao(n, { renegociacao: !!reneg[n.id] });
+  // o WhatsApp mantém o rascunho que já estava na conversa em vez do texto novo: com a mensagem
+  // copiada, é só apagar o rascunho e colar (Yago, 29/12/2026)
+  const copiar = async (n) => {
+    setCopiada(null);
+    try {
+      await navigator.clipboard.writeText(textoDe(n));
+      setErro('');
+      setCopiada(n.id);
+    } catch {
+      setErro('O navegador não deixou copiar a mensagem. Clique em "Copiar texto" e tente de novo.');
+    }
   };
   const enviada = (n) => fazer(`env${n.id}`, () => apiJson(`${API}/${n.id}/enviada`, { method: 'POST' }));
   const retirar = (n) => fazer(`ret${n.id}`, () => apiJson(`${API}/${n.id}`, { method: 'DELETE' }));
@@ -346,6 +360,7 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                       type="checkbox"
                       checked={!!reneg[n.id]}
                       onChange={(e) => marcarReneg(n, e.target.checked)}
+                      style={{ width: 14, height: 14, flex: "none" }}
                     />
                     Renegociação não cumprida
                   </label>
@@ -364,9 +379,14 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                       </button>
                     )}
                     {pronto && n.whatsapp && (
-                      <a href={`https://api.whatsapp.com/send?phone=${n.whatsapp}&text=${encodeURIComponent(mensagemNotificacao(n, { renegociacao: !!reneg[n.id] }))}`} target="_blank" rel="noreferrer" title="Abre a conversa com a mensagem pronta. Anexe o PDF antes de enviar." className={verde}>
+                      <a href={`https://api.whatsapp.com/send?phone=${n.whatsapp}&text=${encodeURIComponent(textoDe(n))}`} onClick={() => copiar(n)} target="_blank" rel="noreferrer" title="Abre a conversa com a mensagem pronta. Anexe o PDF antes de enviar." className={verde}>
                         <PaperPlaneTilt size={14} /> Abrir mensagem
                       </a>
+                    )}
+                    {pronto && (
+                      <button type="button" onClick={() => copiar(n)} className={claro}>
+                        <Copy size={14} /> Copiar texto
+                      </button>
                     )}
                     {pronto && (
                       <button type="button" disabled={!!ocupado} onClick={() => enviada(n)} className={claro}>
@@ -374,6 +394,11 @@ export default function NotificacoesExtrajudiciais({ onAbrir }) {
                       </button>
                     )}
                   </div>
+                  {copiada === n.id && (
+                    <p className="mt-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-900" role="status">
+                      Mensagem copiada. Se o WhatsApp abrir com um texto antigo, apague tudo (Ctrl+A e Delete) e cole (Ctrl+V).
+                    </p>
+                  )}
                 </div>
               </div>
             );
