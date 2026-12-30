@@ -403,11 +403,11 @@ const ModalEmpresa = ({ e, periodo, semVendaTodos, aplicar, recarregar, onClose 
     if (!soRecebidos)
       add(
         'Vendas',
-        ['Venda', 'Data', 'Hora', 'Nota', 'Cliente', 'CPF/CNPJ', 'Vendedor', 'Forma', 'Valor', 'NSU', 'Autorização', 'Situação', 'Observação', 'Recebido por', 'Data receb.', 'Valor receb.', 'Diferença', 'NSU receb.', 'Quem pagou', 'Conta'],
+        ['Venda', 'Data', 'Hora', 'Nota', 'Cliente', 'CPF/CNPJ', 'Vendedor', 'Forma', 'Valor', 'NSU', 'Autorização', 'Situação', 'Observação', 'Recebido por', 'Data receb.', 'Valor receb.', 'Diferença', 'Virou adiantamento', 'NSU receb.', 'Quem pagou', 'Conta'],
         linhas.map((l) => {
           const { venda: v, pag: p } = l;
           const r = p?.recebimento;
-          return [v.id, fmtData(v.data), v.hora, v.nf?.numero ?? '', v.cliente, v.clienteDoc, v.vendedor, FORMAS[p?.forma] || '', l.valor, p?.nsu || '', p?.autorizacao || '', SITUACOES[l.situacao].label, v.motivo && !p ? v.motivo : (p?.motivos || []).join('; '), r ? FONTES[r.fonte]?.label : '', r ? fmtData(r.data) : '', r?.valor ?? '', p?.diferenca ?? '', r?.nsu || '', r?.nome || '', r?.onde || ''];
+          return [v.id, fmtData(v.data), v.hora, v.nf?.numero ?? '', v.cliente, v.clienteDoc, v.vendedor, FORMAS[p?.forma] || '', l.valor, p?.nsu || '', p?.autorizacao || '', SITUACOES[l.situacao].label, v.motivo && !p ? v.motivo : (p?.motivos || []).join('; '), r ? FONTES[r.fonte]?.label : '', r ? fmtData(r.data) : '', r?.valor ?? '', p?.diferenca ?? '', p?.sobra || '', r?.nsu || '', r?.nome || '', r?.onde || ''];
         }),
       );
     if (e.semVenda.length)
@@ -433,6 +433,11 @@ const ModalEmpresa = ({ e, periodo, semVendaTodos, aplicar, recarregar, onClose 
           <span className="font-semibold tabular-nums text-orange-700">
             ({p.diferenca > 0 ? '+' : ''}
             {fmt(p.diferenca)})
+          </span>
+        )}
+        {p.sobra > 0 && (
+          <span className="rounded bg-sky-50 px-1 font-medium tabular-nums text-sky-800 ring-1 ring-sky-200" title="O cliente pagou mais que a nota (peça em falta) e a sobra virou crédito para ele">
+            {fmt(p.sobra)} em adiantamento
           </span>
         )}
         <span className={`tabular-nums ${dias ? 'text-amber-700' : 'text-gray-500'}`}>
