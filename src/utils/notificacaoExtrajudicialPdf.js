@@ -5,7 +5,7 @@ import jsPDF from 'jspdf';
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataBr = (iso) => String(iso || '').slice(0, 10).split('-').reverse().join('/');
-export const WHATSAPP_ACORDO = '84 99135-2193';
+export const WHATSAPP_ACORDO = '71 99100-3428';
 
 export function documentoBonito(v) {
   const n = String(v || '').replace(/\D/g, '');

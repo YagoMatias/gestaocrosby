@@ -1144,7 +1144,7 @@ const RecuperacaoCredito = () => {
       descricao_origem: descricao,
       dia: String(hoje.getDate()),
       mes: meses[hoje.getMonth()],
-      whatsapp: '84 99135-2193',
+      whatsapp: '71 99100-3428',
     });
   };
 
