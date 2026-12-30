@@ -8,13 +8,16 @@
 // bonificação, credev/adiantamento e boleto (batida de carteira).
 // API: /api/conciliacao-vendas (services/conciliacaoVendas.js) — owner/admin/financeiro.
 // ============================================================================
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { ArrowCounterClockwise, ArrowsClockwise, ChatText, Check, CheckCircle, Export, FunnelSimple, Info, LinkSimple, MagnifyingGlass, Receipt, UploadSimple, Warning, X } from '@phosphor-icons/react';
 import * as XLSX from 'xlsx';
 import PageTitle from '../components/ui/PageTitle';
 import { API_BASE_URL } from '../config/constants';
 import { apiJson, authHeaders } from '../utils/apiAuth';
 import { Badge, MESES, Th, fmt, fmtData, fmtDoc, iso, ultimoDia } from './Conciliacao';
+
+// o mesmo detalhe da tela Transações (peças, pagamento, nota: imprimir, PDF e XML)
+const DetalheTransacao = lazy(() => import('./HcTransacoes').then((m) => ({ default: m.DetalheTransacao })));
 
 const API = '/api/conciliacao-vendas';
 const SITUACOES = {
@@ -69,8 +72,10 @@ const Faixa = ({ tipo = 'erro', children, onClose }) => {
     </div>
   );
 };
+// fn nula: há uma janela aberta por cima e o Esc é dela
 const useEsc = (fn) =>
   useEffect(() => {
+    if (!fn) return undefined;
     const h = (e) => {
       if (e.key !== 'Escape') return;
       e.stopImmediatePropagation();
@@ -346,7 +351,18 @@ const ModalEmpresa = ({ e, periodo, semVendaTodos, aplicar, recarregar, onClose 
   const [ocupado, setOcupado] = useState(false);
   const [ligar, setLigar] = useState(null);
   const [justificar, setJustificar] = useState(null);
-  useEsc(onClose);
+  const [detalhe, setDetalhe] = useState(null); // nº da venda
+  const [mudou, setMudou] = useState(false); // corrigiram a transação no detalhe
+  useEsc(ligar || justificar || detalhe ? null : onClose);
+  const abrirPelaLinha = (ev, id) => {
+    if (ev.target.closest('button, input, a') || String(window.getSelection() || '')) return; // botão da linha ou texto sendo copiado
+    setDetalhe(id);
+  };
+  const fecharDetalhe = () => {
+    setDetalhe(null);
+    if (mudou) recarregar();
+    setMudou(false);
+  };
 
   const q = semAcento(busca.trim());
   const linhas = useMemo(() => e.linhas.filter((l) => (aba === 'TODAS' || l.situacao === aba) && (!forma || (forma === 'cartao' ? ['credito', 'debito'].includes(l.pag?.forma) : l.pag?.forma === forma)) && (!q || textoDaLinha(l).includes(q))), [e.linhas, aba, forma, q]);
@@ -556,7 +572,7 @@ const ModalEmpresa = ({ e, periodo, semVendaTodos, aplicar, recarregar, onClose 
                     <td className={td}>{r.autorizacao || '—'}</td>
                     <td className={td}>{[r.nome, r.doc && fmtDoc(r.doc)].filter(Boolean).join(' · ') || '—'}</td>
                     <td className={td}>{r.onde}</td>
-                    <td className={td}>{r.vendaCancelada ? <span className="font-semibold text-red-700">venda {r.vendaCancelada} foi cancelada</span> : ''}</td>
+                    <td className={td}>{r.vendaCancelada ? <button type="button" onClick={() => setDetalhe(r.vendaCancelada)} className="font-semibold text-red-700 hover:underline">venda {r.vendaCancelada} foi cancelada</button> : ''}</td>
                   </tr>
                 ))}
                 {!recebidos.length && (
@@ -590,10 +606,12 @@ const ModalEmpresa = ({ e, periodo, semVendaTodos, aplicar, recarregar, onClose 
                   const s = SITUACOES[l.situacao];
                   const aberta = marcaveis.includes(l);
                   return (
-                    <tr key={l.key} className={sel.includes(l.key) ? 'bg-indigo-50' : 'hover:bg-gray-50'}>
-                      <td className="px-3">{aberta && <input type="checkbox" className="mb-0 block" aria-label={`Marcar venda ${v.id}`} checked={sel.includes(l.key)} onChange={() => setSel((x) => (x.includes(l.key) ? x.filter((k) => k !== l.key) : [...x, l.key]))} />}</td>
+                    <tr key={l.key} onClick={(ev) => abrirPelaLinha(ev, v.id)} title="Clique para ver a transação e a nota" className={`cursor-pointer ${sel.includes(l.key) ? 'bg-indigo-50' : 'hover:bg-gray-50'}`}>
+                      <td className="px-3" onClick={(ev) => aberta && ev.stopPropagation()}>{aberta && <input type="checkbox" className="mb-0 block" aria-label={`Marcar venda ${v.id}`} checked={sel.includes(l.key)} onChange={() => setSel((x) => (x.includes(l.key) ? x.filter((k) => k !== l.key) : [...x, l.key]))} />}</td>
                       <td className={`${td} font-semibold tabular-nums text-[#000638]`} title={v.vendedor || ''}>
-                        {v.id}
+                        <button type="button" onClick={() => setDetalhe(v.id)} className="font-semibold hover:underline" aria-label={`Ver a transação ${v.id}`}>
+                          {v.id}
+                        </button>
                         {l.ordem && <span className="ml-1 font-normal text-gray-500" title={`Venda de ${fmt(v.total)} com mais de uma forma de pagamento`}>{l.ordem}</span>}
                       </td>
                       <td className={`${td} tabular-nums`}>
@@ -674,6 +692,13 @@ const ModalEmpresa = ({ e, periodo, semVendaTodos, aplicar, recarregar, onClose 
           />
         )}
       </div>
+      {detalhe && (
+        <div onClick={(ev) => ev.stopPropagation()}>
+          <Suspense fallback={null}>
+            <DetalheTransacao id={`V${detalhe}`} onFechar={fecharDetalhe} onAlterada={() => setMudou(true)} />
+          </Suspense>
+        </div>
+      )}
     </div>
   );
 };

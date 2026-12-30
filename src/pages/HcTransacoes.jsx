@@ -879,7 +879,8 @@ function AlterarPagamentoModal({ d, onFechar, onFeito }) {
   );
 }
 
-function DetalheTransacao({ id, onFechar, onAlterada }) {
+// também aberto pela Conciliação de Vendas
+export function DetalheTransacao({ id, onFechar, onAlterada }) {
   const [d, setD] = useState(null);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
