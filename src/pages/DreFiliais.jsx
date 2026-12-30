@@ -125,7 +125,24 @@ const limparNome = (s) =>
     .replace(/\s*…\s*$/, '')
     .trim()
     .toUpperCase();
+// INSS patronal dos empregados: 26,8% (20% + RAT + terceiros) sobre a base do
+// FGTS (FGTS ÷ 8%). Quando o total da empresa passa disso, o excedente é do
+// pró-labore dos diretores e não vai para as lojas. A folha às vezes calcula o
+// pró-labore a 26,8% (nov/26) e às vezes nem o inclui (out/26), por isso não dá
+// para descontar 20% fixo (30/12/2026). A folga de 10% cobre diferenças de base.
+const TAXA_PATRONAL = 0.268;
+const parteProLabore = (total, fgts, proLab20) => {
+  if (!proLab20) return 0;
+  if (!fgts) return Math.min(total, proLab20);
+  const empregados = (fgts / 0.08) * TAXA_PATRONAL;
+  return total > empregados * 1.1 ? total - empregados : 0;
+};
 function pessoalPorLoja(pf) {
+  const fgtsEmpresa = {};
+  for (const r of pf.rubricas || []) {
+    if (r.desc !== 'FGTS') continue;
+    for (const f of r.funcionarios || []) fgtsEmpresa[f.empresa] = (fgtsEmpresa[f.empresa] || 0) + (Number(f.valor) || 0);
+  }
   const pessoas = {}; // nome → { filial, empresa, funcao }
   for (const r of pf.rubricas || []) {
     for (const f of r.funcionarios || []) {
@@ -178,9 +195,9 @@ function pessoalPorLoja(pf) {
         custoPessoa[k] = (custoPessoa[k] || 0) + v;
       } else if (filialDaFolha(f.loja, false)) add(filialDaFolha(f.loja, false), r.desc, v, k, f.funcao);
       else {
-        // INSS patronal: a parte do pró-labore dos diretores (20%) não é das
-        // lojas; fica fora das colunas (23/12/2026).
-        const proLab = Math.min(v, Number(f.inss_pro_labore) || 0);
+        // INSS patronal: a parte do pró-labore dos diretores não é das lojas;
+        // fica fora das colunas (23/12/2026).
+        const proLab = parteProLabore(v, fgtsEmpresa[f.empresa], Number(f.inss_pro_labore) || 0);
         if (proLab) fora += proLab;
         daEmpresa.push({ empresa: String(f.empresa || f.nome).toUpperCase().replace(/^\s*\d+\s*-\s*/, ''), v: v - proLab, desc: r.desc });
       }
