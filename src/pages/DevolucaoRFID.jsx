@@ -67,6 +67,7 @@ import {
 import PageTitle from '../components/ui/PageTitle';
 import PortalPotenciaModal from '../components/PortalPotenciaModal';
 import NotasVendaDevolucao, { OutraNotaModal } from '../components/devolucao/NotasVendaDevolucao';
+import DevolucaoNotaModal from '../components/devolucao/DevolucaoNotaModal';
 import { imprimirDocumento } from '../utils/documentoFiscalHtml';
 import { API_BASE_URL } from '../config/constants';
 import { useAuth } from '../components/AuthContext';
@@ -358,6 +359,7 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
   // Transação gerada
   const [trx, setTrx] = useState(null);
   const [reemitindo, setReemitindo] = useState(false);
+  const [devolucaoNota, setDevolucaoNota] = useState(false); // venda completa pela nota (30/12/2026)
 
   useEffect(() => localStorage.setItem('dev_rfid_branch', branch), [branch]);
   useEffect(() => localStorage.setItem('dev_rfid_seller', seller), [seller]);
@@ -1446,6 +1448,14 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
 
         {/* Devoluções em andamento */}
         <div className="mb-2 flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setDevolucaoNota(true)}
+            className="h-8 px-2.5 rounded-lg text-xs font-semibold text-white bg-[#000638] shadow-sm hover:bg-[#000638]/90 inline-flex items-center gap-1"
+            title="Devolve a venda completa pelo número da nota, sem ler as peças"
+          >
+            <Receipt size={14} /> Devolução de NF
+          </button>
+          {devolucaoNota && <DevolucaoNotaModal onFechar={() => setDevolucaoNota(false)} />}
           <button
             onClick={() => setHistoricoOpen((v) => !v)}
             className="h-8 px-2.5 rounded-lg text-xs font-semibold text-[#000638] bg-white ring-1 ring-gray-200 shadow-sm hover:bg-gray-50 inline-flex items-center gap-1"
