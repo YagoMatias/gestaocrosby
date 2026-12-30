@@ -706,6 +706,7 @@ export const headcoach = [
         color: 'text-indigo-600',
         children: [
           { name: 'Conciliação', href: '/conciliacao', icon: CheckCircle, color: 'text-indigo-600' },
+          { name: 'Conciliação de Vendas', href: '/conciliacao-vendas', icon: CheckCircle, color: 'text-indigo-600' },
           { name: 'Extrato Conciliação', href: '/extrato-conciliacao', icon: Bank, color: 'text-indigo-600' },
           { name: 'Pró-labore', href: '/pro-labore', icon: Bank, color: 'text-indigo-600' },
           { name: 'Conciliação Stone', href: '/conciliacao-stone', icon: CreditCard, color: 'text-indigo-600' },

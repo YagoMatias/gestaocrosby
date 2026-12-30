@@ -150,6 +150,11 @@ const TABBED_PAGES = {
     group: 'Conciliação',
     dot: 'bg-blue-500',
   },
+  '/conciliacao-vendas': {
+    label: 'Conciliação de Vendas',
+    group: 'Conciliação',
+    dot: 'bg-green-500',
+  },
   '/extrato-conciliacao': {
     label: 'Extrato Conciliação',
     group: 'Conciliação',

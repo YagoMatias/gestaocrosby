@@ -189,6 +189,11 @@ const PAGINAS_CADASTRADAS = [
     category: 'Financeiro',
   },
   {
+    path: '/conciliacao-vendas',
+    name: 'Conciliação de Vendas (venda × adquirente/banco)',
+    category: 'Financeiro',
+  },
+  {
     path: '/extrato-conciliacao',
     name: 'Extrato Conciliação (extrato com o que foi conciliado)',
     category: 'Financeiro',
