@@ -43,6 +43,7 @@ function ResultadoAbatimento({ a }) {
 
 export default function DevolucaoNotaModal({ onFechar }) {
   const [busca, setBusca] = useState('');
+  const [achados, setAchados] = useState(null); // clientes de nome parecido
   const [vendas, setVendas] = useState(null); // notas encontradas
   const [boletos, setBoletos] = useState(null); // resposta de "Verificar boletos"
   const [p, setP] = useState(null); // prévia
@@ -63,6 +64,7 @@ export default function DevolucaoNotaModal({ onFechar }) {
   const voltar = (limpar) => {
     if (limpar) {
       setBusca('');
+      setAchados(null);
       setVendas(null);
     }
     setP(null);
@@ -85,21 +87,31 @@ export default function DevolucaoNotaModal({ onFechar }) {
     }
   };
 
-  const buscar = async () => {
-    if (ocupado || !busca.trim()) return;
+  // com letras: clientes de nome parecido; só número/CNPJ: direto nas notas
+  const consultar = async (caminho, aoReceber) => {
+    if (ocupado) return;
     setOcupado('buscando');
     setErro('');
     setVendas(null);
     try {
-      const lista = (await apiJson(`${ROTA}?${new URLSearchParams({ busca: busca.trim() })}`)).data.vendas;
-      if (lista.length) setVendas(lista);
-      else setErro(`Não achei nota de venda para "${busca.trim()}".`);
+      aoReceber((await apiJson(`${ROTA}${caminho}`)).data);
     } catch (e) {
       setErro(e.message);
     } finally {
       setOcupado('');
     }
   };
+  const mostrarNotas = (texto) => ({ vendas: lista }) => (lista.length ? setVendas(lista) : setErro(`Não achei nota de venda para "${texto}".`));
+
+  const buscar = () => {
+    const texto = busca.trim();
+    if (!texto || ocupado) return;
+    setAchados(null);
+    if (/\p{L}/u.test(texto)) {
+      consultar(`/clientes?${new URLSearchParams({ nome: texto })}`, ({ clientes: lista }) => (lista.length ? setAchados(lista) : setErro(`Não achei cliente com nota de nome parecido com "${texto}".`)));
+    } else consultar(`?${new URLSearchParams({ busca: texto })}`, mostrarNotas(texto));
+  };
+  const escolherCliente = (c) => consultar(`?${new URLSearchParams({ cliente: c.code })}`, mostrarNotas(c.nome));
 
   const emitir = async () => {
     if (!p?.podeGerar || !conferido || enviando.current) return;
@@ -176,17 +188,42 @@ export default function DevolucaoNotaModal({ onFechar }) {
             <div className="flex items-end gap-2" onKeyDown={(e) => e.key === 'Enter' && buscar()}>
               <label className="min-w-0 flex-1">
                 <span className="mb-1 block font-semibold text-gray-600">Cliente ou nota</span>
-                <input autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Código, nome, CNPJ ou nº da nota" className={inputCls} />
+                <input autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome, código, CNPJ ou nº da nota" className={inputCls} />
               </label>
               <button type="button" onClick={buscar} disabled={!!ocupado || !busca.trim()} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#000638] px-3 font-bold text-white disabled:opacity-40">
                 {ocupado === 'buscando' ? <Spinner size={14} className="animate-spin" /> : <MagnifyingGlass size={14} weight="bold" />} Buscar
               </button>
             </div>
           )}
-          {!p && ocupado === 'buscando' && <p className="text-center text-gray-500">{vendas ? 'Conferindo a nota, os pagamentos e os boletos…' : 'Procurando as notas…'}</p>}
+          {!p && ocupado === 'buscando' && <p className="text-center text-gray-500">{vendas ? 'Conferindo a nota, os pagamentos e os boletos…' : 'Procurando…'}</p>}
+
+          {!p && achados && !vendas && ocupado !== 'buscando' && (
+            <div>
+              <p className="mb-1.5 font-semibold text-gray-600">{fmtNum(achados.length)} cliente(s) com nome parecido. Clique no cliente:</p>
+              <ul className="overflow-hidden rounded-lg ring-1 ring-gray-200">
+                {achados.map((c) => (
+                  <li key={c.code} className="border-b border-gray-100 last:border-b-0">
+                    <button onClick={() => escolherCliente(c)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50">
+                      <span className="min-w-0 flex-1">
+                        <b className="block text-[#000638]">{c.nome}</b>
+                        <span className="block text-[11px] text-gray-500">{[`Código ${c.code}`, c.fantasia, c.cidade].filter(Boolean).join(' · ')}</span>
+                      </span>
+                      <span className="shrink-0 text-gray-500">{c.vendas === 1 ? '1 venda' : `${fmtNum(c.vendas)} vendas`}</span>
+                      <CaretRight size={13} weight="bold" className="shrink-0 text-gray-400" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {!p && vendas && (
             <div>
+              {achados && (
+                <button onClick={() => setVendas(null)} disabled={!!ocupado} className="mb-2 inline-flex items-center gap-1 font-bold text-[#000638] hover:underline disabled:opacity-50">
+                  <ArrowLeft size={12} weight="bold" /> Voltar aos clientes
+                </button>
+              )}
               <p className="mb-1.5 font-semibold text-gray-600">
                 {clientes.size === 1 && <b className="block text-sm text-[#000638]">{vendas[0].cliente.code} — {vendas[0].cliente.nome}</b>}
                 {fmtNum(vendas.length)} nota(s) de venda. Clique na que vai devolver:
