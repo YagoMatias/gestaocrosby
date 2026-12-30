@@ -1,10 +1,10 @@
-// "Devolução de NF" (Yago, 30/12/2026): o operador digita o número da nota de venda e
-// devolve a venda COMPLETA. O servidor confere, emite a NF-e de devolução, gera o
-// credev e, se a venda foi no boleto, usa o credev para quitar os títulos e cancela
-// os boletos. Regras: services/devolucaoNotaVenda.js (API).
+// "Devolução de NF" (Yago, 30/12/2026): o operador procura o cliente (ou a nota), escolhe
+// a nota de venda e devolve a venda COMPLETA. Depois da nota autorizada, um botão verifica
+// os boletos do cliente e outro faz o recebimento: o credev quita os títulos da venda e os
+// boletos são cancelados. Regras: services/devolucaoNotaVenda.js (API).
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUUpLeft, CheckCircle, MagnifyingGlass, Spinner, Warning, X } from '@phosphor-icons/react';
+import { ArrowLeft, ArrowUUpLeft, CaretRight, CheckCircle, MagnifyingGlass, Spinner, Warning, X } from '@phosphor-icons/react';
 import { apiJson } from '../../utils/apiAuth';
 
 const ROTA = '/api/hc/devolucao-nf';
@@ -42,30 +42,33 @@ function ResultadoAbatimento({ a }) {
 }
 
 export default function DevolucaoNotaModal({ onFechar }) {
-  const [numero, setNumero] = useState('');
-  const [serie, setSerie] = useState('');
-  const [vendas, setVendas] = useState(null); // mais de uma nota com o mesmo número
+  const [busca, setBusca] = useState('');
+  const [vendas, setVendas] = useState(null); // notas encontradas
+  const [boletos, setBoletos] = useState(null); // resposta de "Verificar boletos"
   const [p, setP] = useState(null); // prévia
-  const [ocupado, setOcupado] = useState(''); // '' | 'buscando' | 'emitindo' | 'abatendo'
+  const [ocupado, setOcupado] = useState(''); // '' | 'buscando' | 'emitindo' | 'verificando' | 'abatendo'
   const [erro, setErro] = useState('');
   const [conferido, setConferido] = useState(false);
   const [fim, setFim] = useState(null); // { nota?, venda?, abatimento, incerto?, rejeitada? }
   const enviando = useRef(false); // vale na hora: evita emitir duas vezes no clique duplo
 
-  const travado = ocupado === 'emitindo' || ocupado === 'abatendo';
+  const travado = ['emitindo', 'verificando', 'abatendo'].includes(ocupado);
   useEffect(() => {
     const esc = (e) => e.key === 'Escape' && !travado && onFechar();
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [travado, onFechar]);
 
-  const recomecar = () => {
-    setNumero('');
-    setSerie('');
-    setVendas(null);
+  // volta para a lista de notas; `limpar` recomeça a busca
+  const voltar = (limpar) => {
+    if (limpar) {
+      setBusca('');
+      setVendas(null);
+    }
     setP(null);
     setErro('');
     setConferido(false);
+    setBoletos(null);
     setFim(null);
   };
 
@@ -75,7 +78,6 @@ export default function DevolucaoNotaModal({ onFechar }) {
     setConferido(false);
     try {
       setP((await apiJson(`${ROTA}/${venda.transacao}`)).data);
-      setVendas(null);
     } catch (e) {
       setErro(e.message);
     } finally {
@@ -83,19 +85,15 @@ export default function DevolucaoNotaModal({ onFechar }) {
     }
   };
 
-  const buscar = async (ev) => {
-    ev?.preventDefault?.();
-    if (ocupado || !numero.trim()) return;
+  const buscar = async () => {
+    if (ocupado || !busca.trim()) return;
     setOcupado('buscando');
     setErro('');
     setVendas(null);
-    setP(null);
     try {
-      const qs = new URLSearchParams({ numero: numero.trim(), ...(serie.trim() ? { serie: serie.trim() } : {}) });
-      const lista = (await apiJson(`${ROTA}?${qs}`)).data.vendas;
-      if (!lista.length) setErro(`Não achei nenhuma nota de venda ${numero.trim()} emitida pelo HeadCoach.`);
-      else if (lista.length === 1) await abrir(lista[0]);
-      else setVendas(lista);
+      const lista = (await apiJson(`${ROTA}?${new URLSearchParams({ busca: busca.trim() })}`)).data.vendas;
+      if (lista.length) setVendas(lista);
+      else setErro(`Não achei nota de venda para "${busca.trim()}".`);
     } catch (e) {
       setErro(e.message);
     } finally {
@@ -114,7 +112,7 @@ export default function DevolucaoNotaModal({ onFechar }) {
         body: { valor: p.valorNota, credev: p.credev, emAberto: p.emAberto, chave: p.nota.chave, operacao: p.operacao.code },
         timeoutMs: 300000,
       });
-      setFim(r.autorizada ? { nota: r.nota, venda: r.venda, abatimento: r.abatimento } : { rejeitada: r.erroEmissao || message, venda: r.venda });
+      setFim(r.autorizada ? { nota: r.nota, venda: r.venda } : { rejeitada: r.erroEmissao || message, venda: r.venda });
     } catch (e) {
       // 4xx = recusado antes de gravar. Sem resposta ou 5xx: não dá para saber se emitiu
       if (e.status >= 400 && e.status < 500) {
@@ -127,14 +125,26 @@ export default function DevolucaoNotaModal({ onFechar }) {
     }
   };
 
-  const concluirAbatimento = async () => {
+  const verificarBoletos = async () => {
+    setOcupado('verificando');
+    setErro('');
+    try {
+      setBoletos((await apiJson(`${ROTA}/${p.transacao}/boletos`)).data);
+    } catch (e) {
+      setErro(e.message);
+    } finally {
+      setOcupado('');
+    }
+  };
+
+  const receber = async () => {
     if (enviando.current) return;
     enviando.current = true;
     setOcupado('abatendo');
     setErro('');
     try {
       const { data } = await apiJson(`${ROTA}/${p.transacao}/abater`, { method: 'POST', body: {}, timeoutMs: 300000 });
-      setFim((f) => ({ ...(f || {}), incerto: null, abatimento: data }));
+      setFim((f) => ({ ...(f || {}), abatimento: data }));
     } catch (e) {
       setErro(e.message);
     } finally {
@@ -144,6 +154,9 @@ export default function DevolucaoNotaModal({ onFechar }) {
   };
 
   const falhouAbater = fim?.abatimento && !fim.abatimento.ok;
+  const devolvida = !!fim?.nota || !!p?.concluir; // a nota existe: falta ver os boletos
+  const temBoleto = boletos && (boletos.titulos.length > 0 || boletos.boletos > 0);
+  const clientes = new Set((vendas || []).map((v) => v.cliente.code));
 
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-[#000638]/60 p-3" onMouseDown={(e) => e.target === e.currentTarget && !travado && onFechar()}>
@@ -159,35 +172,44 @@ export default function DevolucaoNotaModal({ onFechar }) {
         </div>
 
         <div className="max-h-[68vh] space-y-3 overflow-y-auto p-4 text-xs">
-          {!fim && (
-            <div className="flex items-end gap-2" onKeyDown={(e) => e.key === 'Enter' && buscar(e)}>
+          {!p && (
+            <div className="flex items-end gap-2" onKeyDown={(e) => e.key === 'Enter' && buscar()}>
               <label className="min-w-0 flex-1">
-                <span className="mb-1 block font-semibold text-gray-600">Nº da nota de venda</span>
-                <input autoFocus inputMode="numeric" value={numero} disabled={travado} onChange={(e) => setNumero(e.target.value.replace(/\D/g, ''))} placeholder="Ex.: 17954" className={inputCls} />
+                <span className="mb-1 block font-semibold text-gray-600">Cliente ou nota</span>
+                <input autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Código, nome, CNPJ ou nº da nota" className={inputCls} />
               </label>
-              <label className="w-20 shrink-0">
-                <span className="mb-1 block font-semibold text-gray-600">Série</span>
-                <input inputMode="numeric" value={serie} disabled={travado} onChange={(e) => setSerie(e.target.value.replace(/\D/g, ''))} placeholder="todas" className={inputCls} />
-              </label>
-              <button type="button" onClick={buscar} disabled={!!ocupado || !numero} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#000638] px-3 font-bold text-white disabled:opacity-40">
+              <button type="button" onClick={buscar} disabled={!!ocupado || !busca.trim()} className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#000638] px-3 font-bold text-white disabled:opacity-40">
                 {ocupado === 'buscando' ? <Spinner size={14} className="animate-spin" /> : <MagnifyingGlass size={14} weight="bold" />} Buscar
               </button>
             </div>
           )}
-          {ocupado === 'buscando' && <p className="text-center text-gray-500">Conferindo a nota, os pagamentos e os boletos…</p>}
+          {!p && ocupado === 'buscando' && <p className="text-center text-gray-500">{vendas ? 'Conferindo a nota, os pagamentos e os boletos…' : 'Procurando as notas…'}</p>}
 
-          {vendas && (
-            <div className="space-y-1.5">
-              <p className="font-semibold text-gray-600">Há mais de uma nota com esse número. Escolha:</p>
-              {vendas.map((v) => (
-                <button key={v.transacao} onClick={() => abrir(v)} disabled={!!ocupado} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left ring-1 ring-gray-200 hover:bg-gray-50 disabled:opacity-50">
-                  <span className="min-w-0 flex-1">
-                    <b className="block truncate text-gray-800">{v.cliente.nome}</b>
-                    <span className="text-gray-500">Empresa {v.empresa} · série {v.serie} · {fmtData(v.emissao)} · {fmtNum(v.pecas)} peças</span>
-                  </span>
-                  <b className="shrink-0 text-[#000638]">{fmtBRL(v.total)}</b>
-                </button>
-              ))}
+          {!p && vendas && (
+            <div>
+              <p className="mb-1.5 font-semibold text-gray-600">
+                {clientes.size === 1 && <b className="block text-sm text-[#000638]">{vendas[0].cliente.code} — {vendas[0].cliente.nome}</b>}
+                {fmtNum(vendas.length)} nota(s) de venda. Clique na que vai devolver:
+              </p>
+              <ul className="overflow-hidden rounded-lg ring-1 ring-gray-200">
+                {vendas.map((v) => (
+                  <li key={v.transacao} className="border-b border-gray-100 last:border-b-0">
+                    <button onClick={() => abrir(v)} disabled={!!ocupado} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 disabled:opacity-50">
+                      <span className="min-w-0 flex-1">
+                        {clientes.size > 1 && <span className="block truncate font-semibold text-gray-700">{v.cliente.code} — {v.cliente.nome}</span>}
+                        <b className="text-[#000638]">NF {v.numero}</b>
+                        <span className="text-gray-500"> · {fmtData(v.emissao)} · {fmtNum(v.pecas)} peças</span>
+                        {v.devolucao ? (
+                          <span className="ml-1.5 whitespace-nowrap rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-bold text-gray-700">Já devolvida</span>
+                        ) : null}
+                        <span className="block text-[11px] text-gray-500">{v.boletos ? `${fmtNum(v.boletos)} boleto(s) em aberto: ${fmtBRL(v.emAberto)}` : 'Sem boleto em aberto'}</span>
+                      </span>
+                      <b className="shrink-0 text-gray-800">{fmtBRL(v.total)}</b>
+                      <CaretRight size={13} weight="bold" className="shrink-0 text-gray-400" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
@@ -202,12 +224,12 @@ export default function DevolucaoNotaModal({ onFechar }) {
                 <dd className="font-semibold text-gray-800">{p.operacao ? `${p.operacao.code} — ${p.operacao.nome}` : '—'}</dd>
               </dl>
 
-              {!p.podeGerar && !fim && (
+              {!p.podeGerar && !fim && !boletos && (
                 <Aviso>
-                  <b>{p.concluir ? 'A nota já foi devolvida, mas o abatimento não terminou:' : 'Esta nota não pode ser devolvida por aqui:'}</b>
+                  <b>{p.concluir ? 'A nota já foi devolvida, mas ainda há boleto em aberto:' : 'Esta nota não pode ser devolvida por aqui:'}</b>
                   {p.concluir ? (
                     <p>
-                      Devolução nº {p.concluir.devolucao}: faltam {fmtNum(p.concluir.titulos)} título(s) ({fmtBRL(p.concluir.total)}) e {fmtNum(p.concluir.boletos)} boleto(s) para cancelar.
+                      Devolução nº {p.concluir.devolucao}: {fmtNum(p.concluir.titulos)} título(s) para quitar ({fmtBRL(p.concluir.total)}) e {fmtNum(p.concluir.boletos)} boleto(s) para cancelar.
                     </p>
                   ) : (
                     <ul className="mt-1 list-disc space-y-0.5 pl-4">
@@ -234,7 +256,7 @@ export default function DevolucaoNotaModal({ onFechar }) {
                     {[
                       ['Peças', fmtNum(p.qtd)],
                       ['Valor da nota', fmtBRL(p.valorNota)],
-                      [p.abaterBoletos ? 'Credev que sobra' : 'Credev do cliente', fmtBRL(p.abaterBoletos ? p.sobraCredev : p.credev)],
+                      ['Credev gerado', fmtBRL(p.credev)],
                     ].map(([rotulo, valor]) => (
                       <div key={rotulo} className="rounded-lg bg-slate-50 px-2 py-2 ring-1 ring-gray-200">
                         <p className="text-[10.5px] text-gray-500">{rotulo}</p>
@@ -244,7 +266,7 @@ export default function DevolucaoNotaModal({ onFechar }) {
                   </div>
                   {p.abaterBoletos ? (
                     <div className="rounded-lg px-3 py-2 ring-1 ring-gray-200">
-                      <p className="font-bold text-[#000638]">O credev quita {fmtBRL(p.emAberto)} e os boletos são cancelados:</p>
+                      <p className="font-bold text-[#000638]">Boletos em aberto desta venda: {fmtBRL(p.emAberto)}</p>
                       <ul className="mt-1 grid gap-x-4 sm:grid-cols-2">
                         {p.titulos.map((t) => (
                           <li key={`${t.fatura}-${t.parcela}`} className="flex justify-between gap-2 py-0.5">
@@ -253,9 +275,10 @@ export default function DevolucaoNotaModal({ onFechar }) {
                           </li>
                         ))}
                       </ul>
+                      <p className="mt-1 text-gray-600">Eles só mudam depois da nota, quando você confirmar o recebimento.</p>
                     </div>
                   ) : (
-                    <p className="rounded-lg px-3 py-2 text-gray-600 ring-1 ring-gray-200">A venda já está paga: não há boleto para abater. O valor fica como credev do cliente.</p>
+                    <p className="rounded-lg px-3 py-2 text-gray-600 ring-1 ring-gray-200">Esta venda não tem boleto em aberto. O valor fica como credev do cliente.</p>
                   )}
                   <Aviso tom="amber">
                     A nota de devolução é emitida de verdade na SEFAZ. <b>O estoque não muda</b> e as etiquetas RFID não são marcadas como devolvidas.
@@ -270,21 +293,43 @@ export default function DevolucaoNotaModal({ onFechar }) {
           )}
 
           {fim?.nota && (
-            <Aviso tom={falhouAbater ? 'amber' : 'emerald'}>
+            <Aviso tom="emerald">
               <p className="font-bold">Nota de devolução {fim.nota.numero}/{fim.nota.serie} autorizada (transação nº {fim.venda?.id}).</p>
-              {fim.abatimento ? <ResultadoAbatimento a={fim.abatimento} /> : <p>Credev de {fmtBRL(p.credev)} gerado para o cliente.</p>}
-              {falhouAbater && <p>O que faltou pode ser tentado de novo abaixo, sem emitir outra nota.</p>}
+              <p>Credev de {fmtBRL(p.credev)} gerado para o cliente.</p>
             </Aviso>
           )}
-          {fim && !fim.nota && fim.abatimento && (
+          {boletos && !fim?.abatimento && (
+            <Aviso tom={temBoleto ? 'amber' : 'emerald'}>
+              {temBoleto ? (
+                <>
+                  <p className="font-bold">
+                    Esta venda tem {fmtNum(boletos.titulos.length)} título(s) em aberto ({fmtBRL(boletos.total)}) e {fmtNum(boletos.boletos)} boleto(s) para cancelar.
+                  </p>
+                  <ul>
+                    {boletos.titulos.map((t) => (
+                      <li key={`${t.fatura}-${t.parcela}`}>Parcela {t.parcela}, vence {fmtDia(t.vencimento)}: {fmtBRL(t.saldo)}</li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 font-bold">Deseja efetuar o recebimento? O credev quita os títulos e os boletos são cancelados.</p>
+                </>
+              ) : (
+                <p className="font-bold">Esta venda não tem boleto em aberto. O credev fica no saldo do cliente.</p>
+              )}
+              {boletos.outros.qtd > 0 && (
+                <p className="mt-1">O cliente tem mais {fmtNum(boletos.outros.qtd)} boleto(s) de outras compras ({fmtBRL(boletos.outros.total)}), que não mudam.</p>
+              )}
+            </Aviso>
+          )}
+          {fim?.abatimento && (
             <Aviso tom={falhouAbater ? 'amber' : 'emerald'}>
-              <p className="font-bold">{falhouAbater ? 'O abatimento ainda não terminou.' : 'Abatimento concluído.'}</p>
+              <p className="font-bold">{falhouAbater ? 'O recebimento ainda não terminou.' : 'Recebimento concluído.'}</p>
               <ResultadoAbatimento a={fim.abatimento} />
+              {falhouAbater && <p>Tente de novo abaixo: só o que falta é refeito.</p>}
             </Aviso>
           )}
           {fim?.rejeitada && (
             <Aviso>
-              <b>A nota de devolução não foi autorizada:</b> {fim.rejeitada}. A transação nº {fim.venda?.id || '—'} ficou gravada e os boletos não mudaram. Abra essa transação em Transações para emitir de novo e depois busque a nota aqui para abater os boletos.
+              <b>A nota de devolução não foi autorizada:</b> {fim.rejeitada}. A transação nº {fim.venda?.id || '—'} ficou gravada e os boletos não mudaram. Abra essa transação em Transações para emitir de novo e depois busque a nota aqui para receber os boletos.
             </Aviso>
           )}
           {fim?.incerto && (
@@ -299,20 +344,31 @@ export default function DevolucaoNotaModal({ onFechar }) {
           <button onClick={onFechar} disabled={travado} className="h-9 rounded-lg px-3 text-xs font-bold text-gray-600 ring-1 ring-gray-300 hover:bg-white disabled:opacity-50">
             Fechar
           </button>
+          {p && !fim && !travado && (
+            <button onClick={() => voltar(false)} className="mr-auto inline-flex h-9 items-center gap-1 rounded-lg px-3 text-xs font-bold text-[#000638] ring-1 ring-gray-300 hover:bg-white">
+              <ArrowLeft size={13} weight="bold" /> Voltar às notas
+            </button>
+          )}
           {fim && (
-            <button onClick={recomecar} disabled={travado} className="h-9 rounded-lg px-3 text-xs font-bold text-[#000638] ring-1 ring-gray-300 hover:bg-white disabled:opacity-50">
+            <button onClick={() => voltar(true)} disabled={travado} className="h-9 rounded-lg px-3 text-xs font-bold text-[#000638] ring-1 ring-gray-300 hover:bg-white disabled:opacity-50">
               Devolver outra nota
             </button>
           )}
-          {(falhouAbater || (p?.concluir && !fim)) && (
-            <button onClick={concluirAbatimento} disabled={travado} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#000638] px-4 text-xs font-bold text-white disabled:opacity-40">
-              {ocupado === 'abatendo' && <Spinner size={14} className="animate-spin" />} Concluir o abatimento
+          {devolvida && !boletos && !fim?.abatimento && (
+            <button onClick={verificarBoletos} disabled={travado} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#000638] px-4 text-xs font-bold text-white disabled:opacity-40">
+              {ocupado === 'verificando' ? <Spinner size={14} className="animate-spin" /> : <MagnifyingGlass size={14} weight="bold" />} Verificar boletos do cliente
+            </button>
+          )}
+          {temBoleto && (!fim?.abatimento || falhouAbater) && (
+            <button onClick={receber} disabled={travado} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-40">
+              {ocupado === 'abatendo' ? <Spinner size={14} className="animate-spin" /> : <CheckCircle size={14} weight="bold" />}
+              {ocupado === 'abatendo' ? 'Recebendo…' : falhouAbater ? 'Tentar de novo' : 'Efetuar o recebimento'}
             </button>
           )}
           {p?.podeGerar && !fim && (
             <button onClick={emitir} disabled={!conferido || !!ocupado} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-700 px-4 text-xs font-bold text-white hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-40">
               {ocupado === 'emitindo' ? <Spinner size={14} className="animate-spin" /> : <ArrowUUpLeft size={14} weight="bold" />}
-              {ocupado === 'emitindo' ? 'Emitindo a nota…' : p.abaterBoletos ? 'Emitir e abater os boletos' : 'Emitir e gerar credev'}
+              {ocupado === 'emitindo' ? 'Emitindo a nota…' : 'Emitir nota de devolução'}
             </button>
           )}
         </div>
