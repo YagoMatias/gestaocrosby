@@ -4,7 +4,8 @@
 //   • preço pela MESMA REGRA DO ORÇAMENTO: tabela do cliente quando houver,
 //     senão VENDA ATACADO (código 4)
 //   • os EPCs ficam VISÍVEIS por item e podem ser exportados em CSV
-//   • operação de devolução escolhida pelo operador (7243 / 7244 / 7245)
+//   • operação de devolução escolhida pelo operador (7243 / 7244 / 7245 / 1950); brinde
+//     (nota de bonificação) volta na 7262, sem Credev (Yago, 30/12/2026)
 // Devoluções em andamento ficam salvas por usuário (localStorage).
 //
 // DEVOLUÇÃO 100% NO HEADCOACH (Yago, 17/11/2026): a tela NÃO gera mais transação
@@ -86,7 +87,9 @@ const OPERACOES_DEVOLUCAO = [
   { code: '7244', label: 'DEVOLUÇÕES MULTIMARCAS' },
   { code: '7245', label: 'DEVOLUÇÃO REVENDEDORES' },
   { code: '1950', label: 'OUTRAS ENTRADAS' }, // mesma operação do TOTVS (Yago, 16/12/2026)
+  { code: '7262', label: 'DEVOLUÇÃO DE BRINDE (SEM CREDEV)' },
 ];
+const OPERACAO_BRINDE = '7262'; // peça que saiu em nota de bonificação: ninguém pagou, não gera Credev
 
 const DEVOLUCAO_CONFIG = {
   // CFOP 1202 = devolução de venda de mercadoria adquirida ou recebida de
@@ -1092,8 +1095,8 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
   );
   const temRef = refNotas.length > 0 || avulsasPayload.length > 0;
   const assinaturaConf = useMemo(
-    () => JSON.stringify([branch, customer?.code ?? null, refNotas.map((n) => n.chave), itensConf, avulsasPayload]),
-    [branch, customer?.code, refNotas, itensConf, avulsasPayload],
+    () => JSON.stringify([branch, customer?.code ?? null, refNotas.map((n) => n.chave), itensConf, avulsasPayload, operacao]),
+    [branch, customer?.code, refNotas, itensConf, avulsasPayload, operacao],
   );
   const semNotaDoCliente = nfs.length === 0;
   useEffect(() => {
@@ -1110,7 +1113,7 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
         const r = await fetch(`${API_BASE_URL}/api/devolucao-rfid/conferir`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ empresa: parseInt(branch, 10), clienteCode: customer.code, itens: itensConf, chaves: refNotas.map((n) => n.chave), avulsas: avulsasPayload }),
+          body: JSON.stringify({ empresa: parseInt(branch, 10), clienteCode: customer.code, itens: itensConf, chaves: refNotas.map((n) => n.chave), avulsas: avulsasPayload, operacao: parseInt(operacao, 10) || null }),
         });
         const j = await r.json();
         if (!vivo) return;
@@ -1235,6 +1238,7 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
   }, []);
 
   const operacaoValida = /^\d+$/.test(String(operacao).trim());
+  const ehBrinde = String(operacao) === OPERACAO_BRINDE;
   const cfopValido = /^\d{4}$/.test(String(cfop).trim());
 
   const baseOk = !posting && branch && customer && seller && operacaoValida && cfopValido;
@@ -1242,7 +1246,7 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
   // dele). Sem ela (o normal): precisa das NOTAS DE VENDA referenciadas e de
   // todas as peças lidas dentro delas — o servidor confere.
   const canGenerate = nf
-    ? baseOk && !nf.recebida && (conferencia?.conferidas || 0) > 0
+    ? baseOk && !ehBrinde && !nf.recebida && (conferencia?.conferidas || 0) > 0
     : baseOk && items.length > 0 && items.every((i) => qtyOf(i) > 0) && temRef && !!confRef?.ok && !confBusy;
 
   const gerarTransacao = useCallback(async () => {
@@ -1356,6 +1360,7 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
         transactionDate: new Date().toISOString().slice(0, 10),
         total: Number(d.venda.total),
         operacao: parseInt(operacao, 10),
+        semCredev: ehBrinde,
         qtdEpcs: totals.epcs,
         qtdPecas: Number(d.venda.qtd_pecas) || totals.qty,
         customerCode: customer.code,
@@ -1392,7 +1397,7 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
         emitente: d.emitente || trx.emitente,
         autorizada,
         erroEmissao: autorizada ? null : j?.message || 'A nota não foi autorizada',
-        credev: autorizada ? { gerado: trx.total, saldo: null } : null,
+        credev: autorizada && !trx.semCredev ? { gerado: trx.total, saldo: null } : null,
       };
       setTrx(nova);
       beep(autorizada);
@@ -2379,8 +2384,16 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
                   </span>
                 </div>
                 <p className="text-[10px] text-gray-400">
-                  Valor que o cliente pagou em cada peça, pelas notas de venda. Ao encerrar, o HeadCoach emite a NF-e de devolução e esse total vira{' '}
-                  <b>Credev do cliente</b> na empresa {branch || '—'}. Nada vai para o TOTVS.
+                  {ehBrinde ? (
+                    <>
+                      Valor de custo com que o brinde saiu na nota. Ao encerrar, o HeadCoach emite a NF-e de entrada e <b>não gera Credev</b>.
+                    </>
+                  ) : (
+                    <>
+                      Valor que o cliente pagou em cada peça, pelas notas de venda. Ao encerrar, o HeadCoach emite a NF-e de devolução e esse total vira{' '}
+                      <b>Credev do cliente</b> na empresa {branch || '—'}. Nada vai para o TOTVS.
+                    </>
+                  )}
                 </p>
               </div>
               )}
@@ -2408,6 +2421,8 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
                       ? 'Preencha empresa, vendedor e cliente.'
                       : !operacaoValida
                         ? 'Escolha a operação da devolução.'
+                        : nf && ehBrinde
+                          ? 'Devolução de brinde não usa a nota do cliente: escolha outra operação.'
                         : nf && conferencia && conferencia.conferidas === 0
                           ? 'Confira ao menos uma peça da nota.'
                           : nf
@@ -2502,16 +2517,22 @@ const DevolucaoRFID = ({ embutido = false, solicitacao = null, onTransacaoGerada
                     </b>{' '}
                     autorizada pela SEFAZ.
                   </p>
-                  <p>
-                    <b>Credev de {fmtBRL(trx.credev?.gerado ?? trx.total)}</b> gerado para o cliente na empresa {trx.branchCode}
-                    {trx.credev?.saldo != null ? ` — saldo de Credev agora: ${fmtBRL(trx.credev.saldo)}` : ''}.
-                  </p>
+                  {trx.semCredev ? (
+                    <p>
+                      Devolução de brinde: <b>nenhum Credev foi gerado</b>.
+                    </p>
+                  ) : (
+                    <p>
+                      <b>Credev de {fmtBRL(trx.credev?.gerado ?? trx.total)}</b> gerado para o cliente na empresa {trx.branchCode}
+                      {trx.credev?.saldo != null ? ` — saldo de Credev agora: ${fmtBRL(trx.credev.saldo)}` : ''}.
+                    </p>
+                  )}
                   <p className="text-[11px] text-emerald-700">A transação está em HeadCoach › Transações. Nada foi lançado no TOTVS.</p>
                 </div>
               ) : (
                 <div className="mt-3 text-xs text-rose-800 bg-rose-50 rounded-xl p-3 ring-1 ring-rose-200 text-left space-y-1">
                   <p className="font-semibold">{trx.erroEmissao || 'A SEFAZ não autorizou a nota.'}</p>
-                  <p>A transação ficou gravada <b>em andamento</b> e o Credev só é gerado quando a nota for autorizada. Corrija o que a mensagem pede e tente de novo, ou cancele a transação.</p>
+                  <p>A transação ficou gravada <b>em andamento</b>{trx.semCredev ? '' : ' e o Credev só é gerado quando a nota for autorizada'}. Corrija o que a mensagem pede e tente de novo, ou cancele a transação.</p>
                 </div>
               )}
 

@@ -1156,7 +1156,7 @@ export function DetalheTransacao({ id, onFechar, onAlterada }) {
               <Secao titulo="Nota fiscal" icone={FileText}>
                 {d.semCredev && (
                   <p className="mb-2 rounded-lg bg-rose-50 px-2 py-1.5 text-xs text-rose-900 ring-1 ring-rose-200">
-                    <b>Devolução sem credev.</b> A venda tinha boletos em aberto na emissão. Confira a cobrança com o Financeiro.
+                    {Number(d.operacao?.code ?? d.operacao) === 7262 ? (<><b>Devolução de brinde, sem credev.</b> A peça saiu em nota de bonificação.</>) : (<><b>Devolução sem credev.</b> A venda tinha boletos em aberto na emissão. Confira a cobrança com o Financeiro.</>)}
                   </p>
                 )}
                 {d.fonte === 'entrada' ? (
