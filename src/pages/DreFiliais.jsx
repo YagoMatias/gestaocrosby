@@ -137,7 +137,56 @@ const parteProLabore = (total, fgts, proLab20) => {
   const empregados = (fgts / 0.08) * TAXA_PATRONAL;
   return total > empregados * 1.1 ? total - empregados : 0;
 };
-function pessoalPorLoja(pf) {
+// Rescisão (30/12/2026): às vezes vem do DP com um nome que não é de loja
+// ("TIROL WAY (ME)", "CROSBY", a razão social). Quem já saiu da folha do mês vai
+// para a loja em que estava lotado nos meses anteriores.
+const RE_RESCISAO = /^(VERBAS RESCIS|AVISO PR[EÉ]VIO|MULTA RESCIS)/i;
+const mesmoNome = (a, b) => a === b || (Math.min(a.length, b.length) >= 20 && (a.startsWith(b) || b.startsWith(a)));
+function lotacoesDaFolha(pf) {
+  const out = {}; // nome → loja ('' = escritório ou loja fora das colunas)
+  for (const r of pf?.rubricas || []) {
+    for (const f of r.funcionarios || []) {
+      const k = limparNome(f.nome);
+      if (f.chapa && out[k] === undefined) out[k] = filialDaFolha(f.loja, true) || '';
+    }
+  }
+  return out;
+}
+function rescisoesSemLoja(pf) {
+  const naFolha = Object.keys(lotacoesDaFolha(pf));
+  const nomes = new Set();
+  for (const r of pf.rubricas || []) {
+    if (r.tipo !== 'provento' || r.entra === false || !RE_RESCISAO.test(r.desc || '')) continue;
+    for (const f of r.funcionarios || []) {
+      const k = limparNome(f.nome);
+      if (!filialDaFolha(f.loja, false) && !naFolha.some((x) => mesmoNome(x, k))) nomes.add(k);
+    }
+  }
+  return [...nomes];
+}
+const mesesAntes = (mes, n) => {
+  const [a, m] = mes.split('-').map(Number);
+  const d = new Date(Date.UTC(a, m - 1 - n, 1));
+  return d.toISOString().slice(0, 7);
+};
+// lerFolha(mes) → folha do mês. Procura até 2 meses para trás, só se precisar.
+async function lojasDasRescisoes(pf, mes, lerFolha) {
+  const out = {};
+  let faltam = rescisoesSemLoja(pf);
+  for (let n = 1; n <= 2 && faltam.length; n++) {
+    const anterior = mesesAntes(mes, n);
+    if (anterior < RECEITA_DESDE) break;
+    const lot = lotacoesDaFolha(await lerFolha(anterior));
+    faltam = faltam.filter((k) => {
+      const achou = Object.keys(lot).find((x) => mesmoNome(x, k));
+      if (achou === undefined) return true;
+      if (lot[achou]) out[k] = lot[achou];
+      return false;
+    });
+  }
+  return out;
+}
+function pessoalPorLoja(pf, lojaRescisao = {}) {
   const fgtsEmpresa = {};
   for (const r of pf.rubricas || []) {
     if (r.desc !== 'FGTS') continue;
@@ -194,6 +243,7 @@ function pessoalPorLoja(pf) {
         add(pessoas[k].filial, r.desc, v, k, pessoas[k].funcao);
         custoPessoa[k] = (custoPessoa[k] || 0) + v;
       } else if (filialDaFolha(f.loja, false)) add(filialDaFolha(f.loja, false), r.desc, v, k, f.funcao);
+      else if (RE_RESCISAO.test(r.desc || '') && lojaRescisao[k]) add(lojaRescisao[k], r.desc, v, k, f.funcao);
       else {
         // INSS patronal: a parte do pró-labore dos diretores não é das lojas;
         // fica fora das colunas (23/12/2026).
@@ -564,14 +614,17 @@ export default function DreFiliais() {
       fetch(url)
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null);
+    const folhas = {}; // cada mês é lido uma vez só
+    const lerFolha = (m) =>
+      folhas[m] ||
+      (folhas[m] = lerJson(`${API_BASE_URL}/api/forecast-dre/pessoal-fixo?mes=${m}`).then((j) => j?.data ?? j));
     // INSS patronal do pró-labore por empresa, direto da folha (vale também
     // para mês travado no Forecast): essa parte não é rateada entre as lojas.
     const carregar = (mes) => Promise.all([
-      lerJson(`${API_BASE_URL}/api/forecast-dre/pessoal-fixo?mes=${mes}`),
+      lerFolha(mes),
       lerJson(`${API_BASE_URL}/api/forecast-dre/inss-pro-labore?mes=${mes}`),
     ])
-      .then(([j, jp]) => {
-        const pf = j?.data ?? j;
+      .then(async ([pf, jp]) => {
         if (!vivo || !pf || !Array.isArray(pf.rubricas)) return;
         const proLab = Object.fromEntries(
           ((jp?.data ?? jp)?.empresas || []).map((e) => [String(e.empresa || '').toUpperCase(), Number(e.inss_pro_labore) || 0]),
@@ -587,7 +640,9 @@ export default function DreFiliais() {
               }
             : r,
         );
-        setPessoal((p) => ({ ...p, [mes]: pessoalPorLoja({ ...pf, rubricas }) }));
+        const lojaRescisao = await lojasDasRescisoes(pf, mes, lerFolha);
+        if (!vivo) return;
+        setPessoal((p) => ({ ...p, [mes]: pessoalPorLoja({ ...pf, rubricas }, lojaRescisao) }));
       })
       .catch(() => {});
     faltam.forEach(carregar);
