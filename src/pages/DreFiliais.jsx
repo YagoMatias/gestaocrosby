@@ -307,6 +307,26 @@ const CONTAS_FIXAS_MES = {
   'AYRTON SENNA': { ALUGUEL: 5811.93, ENERGIA: 898.31, INTERNET: 110.74 },
   'CIDADE JARDIM': { ALUGUEL: 7098.41, ENERGIA: 620.75, INTERNET: 107.45 },
 };
+// Conta paga mês a mês no Contas a Pagar do HeadCoach (centro de custo da
+// loja, pela data do pagamento), no lugar do valor fixo. Guararapes internet
+// (Yago, 30/12/2026): Claro e Smartlink, 2026 inteiro = R$ 974,79.
+const CONTAS_PAGAS_MES = {
+  GUARARAPES: {
+    INTERNET: {
+      '2026-01': 139.9, '2026-02': 139.6, '2026-03': 139.9, '2026-04': 38.14, '2026-05': 73.17, '2026-06': 50.58,
+      '2026-07': 52.28, '2026-08': 49.99, '2026-09': 49.9, '2026-10': 79.9, '2026-11': 81.53, '2026-12': 79.9,
+    },
+  },
+};
+// Contas fixas de um mês: o valor fixo, trocado pelo pago quando a conta tem pagamento mês a mês
+const contasDoMes = (m) => {
+  const out = {};
+  for (const [f, o] of Object.entries(CONTAS_FIXAS_MES)) {
+    out[f] = { ...o };
+    for (const [col, porMes] of Object.entries(CONTAS_PAGAS_MES[f] || {})) out[f][col] = porMes[m] || 0;
+  }
+  return out;
+};
 const stfDaLoja = (o) => Math.round(CONTAS_STF.reduce((a, x) => a + (Number(o?.[x.id]) || 0), 0) * 100) / 100;
 
 const DESPESAS_OPER = [
@@ -615,8 +635,8 @@ export default function DreFiliais() {
   const ocupacaoMes = useMemo(
     () => {
       // valor fixo da loja × meses na tela (de janeiro/2026 até o mês em andamento)
-      const n = mesesAlvo.filter((m) => m >= RECEITA_DESDE && m <= mesAtual()).length;
-      return n ? somarPorLoja(Array.from({ length: n }, () => CONTAS_FIXAS_MES)) : undefined;
+      const meses = mesesAlvo.filter((m) => m >= RECEITA_DESDE && m <= mesAtual());
+      return meses.length ? somarPorLoja(meses.map(contasDoMes)) : undefined;
     },
     [chaveMeses], // eslint-disable-line react-hooks/exhaustive-deps
   );
@@ -997,7 +1017,7 @@ export default function DreFiliais() {
                 </>
               )}
               {ocupacaoMes && (
-                <> Ocupação: aluguel; Serviços de terceiros fixos: energia, água e internet (valor fixo por loja: aluguel de novembro/2026; energia, água e internet pelo valor típico do ano na página Contas Fixas das Lojas).</>
+                <> Ocupação: aluguel; Serviços de terceiros fixos: energia, água e internet (valor fixo por loja: aluguel de novembro/2026; energia, água e internet pelo valor típico do ano na página Contas Fixas das Lojas; internet do Guararapes pelo pago no Contas a Pagar).</>
               )}
               {inadMes && (
                 <> Perdas com inadimplência: títulos BlueCard vencidos e em aberto da tela Inadimplência do HeadCoach, pelo mês do vencimento.</>
