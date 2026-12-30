@@ -390,10 +390,13 @@ const LINHAS = [
   { label: '% LUCRO LÍQUIDO', estilo: 'pct' },
 ];
 
+// Linhas que dependem de receita e despesas completas
+const LINHAS_LUCRO = ['LUCRO OPERACIONAL', 'EBITDA %', 'LUCRO LÍQUIDO', '% LUCRO LÍQUIDO'];
+
 // Mesmas contas da planilha: ROL = receita − impostos; lucro bruto = ROL − CMV;
 // lucro operacional = lucro bruto − despesas operacionais; lucro líquido =
-// lucro operacional − não operacionais. TAX % sobre a receita, margem e
-// % lucro líquido sobre a ROL, EBITDA % sobre o lucro bruto.
+// lucro operacional − não operacionais. TAX % sobre a receita; margem, EBITDA % e
+// % lucro líquido sobre a ROL, como no Forecast (30/12/2026).
 function calcular(d) {
   if (!d || !Object.keys(d).length) return null;
   const n = (label) => Number(d[label]) || 0;
@@ -420,7 +423,7 @@ function calcular(d) {
     'MARGEM %': rol ? lb / rol : null,
     'DESPESAS OPERACIONAIS': despOper,
     'LUCRO OPERACIONAL': lo,
-    'EBITDA %': lb ? lo / lb : null,
+    'EBITDA %': rol ? lo / rol : null,
     'DESPESAS NÃO OPERACIONAIS': naoOper,
     'LUCRO LÍQUIDO': ll,
     '% LUCRO LÍQUIDO': rol ? ll / rol : null,
@@ -655,9 +658,16 @@ export default function DreFiliais() {
       vivo = false;
     };
   }, []);
+  // Meses que entram na conta (30/12/2026): no Ano todo, só os que já têm a
+  // receita. Antes as despesas dos 12 meses entravam contra a receita dos que
+  // já tinham chegado, e o lucro saía negativo enquanto carregava.
+  const mesesConta = anoTodo ? mesesAlvo.filter((m) => dados[m]) : mesesAlvo;
+  const chaveConta = mesesConta.join(',');
+  // Lucro só com tudo carregado: receita, folha e inadimplência
+  const completo = mesesConta.length > 0 && mesesConta.every((m) => dados[m] && pessoal[m]) && !!inadBlc;
   const inadMes = useMemo(
-    () => (inadBlc ? somarPorLoja(mesesAlvo.map((m) => inadBlc[m]).filter(Boolean)) || {} : null),
-    [inadBlc, chaveMeses], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (inadBlc ? somarPorLoja(mesesConta.map((m) => inadBlc[m]).filter(Boolean)) || {} : null),
+    [inadBlc, chaveConta], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // Mês escolhido, ou a soma dos meses já carregados no Ano todo
   const receitaSel = useMemo(
@@ -670,14 +680,14 @@ export default function DreFiliais() {
   const ocupacaoMes = useMemo(
     () => {
       // valor fixo da loja × meses na tela (de janeiro/2026 até o mês em andamento)
-      const meses = mesesAlvo.filter((m) => m >= RECEITA_DESDE && m <= mesAtual());
+      const meses = mesesConta.filter((m) => m >= RECEITA_DESDE && m <= mesAtual());
       return meses.length ? somarPorLoja(meses.map(contasDoMes)) : undefined;
     },
-    [chaveMeses], // eslint-disable-line react-hooks/exhaustive-deps
+    [chaveConta], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const pessoalMes = useMemo(
-    () => (anoTodo ? somarPessoal(mesesAlvo.map((m) => pessoal[m]).filter(Boolean)) : pessoal[mes]),
-    [anoTodo, chaveMeses, pessoal, mes], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (anoTodo ? somarPessoal(mesesConta.map((m) => pessoal[m]).filter(Boolean)) : pessoal[mes]),
+    [anoTodo, chaveConta, pessoal, mes], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const mesesComReceita = mesesAlvo.filter((m) => dados[m]).length;
   const emAndamento = mesesAlvo.some((m) => m > mesFechado());
@@ -730,8 +740,14 @@ export default function DreFiliais() {
         valores: calcular(somar(FILIAIS.map((f) => comFixos(f, doMes[f], cmvPct)))),
       });
     }
-    return cols;
-  }, [receitaSel, filial, cmvPct, pessoalMes, ocupacaoMes, inadMes]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (completo) return cols;
+    // Faltando receita, folha ou inadimplência: despesas aparecem, lucro não
+    return cols.map((c) =>
+      c.valores
+        ? { ...c, valores: { ...c.valores, ...Object.fromEntries(LINHAS_LUCRO.map((l) => [l, null])) } }
+        : c,
+    );
+  }, [receitaSel, filial, cmvPct, pessoalMes, ocupacaoMes, inadMes, completo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // CMV % digitado: na loja vale só para ela; no TOTAL vale para todas
   const salvarCmvPct = (nome, texto) => {
@@ -821,7 +837,7 @@ export default function DreFiliais() {
           <div className="flex items-center gap-2 px-4 py-2.5 border-b border-amber-200 bg-amber-50 text-[12px] font-semibold text-amber-800">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
             {anoTodo && progresso
-              ? `Buscando o faturamento de ${ano} no New Forecast: ${progresso.feitos} de ${progresso.total} meses que faltavam. Cada mês leva cerca de 1 a 2 minutos (dois por vez) na primeira vez; depois fica guardado e abre na hora. A tabela já soma os meses que chegaram.`
+              ? `Buscando o faturamento de ${ano} no New Forecast: ${progresso.feitos} de ${progresso.total} meses que faltavam. Cada mês leva cerca de 1 a 2 minutos (dois por vez) na primeira vez; depois fica guardado e abre na hora. A tabela já soma receita e despesas dos meses que chegaram.`
               : `Buscando o faturamento de ${nomePeriodo} no New Forecast. Leva cerca de 1 a 2 minutos na primeira vez; depois o mês fica guardado e abre na hora.`}
           </div>
         )}
@@ -1041,6 +1057,11 @@ export default function DreFiliais() {
               {emAndamento && (
                 <b className="text-amber-700">
                   Mês em andamento: valores até hoje.{' '}
+                </b>
+              )}
+              {!completo && (
+                <b className="text-red-600">
+                  Lucro ainda não calculado: carregando a folha e a inadimplência. Se demorar, recarregue a página.{' '}
                 </b>
               )}
               Receita: faturamento do canal Varejo por loja mais o Bluecred da loja (New Forecast).
