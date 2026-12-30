@@ -1572,6 +1572,13 @@ const PDVCrosby = () => {
       finalizarCombinadoRef.current();
       return;
     }
+    // NADA A PAGAR (Yago, 30/12/2026): voucher e/ou cashback cobriram a venda inteira — fecha direto,
+    // sem abrir a janela de pagamento (a nota sai "sem pagamento")
+    if (temVenda && r2(totals.total) <= 0) {
+      if (!window.confirm('Esta venda não tem valor a pagar (o voucher/cashback cobriu tudo). Fechar a venda e emitir a nota?')) return;
+      finalizarHeadcoachRef.current({ pagamentos: [] });
+      return;
+    }
     if (temVenda && trocaFeita) setPagInicial(pagamentosComCredev(r2(totals.total), Math.min(trocaFeita.total, Number(saldos?.credev) || 0)));
     else {
       // venda recuperada: o pagamento volta como estava sendo preenchido, se ainda fecha com o total
@@ -1582,6 +1589,7 @@ const PDVCrosby = () => {
     }
     setPagamentoOpen(true);
   };
+  const finalizarHeadcoachRef = useRef(() => {});
   const finalizarAgoraRef = useRef(finalizarAgora);
   finalizarAgoraRef.current = finalizarAgora;
   const finalizarCombinadoRef = useRef(() => {});
@@ -2084,6 +2092,7 @@ const PDVCrosby = () => {
     },
     [canGenerate, temVenda, registrar, itensTroca, emitirResultado, concluirVenda, trocaFeita, showToast],
   );
+  finalizarHeadcoachRef.current = finalizarHeadcoach;
 
   // Reemite (após rejeição) e recarrega o resultado
   const reemitir = useCallback(async () => {
